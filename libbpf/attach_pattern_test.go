@@ -233,8 +233,6 @@ func TestKprobeMultiLinkPattern(t *testing.T) {
 			0, 0, nil, nil, unix.EINVAL},
 		{"unique no match", BpfKprobeMultiOpts{Pattern: "no_such_func", UniqueMatch: true}, fixedKprobeResolve("no_such_func", nil, unix.ENOENT),
 			0, 0, nil, nil, unix.ENOENT},
-		{"unique count before retprobe and session", BpfKprobeMultiOpts{Pattern: "do_*", UniqueMatch: true, Retprobe: true, Session: true}, fixedKprobeResolve("do_*", resolved, nil),
-			0, 0, nil, nil, unix.EINVAL},
 		{"unique resolved retprobe and session", BpfKprobeMultiOpts{Pattern: "do_sys_openat2", UniqueMatch: true, Retprobe: true, Session: true}, fixedKprobeResolve("do_sys_openat2", single, nil),
 			0, 0, nil, nil, unix.EINVAL},
 		{"unique with symbols", BpfKprobeMultiOpts{Symbols: []string{"do_sys_openat2"}, UniqueMatch: true}, unexpectedKprobeResolve,
@@ -370,10 +368,12 @@ const kprobeUniqueTarget = "do_sys_openat2"
 // TestBpfProgramAttachKprobeMultiUniqueMatch attaches kprobe_multi.bpf.o's
 // program with UniqueMatch. kprobeUniqueTarget resolves to one traceable
 // function, so the link covers one address and an open must run the
-// program; kprobeSessionPattern resolves to two, so the attach fails with
-// EINVAL before the kernel is asked, on every kernel. The test skips when
-// the traceable function list cannot be read, and the one-match attach
-// skips on kernels before kprobe multi links (Linux 5.18).
+// program; kprobeSessionPattern resolves to do_sys_open and do_sys_openat2,
+// so the attach fails with EINVAL before the kernel is asked, on every
+// kernel. The test skips when the traceable function list cannot be read,
+// and a case skips when the kernel lists another number of matches than it
+// needs; the one-match attach also skips on kernels before kprobe multi
+// links (Linux 5.18).
 func TestBpfProgramAttachKprobeMultiUniqueMatch(t *testing.T) {
 	skipIfNoKprobeFunctionList(t)
 	obj := loadTestObject(t, progsDir+"/kprobe_multi.bpf.o")
@@ -384,7 +384,9 @@ func TestBpfProgramAttachKprobeMultiUniqueMatch(t *testing.T) {
 		if version := getKernelVersion(); version < kprobeMultiKernel {
 			t.Skipf("kernel version %#x predates kprobe multi links (%#x)", version, kprobeMultiKernel)
 		}
-		requireKprobeMatches(t, kprobeUniqueTarget, 1)
+		if n := kprobeMatchCount(t, kprobeUniqueTarget); n != 1 {
+			t.Skipf("this kernel lists %d traceable %s functions, the case needs one", n, kprobeUniqueTarget)
+		}
 		link, err := BpfProgramAttachKprobeMulti(prog, &BpfKprobeMultiOpts{Pattern: kprobeUniqueTarget, UniqueMatch: true})
 		if err != nil {
 			t.Fatalf("attach: %v", err)
@@ -401,7 +403,9 @@ func TestBpfProgramAttachKprobeMultiUniqueMatch(t *testing.T) {
 		destroyLink(t, link)
 	})
 	t.Run("two matches", func(t *testing.T) {
-		requireKprobeMatches(t, kprobeSessionPattern, 2)
+		if n := kprobeMatchCount(t, kprobeSessionPattern); n < 2 {
+			t.Skipf("this kernel lists %d traceable functions for %s, the case needs two or more", n, kprobeSessionPattern)
+		}
 		link, err := BpfProgramAttachKprobeMulti(prog, &BpfKprobeMultiOpts{Pattern: kprobeSessionPattern, UniqueMatch: true})
 		checkAttachError(t, link, err, "bpf_program__attach_kprobe_multi", unix.EINVAL)
 	})
@@ -419,15 +423,16 @@ func skipIfNoKprobeFunctionList(t *testing.T) {
 	}
 }
 
-// requireKprobeMatches requires pattern to resolve to want traceable kernel
-// functions, the precondition of a UniqueMatch case.
-func requireKprobeMatches(t *testing.T, pattern string, want int) {
+// kprobeMatchCount returns how many traceable kernel functions pattern
+// resolves to, the precondition of a UniqueMatch case.
+func kprobeMatchCount(t *testing.T, pattern string) int {
 	t.Helper()
 
 	addrs, err := resolveKprobePattern(pattern)
-	if err != nil || len(addrs) != want {
-		t.Fatalf("resolve %s = %#x, %v, want %d functions", pattern, addrs, err, want)
+	if err != nil {
+		t.Fatalf("resolve %s: %v", pattern, err)
 	}
+	return len(addrs)
 }
 
 // unexpectedKprobeResolve returns a resolver that fails the test when called.
@@ -439,15 +444,36 @@ func unexpectedKprobeResolve(t *testing.T) kprobePatternResolver {
 }
 
 // fixedKprobeResolve returns a resolver factory whose resolver requires the
-// pattern want and returns addrs and err.
+// pattern want and returns addrs and err. The test fails when the resolver
+// is never called, so a case that expects the resolution to come before a
+// later check proves it does.
 func fixedKprobeResolve(want string, addrs []uint64, err error) func(t *testing.T) kprobePatternResolver {
 	return func(t *testing.T) kprobePatternResolver {
+		called := false
+		t.Cleanup(func() {
+			if !called {
+				t.Errorf("resolver for %q was never called", want)
+			}
+		})
 		return func(pattern string) ([]uint64, error) {
+			called = true
 			if pattern != want {
 				t.Errorf("resolver called with %q, want %q", pattern, want)
 			}
 			return addrs, err
 		}
+	}
+}
+
+// TestKprobeMultiUniqueCountFirst checks that with UniqueMatch the match
+// count is refused before the Retprobe and Session check: both return
+// EINVAL, so the error must be the count's, which names the matches.
+func TestKprobeMultiUniqueCountFirst(t *testing.T) {
+	opts := &BpfKprobeMultiOpts{Pattern: "do_*", UniqueMatch: true, Retprobe: true, Session: true}
+	resolve := fixedKprobeResolve("do_*", []uint64{1, 2}, nil)(t)
+	_, _, err := kprobeMultiLink(&BpfProgram{fd: 5}, opts, resolve)
+	if !errors.Is(err, unix.EINVAL) || !strings.Contains(err.Error(), "(2 matches)") {
+		t.Fatalf("kprobeMultiLink error = %v, want the EINVAL of the two-match count", err)
 	}
 }
 

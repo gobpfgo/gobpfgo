@@ -573,7 +573,8 @@ func BpfProgramAttachLsm(prog *BpfProgram) (*BpfLink, error) {
 // process (pid -1) with that binary and pattern, Retprobe for a type that
 // starts with uretprobe.multi and Session for one that starts with
 // uprobe.session. A name with a binary and no pattern, such as
-// "uprobe.multi/bin" or "uprobe.multi/bin:", returns EINVAL.
+// "uprobe.multi/bin" or "uprobe.multi/bin:", returns EINVAL, and a type with
+// more after it, such as "uprobe.multix/bin:func", returns EOPNOTSUPP.
 //
 // Sections without an automatic attach, such as cgroup, xdp, sk_msg and
 // flow_dissector, return EOPNOTSUPP. So do the bare kprobe.session, ksyscall
@@ -648,11 +649,28 @@ func BpfProgramAttach(prog *BpfProgram) (*BpfLink, error) {
 	}
 }
 
+// uprobeMultiSectionTypes are the section types libbpf attaches with
+// attach_uprobe_multi. Its section match takes such a type only alone or
+// followed by '/', so the text before the first '/' must be one of them.
+var uprobeMultiSectionTypes = map[string]bool{
+	"uprobe.multi":      true,
+	"uretprobe.multi":   true,
+	"uprobe.session":    true,
+	"uprobe.multi.s":    true,
+	"uretprobe.multi.s": true,
+	"uprobe.session.s":  true,
+}
+
 // attachUprobeMultiSection attaches prog through its uprobe multi section
-// name; see BpfProgramAttach. op names the auto attach in the errors that
-// are not BpfProgramAttachUprobeMulti's.
+// name; see BpfProgramAttach. A name whose type is not exactly one of
+// uprobeMultiSectionTypes, such as "uprobe.multix/bin:func", has no section
+// definition in libbpf and so no automatic attach: EOPNOTSUPP. op names the
+// auto attach in the errors that are not BpfProgramAttachUprobeMulti's.
 func attachUprobeMultiSection(prog *BpfProgram, op string) (*BpfLink, error) {
 	probeType, binary, pattern, n := parseUprobeMultiSection(prog.sectionName)
+	if !uprobeMultiSectionTypes[probeType] {
+		return nil, attachErr(op, unix.EOPNOTSUPP)
+	}
 	switch n {
 	case 1:
 		return nil, attachErr(op, unix.EOPNOTSUPP)
