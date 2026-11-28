@@ -156,6 +156,203 @@ func secDefSections(d secDef) []string {
 	return []string{base, base + "/target"}
 }
 
+// libbpfSecDefFlags are the flags of an entry of libbpf's section table,
+// enum sec_def_flags in src/libbpf.c.
+type libbpfSecDefFlags uint32
+
+const (
+	SEC_NONE           libbpfSecDefFlags = 0
+	SEC_EXP_ATTACH_OPT libbpfSecDefFlags = 1
+	SEC_ATTACHABLE     libbpfSecDefFlags = 2
+	SEC_ATTACHABLE_OPT libbpfSecDefFlags = SEC_ATTACHABLE | SEC_EXP_ATTACH_OPT
+	SEC_ATTACH_BTF     libbpfSecDefFlags = 4
+	SEC_SLEEPABLE      libbpfSecDefFlags = 8
+	SEC_XDP_FRAGS      libbpfSecDefFlags = 16
+	SEC_USDT           libbpfSecDefFlags = 32
+)
+
+// libbpfSecDef is one entry of libbpf's section table as SEC_DEF writes
+// it: the name, the program type, the expected attach type and the flags.
+type libbpfSecDef struct {
+	sec        string
+	progType   BpfProgType
+	attachType BpfAttachType
+	flags      libbpfSecDefFlags
+}
+
+// libbpfSectionDefs is section_defs from src/libbpf.c at libbpf commit
+// 4f05fb027a08a8a66d03916cf6a68a91e2c720ea, entry for entry and in its
+// order, with SEC_DEF's short program type spelled out and an attach type
+// of 0 written BPF_ATTACH_TYPE_UNSPEC.
+var libbpfSectionDefs = []libbpfSecDef{
+	{"socket", BPF_PROG_TYPE_SOCKET_FILTER, BPF_ATTACH_TYPE_UNSPEC, SEC_NONE},
+	{"sk_reuseport/migrate", BPF_PROG_TYPE_SK_REUSEPORT, BPF_SK_REUSEPORT_SELECT_OR_MIGRATE, SEC_ATTACHABLE},
+	{"sk_reuseport", BPF_PROG_TYPE_SK_REUSEPORT, BPF_SK_REUSEPORT_SELECT, SEC_ATTACHABLE},
+	{"kprobe+", BPF_PROG_TYPE_KPROBE, BPF_ATTACH_TYPE_UNSPEC, SEC_NONE},
+	{"uprobe+", BPF_PROG_TYPE_KPROBE, BPF_ATTACH_TYPE_UNSPEC, SEC_NONE},
+	{"uprobe.s+", BPF_PROG_TYPE_KPROBE, BPF_ATTACH_TYPE_UNSPEC, SEC_SLEEPABLE},
+	{"kretprobe+", BPF_PROG_TYPE_KPROBE, BPF_ATTACH_TYPE_UNSPEC, SEC_NONE},
+	{"uretprobe+", BPF_PROG_TYPE_KPROBE, BPF_ATTACH_TYPE_UNSPEC, SEC_NONE},
+	{"uretprobe.s+", BPF_PROG_TYPE_KPROBE, BPF_ATTACH_TYPE_UNSPEC, SEC_SLEEPABLE},
+	{"kprobe.multi+", BPF_PROG_TYPE_KPROBE, BPF_TRACE_KPROBE_MULTI, SEC_NONE},
+	{"kretprobe.multi+", BPF_PROG_TYPE_KPROBE, BPF_TRACE_KPROBE_MULTI, SEC_NONE},
+	{"kprobe.session+", BPF_PROG_TYPE_KPROBE, BPF_TRACE_KPROBE_SESSION, SEC_NONE},
+	{"uprobe.multi+", BPF_PROG_TYPE_KPROBE, BPF_TRACE_UPROBE_MULTI, SEC_NONE},
+	{"uretprobe.multi+", BPF_PROG_TYPE_KPROBE, BPF_TRACE_UPROBE_MULTI, SEC_NONE},
+	{"uprobe.session+", BPF_PROG_TYPE_KPROBE, BPF_TRACE_UPROBE_SESSION, SEC_NONE},
+	{"uprobe.multi.s+", BPF_PROG_TYPE_KPROBE, BPF_TRACE_UPROBE_MULTI, SEC_SLEEPABLE},
+	{"uretprobe.multi.s+", BPF_PROG_TYPE_KPROBE, BPF_TRACE_UPROBE_MULTI, SEC_SLEEPABLE},
+	{"uprobe.session.s+", BPF_PROG_TYPE_KPROBE, BPF_TRACE_UPROBE_SESSION, SEC_SLEEPABLE},
+	{"ksyscall+", BPF_PROG_TYPE_KPROBE, BPF_ATTACH_TYPE_UNSPEC, SEC_NONE},
+	{"kretsyscall+", BPF_PROG_TYPE_KPROBE, BPF_ATTACH_TYPE_UNSPEC, SEC_NONE},
+	{"usdt+", BPF_PROG_TYPE_KPROBE, BPF_ATTACH_TYPE_UNSPEC, SEC_USDT},
+	{"usdt.s+", BPF_PROG_TYPE_KPROBE, BPF_ATTACH_TYPE_UNSPEC, SEC_USDT | SEC_SLEEPABLE},
+	{"tc/ingress", BPF_PROG_TYPE_SCHED_CLS, BPF_TCX_INGRESS, SEC_NONE},
+	{"tc/egress", BPF_PROG_TYPE_SCHED_CLS, BPF_TCX_EGRESS, SEC_NONE},
+	{"tcx/ingress", BPF_PROG_TYPE_SCHED_CLS, BPF_TCX_INGRESS, SEC_NONE},
+	{"tcx/egress", BPF_PROG_TYPE_SCHED_CLS, BPF_TCX_EGRESS, SEC_NONE},
+	{"tc", BPF_PROG_TYPE_SCHED_CLS, BPF_ATTACH_TYPE_UNSPEC, SEC_NONE},
+	{"classifier", BPF_PROG_TYPE_SCHED_CLS, BPF_ATTACH_TYPE_UNSPEC, SEC_NONE},
+	{"action", BPF_PROG_TYPE_SCHED_ACT, BPF_ATTACH_TYPE_UNSPEC, SEC_NONE},
+	{"netkit/primary", BPF_PROG_TYPE_SCHED_CLS, BPF_NETKIT_PRIMARY, SEC_NONE},
+	{"netkit/peer", BPF_PROG_TYPE_SCHED_CLS, BPF_NETKIT_PEER, SEC_NONE},
+	{"tracepoint+", BPF_PROG_TYPE_TRACEPOINT, BPF_ATTACH_TYPE_UNSPEC, SEC_NONE},
+	{"tp+", BPF_PROG_TYPE_TRACEPOINT, BPF_ATTACH_TYPE_UNSPEC, SEC_NONE},
+	{"tracepoint.s+", BPF_PROG_TYPE_TRACEPOINT, BPF_ATTACH_TYPE_UNSPEC, SEC_SLEEPABLE},
+	{"tp.s+", BPF_PROG_TYPE_TRACEPOINT, BPF_ATTACH_TYPE_UNSPEC, SEC_SLEEPABLE},
+	{"raw_tracepoint+", BPF_PROG_TYPE_RAW_TRACEPOINT, BPF_ATTACH_TYPE_UNSPEC, SEC_NONE},
+	{"raw_tp+", BPF_PROG_TYPE_RAW_TRACEPOINT, BPF_ATTACH_TYPE_UNSPEC, SEC_NONE},
+	{"raw_tracepoint.s+", BPF_PROG_TYPE_RAW_TRACEPOINT, BPF_ATTACH_TYPE_UNSPEC, SEC_SLEEPABLE},
+	{"raw_tp.s+", BPF_PROG_TYPE_RAW_TRACEPOINT, BPF_ATTACH_TYPE_UNSPEC, SEC_SLEEPABLE},
+	{"raw_tracepoint.w+", BPF_PROG_TYPE_RAW_TRACEPOINT_WRITABLE, BPF_ATTACH_TYPE_UNSPEC, SEC_NONE},
+	{"raw_tp.w+", BPF_PROG_TYPE_RAW_TRACEPOINT_WRITABLE, BPF_ATTACH_TYPE_UNSPEC, SEC_NONE},
+	{"tp_btf+", BPF_PROG_TYPE_TRACING, BPF_TRACE_RAW_TP, SEC_ATTACH_BTF},
+	{"tp_btf.s+", BPF_PROG_TYPE_TRACING, BPF_TRACE_RAW_TP, SEC_ATTACH_BTF | SEC_SLEEPABLE},
+	{"fentry+", BPF_PROG_TYPE_TRACING, BPF_TRACE_FENTRY, SEC_ATTACH_BTF},
+	{"fmod_ret+", BPF_PROG_TYPE_TRACING, BPF_MODIFY_RETURN, SEC_ATTACH_BTF},
+	{"fexit+", BPF_PROG_TYPE_TRACING, BPF_TRACE_FEXIT, SEC_ATTACH_BTF},
+	{"fentry.s+", BPF_PROG_TYPE_TRACING, BPF_TRACE_FENTRY, SEC_ATTACH_BTF | SEC_SLEEPABLE},
+	{"fmod_ret.s+", BPF_PROG_TYPE_TRACING, BPF_MODIFY_RETURN, SEC_ATTACH_BTF | SEC_SLEEPABLE},
+	{"fexit.s+", BPF_PROG_TYPE_TRACING, BPF_TRACE_FEXIT, SEC_ATTACH_BTF | SEC_SLEEPABLE},
+	{"fsession+", BPF_PROG_TYPE_TRACING, BPF_TRACE_FSESSION, SEC_ATTACH_BTF},
+	{"fsession.s+", BPF_PROG_TYPE_TRACING, BPF_TRACE_FSESSION, SEC_ATTACH_BTF | SEC_SLEEPABLE},
+	{"fsession.multi+", BPF_PROG_TYPE_TRACING, BPF_TRACE_FSESSION_MULTI, SEC_NONE},
+	{"fsession.multi.s+", BPF_PROG_TYPE_TRACING, BPF_TRACE_FSESSION_MULTI, SEC_SLEEPABLE},
+	{"fentry.multi+", BPF_PROG_TYPE_TRACING, BPF_TRACE_FENTRY_MULTI, SEC_NONE},
+	{"fexit.multi+", BPF_PROG_TYPE_TRACING, BPF_TRACE_FEXIT_MULTI, SEC_NONE},
+	{"fentry.multi.s+", BPF_PROG_TYPE_TRACING, BPF_TRACE_FENTRY_MULTI, SEC_SLEEPABLE},
+	{"fexit.multi.s+", BPF_PROG_TYPE_TRACING, BPF_TRACE_FEXIT_MULTI, SEC_SLEEPABLE},
+	{"freplace+", BPF_PROG_TYPE_EXT, BPF_ATTACH_TYPE_UNSPEC, SEC_ATTACH_BTF},
+	{"lsm+", BPF_PROG_TYPE_LSM, BPF_LSM_MAC, SEC_ATTACH_BTF},
+	{"lsm.s+", BPF_PROG_TYPE_LSM, BPF_LSM_MAC, SEC_ATTACH_BTF | SEC_SLEEPABLE},
+	{"lsm_cgroup+", BPF_PROG_TYPE_LSM, BPF_LSM_CGROUP, SEC_ATTACH_BTF},
+	{"iter+", BPF_PROG_TYPE_TRACING, BPF_TRACE_ITER, SEC_ATTACH_BTF},
+	{"iter.s+", BPF_PROG_TYPE_TRACING, BPF_TRACE_ITER, SEC_ATTACH_BTF | SEC_SLEEPABLE},
+	{"syscall", BPF_PROG_TYPE_SYSCALL, BPF_ATTACH_TYPE_UNSPEC, SEC_SLEEPABLE},
+	{"xdp.frags/devmap", BPF_PROG_TYPE_XDP, BPF_XDP_DEVMAP, SEC_XDP_FRAGS},
+	{"xdp/devmap", BPF_PROG_TYPE_XDP, BPF_XDP_DEVMAP, SEC_ATTACHABLE},
+	{"xdp.frags/cpumap", BPF_PROG_TYPE_XDP, BPF_XDP_CPUMAP, SEC_XDP_FRAGS},
+	{"xdp/cpumap", BPF_PROG_TYPE_XDP, BPF_XDP_CPUMAP, SEC_ATTACHABLE},
+	{"xdp.frags", BPF_PROG_TYPE_XDP, BPF_XDP, SEC_XDP_FRAGS},
+	{"xdp", BPF_PROG_TYPE_XDP, BPF_XDP, SEC_ATTACHABLE_OPT},
+	{"perf_event", BPF_PROG_TYPE_PERF_EVENT, BPF_ATTACH_TYPE_UNSPEC, SEC_NONE},
+	{"lwt_in", BPF_PROG_TYPE_LWT_IN, BPF_ATTACH_TYPE_UNSPEC, SEC_NONE},
+	{"lwt_out", BPF_PROG_TYPE_LWT_OUT, BPF_ATTACH_TYPE_UNSPEC, SEC_NONE},
+	{"lwt_xmit", BPF_PROG_TYPE_LWT_XMIT, BPF_ATTACH_TYPE_UNSPEC, SEC_NONE},
+	{"lwt_seg6local", BPF_PROG_TYPE_LWT_SEG6LOCAL, BPF_ATTACH_TYPE_UNSPEC, SEC_NONE},
+	{"sockops", BPF_PROG_TYPE_SOCK_OPS, BPF_CGROUP_SOCK_OPS, SEC_ATTACHABLE_OPT},
+	{"sk_skb/stream_parser", BPF_PROG_TYPE_SK_SKB, BPF_SK_SKB_STREAM_PARSER, SEC_ATTACHABLE_OPT},
+	{"sk_skb/stream_verdict", BPF_PROG_TYPE_SK_SKB, BPF_SK_SKB_STREAM_VERDICT, SEC_ATTACHABLE_OPT},
+	{"sk_skb/verdict", BPF_PROG_TYPE_SK_SKB, BPF_SK_SKB_VERDICT, SEC_ATTACHABLE_OPT},
+	{"sk_skb", BPF_PROG_TYPE_SK_SKB, BPF_ATTACH_TYPE_UNSPEC, SEC_NONE},
+	{"sk_msg", BPF_PROG_TYPE_SK_MSG, BPF_SK_MSG_VERDICT, SEC_ATTACHABLE_OPT},
+	{"lirc_mode2", BPF_PROG_TYPE_LIRC_MODE2, BPF_LIRC_MODE2, SEC_ATTACHABLE_OPT},
+	{"flow_dissector", BPF_PROG_TYPE_FLOW_DISSECTOR, BPF_FLOW_DISSECTOR, SEC_ATTACHABLE_OPT},
+	{"cgroup_skb/ingress", BPF_PROG_TYPE_CGROUP_SKB, BPF_CGROUP_INET_INGRESS, SEC_ATTACHABLE_OPT},
+	{"cgroup_skb/egress", BPF_PROG_TYPE_CGROUP_SKB, BPF_CGROUP_INET_EGRESS, SEC_ATTACHABLE_OPT},
+	{"cgroup/skb", BPF_PROG_TYPE_CGROUP_SKB, BPF_ATTACH_TYPE_UNSPEC, SEC_NONE},
+	{"cgroup/sock_create", BPF_PROG_TYPE_CGROUP_SOCK, BPF_CGROUP_INET_SOCK_CREATE, SEC_ATTACHABLE},
+	{"cgroup/sock_release", BPF_PROG_TYPE_CGROUP_SOCK, BPF_CGROUP_INET_SOCK_RELEASE, SEC_ATTACHABLE},
+	{"cgroup/sock", BPF_PROG_TYPE_CGROUP_SOCK, BPF_CGROUP_INET_SOCK_CREATE, SEC_ATTACHABLE_OPT},
+	{"cgroup/post_bind4", BPF_PROG_TYPE_CGROUP_SOCK, BPF_CGROUP_INET4_POST_BIND, SEC_ATTACHABLE},
+	{"cgroup/post_bind6", BPF_PROG_TYPE_CGROUP_SOCK, BPF_CGROUP_INET6_POST_BIND, SEC_ATTACHABLE},
+	{"cgroup/bind4", BPF_PROG_TYPE_CGROUP_SOCK_ADDR, BPF_CGROUP_INET4_BIND, SEC_ATTACHABLE},
+	{"cgroup/bind6", BPF_PROG_TYPE_CGROUP_SOCK_ADDR, BPF_CGROUP_INET6_BIND, SEC_ATTACHABLE},
+	{"cgroup/connect4", BPF_PROG_TYPE_CGROUP_SOCK_ADDR, BPF_CGROUP_INET4_CONNECT, SEC_ATTACHABLE},
+	{"cgroup/connect6", BPF_PROG_TYPE_CGROUP_SOCK_ADDR, BPF_CGROUP_INET6_CONNECT, SEC_ATTACHABLE},
+	{"cgroup/connect_unix", BPF_PROG_TYPE_CGROUP_SOCK_ADDR, BPF_CGROUP_UNIX_CONNECT, SEC_ATTACHABLE},
+	{"cgroup/sendmsg4", BPF_PROG_TYPE_CGROUP_SOCK_ADDR, BPF_CGROUP_UDP4_SENDMSG, SEC_ATTACHABLE},
+	{"cgroup/sendmsg6", BPF_PROG_TYPE_CGROUP_SOCK_ADDR, BPF_CGROUP_UDP6_SENDMSG, SEC_ATTACHABLE},
+	{"cgroup/sendmsg_unix", BPF_PROG_TYPE_CGROUP_SOCK_ADDR, BPF_CGROUP_UNIX_SENDMSG, SEC_ATTACHABLE},
+	{"cgroup/recvmsg4", BPF_PROG_TYPE_CGROUP_SOCK_ADDR, BPF_CGROUP_UDP4_RECVMSG, SEC_ATTACHABLE},
+	{"cgroup/recvmsg6", BPF_PROG_TYPE_CGROUP_SOCK_ADDR, BPF_CGROUP_UDP6_RECVMSG, SEC_ATTACHABLE},
+	{"cgroup/recvmsg_unix", BPF_PROG_TYPE_CGROUP_SOCK_ADDR, BPF_CGROUP_UNIX_RECVMSG, SEC_ATTACHABLE},
+	{"cgroup/getpeername4", BPF_PROG_TYPE_CGROUP_SOCK_ADDR, BPF_CGROUP_INET4_GETPEERNAME, SEC_ATTACHABLE},
+	{"cgroup/getpeername6", BPF_PROG_TYPE_CGROUP_SOCK_ADDR, BPF_CGROUP_INET6_GETPEERNAME, SEC_ATTACHABLE},
+	{"cgroup/getpeername_unix", BPF_PROG_TYPE_CGROUP_SOCK_ADDR, BPF_CGROUP_UNIX_GETPEERNAME, SEC_ATTACHABLE},
+	{"cgroup/getsockname4", BPF_PROG_TYPE_CGROUP_SOCK_ADDR, BPF_CGROUP_INET4_GETSOCKNAME, SEC_ATTACHABLE},
+	{"cgroup/getsockname6", BPF_PROG_TYPE_CGROUP_SOCK_ADDR, BPF_CGROUP_INET6_GETSOCKNAME, SEC_ATTACHABLE},
+	{"cgroup/getsockname_unix", BPF_PROG_TYPE_CGROUP_SOCK_ADDR, BPF_CGROUP_UNIX_GETSOCKNAME, SEC_ATTACHABLE},
+	{"cgroup/sysctl", BPF_PROG_TYPE_CGROUP_SYSCTL, BPF_CGROUP_SYSCTL, SEC_ATTACHABLE},
+	{"cgroup/getsockopt", BPF_PROG_TYPE_CGROUP_SOCKOPT, BPF_CGROUP_GETSOCKOPT, SEC_ATTACHABLE},
+	{"cgroup/setsockopt", BPF_PROG_TYPE_CGROUP_SOCKOPT, BPF_CGROUP_SETSOCKOPT, SEC_ATTACHABLE},
+	{"cgroup/dev", BPF_PROG_TYPE_CGROUP_DEVICE, BPF_CGROUP_DEVICE, SEC_ATTACHABLE_OPT},
+	{"struct_ops+", BPF_PROG_TYPE_STRUCT_OPS, BPF_ATTACH_TYPE_UNSPEC, SEC_NONE},
+	{"struct_ops.s+", BPF_PROG_TYPE_STRUCT_OPS, BPF_ATTACH_TYPE_UNSPEC, SEC_SLEEPABLE},
+	{"sk_lookup", BPF_PROG_TYPE_SK_LOOKUP, BPF_SK_LOOKUP, SEC_ATTACHABLE},
+	{"netfilter", BPF_PROG_TYPE_NETFILTER, BPF_NETFILTER, SEC_NONE},
+}
+
+// portSecDef returns the entry the port's table must have for e: libbpf's
+// SEC_SLEEPABLE and SEC_XDP_FRAGS become the BPF_F_SLEEPABLE and
+// BPF_F_XDP_HAS_FRAGS program flags, SEC_ATTACH_BTF becomes secAttachProg
+// for an EXT program, which attaches to a function of another program, and
+// secAttachBTF for the others, and SEC_USDT becomes secUSDT. SEC_ATTACHABLE
+// and SEC_EXP_ATTACH_OPT have no counterpart.
+func (e libbpfSecDef) portSecDef() secDef {
+	d := secDef{sec: e.sec, progType: e.progType, attachType: e.attachType}
+	if e.flags&SEC_SLEEPABLE != 0 {
+		d.progFlags |= BPF_F_SLEEPABLE
+	}
+	if e.flags&SEC_XDP_FRAGS != 0 {
+		d.progFlags |= BPF_F_XDP_HAS_FRAGS
+	}
+	if e.flags&SEC_ATTACH_BTF != 0 {
+		if e.progType == BPF_PROG_TYPE_EXT {
+			d.flags |= secAttachProg
+		} else {
+			d.flags |= secAttachBTF
+		}
+	}
+	if e.flags&SEC_USDT != 0 {
+		d.flags |= secUSDT
+	}
+	return d
+}
+
+// TestSecDefsMatchLibbpf checks that the port's table is libbpf's, entry
+// for entry: the same names in the same order, with each entry's program
+// type, expected attach type and flags. A dropped, added, reordered or
+// changed entry fails.
+func TestSecDefsMatchLibbpf(t *testing.T) {
+	const known = SEC_ATTACHABLE_OPT | SEC_ATTACH_BTF | SEC_SLEEPABLE | SEC_XDP_FRAGS | SEC_USDT
+	for i, e := range libbpfSectionDefs {
+		if e.flags&^known != 0 {
+			t.Errorf("libbpf entry %q has unknown flags %#x", e.sec, e.flags&^known)
+		}
+		if i >= len(secDefs) {
+			t.Errorf("entry %d: port table ends, libbpf has %q", i, e.sec)
+			continue
+		}
+		if got, want := secDefs[i], e.portSecDef(); got != want {
+			t.Errorf("entry %d = %+v, want %+v", i, got, want)
+		}
+	}
+	for _, d := range secDefs[min(len(secDefs), len(libbpfSectionDefs)):] {
+		t.Errorf("port entry %q is not in libbpf's table", d.sec)
+	}
+}
+
 // secFixture is the sec scenario fixture: what libbpf's section table gives
 // each program of sec_def.bpf.o at open.
 type secFixture struct {
@@ -166,6 +363,7 @@ type secFixture struct {
 		Type               uint32 `json:"type"`
 		ExpectedAttachType uint32 `json:"expected_attach_type"`
 		Sleepable          bool   `json:"sleepable"`
+		Flags              uint32 `json:"flags"`
 	} `json:"programs"`
 }
 
@@ -184,11 +382,10 @@ func loadSecFixture(t *testing.T) secFixture {
 }
 
 // TestOpenSecDefObject opens sec_def.bpf.o and compares every program's
-// section, type, expected attach type and sleepable flag with libbpf's. The
-// object covers bare and targeted '+' sections, '+' and exact names with
-// more after them, which have no definition and stay
-// BPF_PROG_TYPE_UNSPEC, and the tc, tcx, netkit, netfilter and tracing
-// multi definitions.
+// section, type, expected attach type, sleepable flag and program flags
+// with libbpf's. The object has a program for every entry of the table,
+// targeted '+' sections, and '+' and exact names with more after them,
+// which have no definition and stay BPF_PROG_TYPE_UNSPEC.
 func TestOpenSecDefObject(t *testing.T) {
 	f := loadSecFixture(t)
 	obj := openProg(t, f.Object)
@@ -202,14 +399,33 @@ func TestOpenSecDefObject(t *testing.T) {
 			t.Fatalf("program %d is %s in %q, want %s in %q", i, prog.name, prog.sectionName, want.Name, want.Section)
 		}
 		sleepable := prog.progFlags&BPF_F_SLEEPABLE != 0
-		if uint32(prog.progType) != want.Type || uint32(prog.expectedAttachType) != want.ExpectedAttachType || sleepable != want.Sleepable {
-			t.Errorf("%q: type %d attach %d sleepable %v, want %d, %d, %v", want.Section,
-				prog.progType, prog.expectedAttachType, sleepable, want.Type, want.ExpectedAttachType, want.Sleepable)
+		if uint32(prog.progType) != want.Type || uint32(prog.expectedAttachType) != want.ExpectedAttachType ||
+			sleepable != want.Sleepable || prog.progFlags != want.Flags {
+			t.Errorf("%q: type %d attach %d sleepable %v flags %#x, want %d, %d, %v, %#x", want.Section,
+				prog.progType, prog.expectedAttachType, sleepable, prog.progFlags,
+				want.Type, want.ExpectedAttachType, want.Sleepable, want.Flags)
 		}
 		prog = BpfObjectNextProgram(obj, prog)
 	}
 	if prog != nil {
 		t.Fatalf("extra program %s in %q", prog.name, prog.sectionName)
+	}
+}
+
+// TestSecDefFixtureCoversTable checks that every entry of the table is the
+// definition of at least one program of sec_def.bpf.o, so the sec oracle
+// compares every entry with libbpf.
+func TestSecDefFixtureCoversTable(t *testing.T) {
+	covered := make(map[string]bool)
+	for _, p := range loadSecFixture(t).Programs {
+		if d, ok := findSecDef(p.Section); ok {
+			covered[d.sec] = true
+		}
+	}
+	for _, d := range secDefs {
+		if !covered[d.sec] {
+			t.Errorf("no program of sec_def.bpf.o is in a %q section", d.sec)
+		}
 	}
 }
 
@@ -225,8 +441,9 @@ type bareSectionAttach struct {
 // bareSectionAttaches lists the bare form of every '+' entry and every
 // exact entry. The trace, LSM and iterator attaches take their target from
 // the load, so their bare sections attach; the others name nothing and
-// return EOPNOTSUPP, as do the exact sections, which have no automatic
-// attach, and the tracing multi sections until their attach is ported.
+// return EOPNOTSUPP, as do the exact sections, lsm_cgroup and struct_ops,
+// which have no automatic attach, and the tracing multi sections until
+// their attach is ported.
 var bareSectionAttaches = func() []bareSectionAttach {
 	var cases []bareSectionAttach
 	add := func(op string, errno unix.Errno, sections ...string) {
@@ -235,6 +452,7 @@ var bareSectionAttaches = func() []bareSectionAttach {
 		}
 	}
 	add("bpf_program__attach", unix.EOPNOTSUPP,
+		"socket", "sk_reuseport/migrate", "sk_reuseport",
 		"kprobe", "uprobe", "uprobe.s", "kretprobe", "uretprobe", "uretprobe.s",
 		"kprobe.multi", "kretprobe.multi", "kprobe.session",
 		"uprobe.multi", "uretprobe.multi", "uprobe.session",
@@ -244,10 +462,23 @@ var bareSectionAttaches = func() []bareSectionAttach {
 		"raw_tracepoint", "raw_tp", "raw_tracepoint.s", "raw_tp.s", "raw_tracepoint.w", "raw_tp.w",
 		"fsession.multi", "fsession.multi.s", "fentry.multi", "fexit.multi", "fentry.multi.s", "fexit.multi.s",
 		"tc/ingress", "tc/egress", "tcx/ingress", "tcx/egress", "tc", "classifier", "action",
-		"netkit/primary", "netkit/peer", "xdp", "sk_msg", "flow_dissector",
-		"cgroup_skb/ingress", "cgroup_skb/egress", "cgroup/skb", "netfilter")
+		"netkit/primary", "netkit/peer", "lsm_cgroup", "syscall",
+		"xdp.frags/devmap", "xdp/devmap", "xdp.frags/cpumap", "xdp/cpumap", "xdp.frags", "xdp",
+		"perf_event", "lwt_in", "lwt_out", "lwt_xmit", "lwt_seg6local", "sockops",
+		"sk_skb/stream_parser", "sk_skb/stream_verdict", "sk_skb/verdict", "sk_skb",
+		"sk_msg", "lirc_mode2", "flow_dissector",
+		"cgroup_skb/ingress", "cgroup_skb/egress", "cgroup/skb",
+		"cgroup/sock_create", "cgroup/sock_release", "cgroup/sock", "cgroup/post_bind4", "cgroup/post_bind6",
+		"cgroup/bind4", "cgroup/bind6", "cgroup/connect4", "cgroup/connect6", "cgroup/connect_unix",
+		"cgroup/sendmsg4", "cgroup/sendmsg6", "cgroup/sendmsg_unix",
+		"cgroup/recvmsg4", "cgroup/recvmsg6", "cgroup/recvmsg_unix",
+		"cgroup/getpeername4", "cgroup/getpeername6", "cgroup/getpeername_unix",
+		"cgroup/getsockname4", "cgroup/getsockname6", "cgroup/getsockname_unix",
+		"cgroup/sysctl", "cgroup/getsockopt", "cgroup/setsockopt", "cgroup/dev",
+		"struct_ops", "struct_ops.s", "sk_lookup", "netfilter")
 	add("bpf_program__attach_trace", 0,
-		"tp_btf", "tp_btf.s", "fentry", "fmod_ret", "fexit", "fentry.s", "fmod_ret.s", "fexit.s", "freplace")
+		"tp_btf", "tp_btf.s", "fentry", "fmod_ret", "fexit", "fentry.s", "fmod_ret.s", "fexit.s",
+		"fsession", "fsession.s", "freplace")
 	add("bpf_program__attach_lsm", 0, "lsm", "lsm.s")
 	add("bpf_program__attach_iter", 0, "iter", "iter.s")
 	return cases
@@ -271,11 +502,14 @@ func TestBpfProgramAttachBareSections(t *testing.T) {
 }
 
 // TestBpfProgramAttachSectionsWithoutAttach checks that a section without a
-// definition, and a tracing multi section with a target, return EOPNOTSUPP.
+// definition, a tracing multi section with a target, and an lsm_cgroup or
+// struct_ops section with a target return EOPNOTSUPP.
 func TestBpfProgramAttachSectionsWithoutAttach(t *testing.T) {
 	for _, section := range []string{
-		"ksyscallx", "kprobe.multix", "tc/other", "xdp/other", "netfilterx",
+		"ksyscallx", "kprobe.multix", "lsm_cgroupx", "tc/other", "xdp/other", "xdp.frags/other",
+		"netfilterx", "cgroup/sock_other", "sk_skb/other",
 		"fentry.multi/do_sys_open*", "fexit.multi.s/do_sys_open*", "fsession.multi/do_sys_open*",
+		"lsm_cgroup/socket_bind", "struct_ops/init", "struct_ops.s/init",
 	} {
 		t.Run(section, func(t *testing.T) {
 			checkSectionAttach(t, bareSectionAttach{section, "bpf_program__attach", unix.EOPNOTSUPP})
@@ -325,6 +559,32 @@ func TestLoadProgramUnspec(t *testing.T) {
 	}
 	if prog.fd != -1 {
 		t.Errorf("program descriptor = %d, want -1", prog.fd)
+	}
+}
+
+// TestLoadProgramStructOps checks that a struct_ops program, which no
+// .struct_ops map gave an attach BTF id, fails its load with EINVAL and
+// libbpf's message before anything reaches the kernel.
+func TestLoadProgramStructOps(t *testing.T) {
+	obj := openProg(t, "sec_def.bpf.o")
+	for _, name := range []string{"sec_struct_ops", "sec_struct_ops_s_target"} {
+		prog := BpfObjectFindProgramByName(obj, name)
+		if prog == nil {
+			t.Fatalf("program %s not found", name)
+		}
+
+		err := loadProgram(obj, &progCode{prog: prog, insns: prog.insns}, []byte("GPL\x00"), nil)
+		var e *Error
+		if !errors.As(err, &e) || e.Op != "bpf_object__load" || e.Errno != unix.EINVAL {
+			t.Fatalf("%s: load error = %#v, want bpf_object__load and EINVAL", name, err)
+		}
+		want := "prog '" + name + "': SEC(\"struct_ops\") program isn't referenced anywhere, did you forget to use it?"
+		if e.Log != want {
+			t.Errorf("%s: log = %q, want %q", name, e.Log, want)
+		}
+		if prog.fd != -1 {
+			t.Errorf("%s: program descriptor = %d, want -1", name, prog.fd)
+		}
 	}
 }
 

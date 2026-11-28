@@ -12,9 +12,10 @@
 
 /*
  * program_json prints what the section definition gave a program at open:
- * its section, program type, expected attach type and whether its flags
- * carry BPF_F_SLEEPABLE. A section without a definition leaves the type and
- * attach type 0.
+ * its section, program type, expected attach type, whether its flags carry
+ * BPF_F_SLEEPABLE and the flags themselves, which also carry
+ * BPF_F_XDP_HAS_FRAGS. A section without a definition leaves the type,
+ * attach type and flags 0.
  */
 static void program_json(struct json *j, const struct bpf_program *prog) {
 	json_obj_begin_compact(j, NULL);
@@ -23,6 +24,7 @@ static void program_json(struct json *j, const struct bpf_program *prog) {
 	json_u32(j, "type", (uint32_t)bpf_program__type(prog));
 	json_u32(j, "expected_attach_type", (uint32_t)bpf_program__expected_attach_type(prog));
 	json_bool(j, "sleepable", bpf_program__flags(prog) & BPF_F_SLEEPABLE);
+	json_u32(j, "flags", bpf_program__flags(prog));
 	json_obj_end(j);
 }
 

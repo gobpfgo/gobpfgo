@@ -92,7 +92,8 @@ func TestOpenIterFreplaceObjects(t *testing.T) {
 // TestAttachBTFPrefix checks the kernel BTF name and kind of each attach
 // target, as libbpf's btf_get_kernel_prefix_kind gives them: an iterator
 // target is the FUNC bpf_iter_<target>, the kind the kernel's iterator
-// registration and its verifier require.
+// registration and its verifier require, and an lsm or lsm_cgroup hook the
+// FUNC bpf_lsm_<hook>.
 func TestAttachBTFPrefix(t *testing.T) {
 	tests := []struct {
 		attachType BpfAttachType
@@ -102,10 +103,12 @@ func TestAttachBTFPrefix(t *testing.T) {
 	}{
 		{BPF_TRACE_RAW_TP, "sys_enter", "btf_trace_sys_enter", btf.KindTypedef},
 		{BPF_LSM_MAC, "file_open", "bpf_lsm_file_open", btf.KindFunc},
+		{BPF_LSM_CGROUP, "socket_bind", "bpf_lsm_socket_bind", btf.KindFunc},
 		{BPF_TRACE_ITER, "bpf_map", "bpf_iter_bpf_map", btf.KindFunc},
 		{BPF_TRACE_FENTRY, "do_sys_openat2", "do_sys_openat2", btf.KindFunc},
 		{BPF_TRACE_FEXIT, "do_sys_openat2", "do_sys_openat2", btf.KindFunc},
 		{BPF_MODIFY_RETURN, "do_sys_openat2", "do_sys_openat2", btf.KindFunc},
+		{BPF_TRACE_FSESSION, "do_sys_openat2", "do_sys_openat2", btf.KindFunc},
 	}
 	for _, tt := range tests {
 		name, kind := attachBTFPrefix(tt.attachType, tt.target)

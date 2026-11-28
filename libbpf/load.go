@@ -258,14 +258,24 @@ func setFinalInsns(codes []*progCode, subprogInsns map[*BpfProgram][]byte) {
 // descriptor, id and loaded lengths in the program. The code carries the
 // subprograms the program calls and their function and line records. A
 // program without a type, because no section definition matched its
-// section, returns EINVAL before anything reaches the kernel.
+// section, returns EINVAL before anything reaches the kernel, and so does a
+// struct_ops program without an attach BTF id. libbpf takes that id from
+// the .struct_ops map that references the program; the port has no
+// struct_ops maps, so only BpfProgramSetAttachTarget can set it.
 func loadProgram(obj *BpfObject, code *progCode, license, logBuf []byte) error {
 	p := code.prog
-	if p.progType == BPF_PROG_TYPE_UNSPEC {
+	switch {
+	case p.progType == BPF_PROG_TYPE_UNSPEC:
 		return &Error{
 			Op:    "bpf_object__load",
 			Errno: unix.EINVAL,
 			Log:   fmt.Sprintf("prog '%s': missing BPF prog type, check ELF section name '%s'", p.name, p.sectionName),
+		}
+	case p.progType == BPF_PROG_TYPE_STRUCT_OPS && p.attachBTFID == 0:
+		return &Error{
+			Op:    "bpf_object__load",
+			Errno: unix.EINVAL,
+			Log:   fmt.Sprintf("prog '%s': SEC(\"struct_ops\") program isn't referenced anywhere, did you forget to use it?", p.name),
 		}
 	}
 	if err := resolveAttachBTFID(p); err != nil {
