@@ -124,6 +124,7 @@ func TestBpfProgramAttachTcxPlacement(t *testing.T) {
 // count the datagram and to stop after destroy. Other host traffic of the
 // datagram's length may add runs, so the count must grow, not be exact.
 func TestBpfProgramAttachNetfilter(t *testing.T) {
+	skipIfKernelLacksProgType(t, "BPF_PROG_TYPE_NETFILTER")
 	obj := loadTestObject(t, progsDir+"/netfilter.bpf.o")
 	defer BpfObjectClose(obj)
 	prog := findProgram(t, obj, "nf_local_out")
@@ -150,6 +151,7 @@ func TestBpfProgramAttachNetfilter(t *testing.T) {
 // the reserved first priority, or a priority before defragmentation with
 // BPF_F_NETFILTER_IP_DEFRAG, ERANGE.
 func TestBpfProgramAttachNetfilterRefused(t *testing.T) {
+	skipIfKernelLacksProgType(t, "BPF_PROG_TYPE_NETFILTER")
 	obj := loadTestObject(t, progsDir+"/netfilter.bpf.o")
 	defer BpfObjectClose(obj)
 	prog := findProgram(t, obj, "nf_local_out")
@@ -277,6 +279,8 @@ func checkNetkitPlacement(t *testing.T, anchor *BpfProgram, primary int) {
 // through the netfilter attach with EINVAL. A tcx program through the netkit
 // attach on loopback creates a tcx link.
 func TestBpfProgramAttachNetOtherSection(t *testing.T) {
+	skipIfKernelLacksAttachType(t, "BPF_NETKIT_PRIMARY", nil)
+	skipIfKernelLacksProgType(t, "BPF_PROG_TYPE_NETFILTER")
 	tcx := loadTestObject(t, progsDir+"/tcx.bpf.o")
 	defer BpfObjectClose(tcx)
 	netkit := loadTestObject(t, progsDir+"/netkit.bpf.o")
@@ -327,6 +331,8 @@ func TestBpfProgramAttachNetOtherSection(t *testing.T) {
 // that the explicit attaches refuse the programs once their object is
 // closed.
 func TestBpfProgramAttachNetSections(t *testing.T) {
+	skipIfKernelLacksAttachType(t, "BPF_NETKIT_PRIMARY", nil)
+	skipIfKernelLacksProgType(t, "BPF_PROG_TYPE_NETFILTER")
 	objects := map[string][]string{
 		"tcx.bpf.o":       {"tcx_ingress", "tcx_egress"},
 		"netkit.bpf.o":    {"netkit_primary", "netkit_peer"},
@@ -426,6 +432,17 @@ func skipIfKernelLacksAttachType(t *testing.T, name string, err error) {
 		t.Skipf("kernel lacks %s: %v", name, err)
 	}
 	t.Skipf("kernel lacks %s", name)
+}
+
+// skipIfKernelLacksProgType skips when the running kernel's BTF lacks a
+// program type, before a fixture that needs the type is loaded. A kernel
+// that does not know the type refuses the load with EINVAL.
+func skipIfKernelLacksProgType(t *testing.T, name string) {
+	t.Helper()
+
+	if !kernelEnumHas(t, "bpf_prog_type", name) {
+		t.Skipf("kernel lacks %s", name)
+	}
 }
 
 // createNetkitPair creates a netkit pair in the test's network namespace
