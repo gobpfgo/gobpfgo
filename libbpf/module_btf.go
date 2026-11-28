@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+// libbpf-source: src/libbpf.c
+// libbpf-source: src/btf.c
+// libbpf-source: src/features.c
+// libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
+// libbpf-symbols: load_module_btfs, btf__load_vmlinux_btf, bpf_object__load_vmlinux_btf, bpf_object_cleanup_btf, probe_module_btf
+
+//go:build linux && (amd64 || arm64)
+
+package libbpf
+
+import (
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"os"
+
+	"github.com/gobpfgo/gobpfgo/internal/btf"
+	"github.com/gobpfgo/gobpfgo/internal/sys"
+	"golang.org/x/sys/unix"
+)
+
+// moduleBTF is the BTF of one kernel module, split on top of the vmlinux
+// BTF, with the descriptor of its kernel BTF object, which the loader passes
+// as the attach BTF object of a program that attaches in the module, and
+// its slot in the object's fd array, 0 until a kfunc call needs one.
+type moduleBTF struct {
+	spec       *btf.Spec
+	name       string
+	id         uint32
+	fd         int
+	fdArrayIdx int
+}
+
+// btfModuleNameLen is the module name buffer of the BTF info request.
+const btfModuleNameLen = 64
+
+// featModuleBTF is kernel module BTF, which the kernel reports with BTF
+// object names.
+var featModuleBTF = kernelFeature{probe: probeModuleBTF}
+
+// probeModuleBTF reports whether the kernel names BTF objects: it loads a
+// BTF with one int type and asks for its name. Module BTF arrived together
+// with the name field of the BTF info.
+func probeModuleBTF() bool {
+	intType := btf.Type{
+		NameOff:    1,
+		Kind:       btf.KindInt,
+		SizeOrType: 4,
+		Int:        &btf.Int{Encoding: btfIntSigned<<24 | 32},
+	}
+	spec, err := btf.NewSpec(binary.NativeEndian, []btf.Type{{Kind: btf.KindVoid}, intType}, []byte("\x00int\x00"))
+	if err != nil {
+		return false
+	}
+	fd, err := sys.BtfLoad(spec.Raw(), nil, 0)
+	if err != nil {
+		return false
+	}
+	defer unix.Close(fd)
+
+	_, err = sys.BtfInfoByFD(fd, nil, make([]byte, 16))
+	return err == nil
+}
+
+// loadVmlinuxBTF reads the running kernel's BTF into obj when a typed .ksyms
+// extern needs it. See forceVmlinuxBTF.
+func loadVmlinuxBTF(obj *BpfObject) error {
+	if obj.btfVmlinux != nil || !ksymsNeedVmlinuxBTF(obj) {
+		return nil
+	}
+	return forceVmlinuxBTF(obj)
+}
+
+// forceVmlinuxBTF gives obj the running kernel's BTF unless it has it. The
+// BTF is the process-wide parse of vmlinuxBTF, which is read-only. A kernel
+// without /sys/kernel/btf/vmlinux returns ESRCH; the vmlinux image fallbacks
+// are not searched.
+func forceVmlinuxBTF(obj *BpfObject) error {
+	if obj.btfVmlinux != nil {
+		return nil
+	}
+	if _, err := os.Stat(vmlinuxBTFPath); err != nil {
+		return &Error{
+			Op:    "bpf_object__load_vmlinux_btf",
+			Errno: unix.ESRCH,
+			Log:   fmt.Sprintf("kernel BTF is missing at '%s', was CONFIG_DEBUG_INFO_BTF enabled?", vmlinuxBTFPath),
+		}
+	}
+	spec, err := vmlinuxBTF()
+	if err != nil {
+		return &Error{Op: "bpf_object__load_vmlinux_btf", Errno: errnoFromError(err), Log: err.Error()}
+	}
+	obj.btfVmlinux = spec
+	return nil
+}
+
+// loadModuleBTFs fills obj's module BTF registry once: every kernel BTF
+// object, in BTF id order, that is a module's, with its descriptor kept open
+// and its types parsed from /sys/kernel/btf/<module> on top of
+// obj.btfVmlinux, which the caller must have loaded. Every module is kept;
+// libbpf's module allowlist is not ported. A kernel without module BTF, or a
+// caller not allowed to list BTF objects, leaves the registry empty, and a
+// BTF object or module that goes away while the registry is read is
+// skipped. Any other failure is returned, and the registry keeps the
+// modules read before it. closeModuleBTFs releases the registry.
+func loadModuleBTFs(obj *BpfObject) error {
+	if obj.btfModulesLoaded {
+		return nil
+	}
+	obj.btfModulesLoaded = true
+	if !featModuleBTF.supported() {
+		return nil
+	}
+
+	var id uint32
+	for {
+		next, err := sys.BtfGetNextID(id)
+		if errors.Is(err, unix.ENOENT) || errors.Is(err, unix.EPERM) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("failed to iterate BTF objects: %w", err)
+		}
+		id = next
+
+		mod, skip, err := openModuleBTF(id, obj.btfVmlinux)
+		if err != nil {
+			return err
+		}
+		if !skip {
+			obj.btfModules = append(obj.btfModules, mod)
+		}
+	}
+}
+
+// openModuleBTF opens the BTF object id and returns it when it is a module
+// BTF. skip is set for a BTF that is gone, user space BTF and vmlinux, and
+// for a module whose /sys/kernel/btf file is gone.
+func openModuleBTF(id uint32, vmlinux *btf.Spec) (mod moduleBTF, skip bool, err error) {
+	fd, err := sys.BtfGetFDByID(id)
+	if errors.Is(err, unix.ENOENT) {
+		return moduleBTF{}, true, nil
+	}
+	if err != nil {
+		return moduleBTF{}, false, fmt.Errorf("failed to get BTF object #%d FD: %w", id, err)
+	}
+
+	info, err := sys.BtfInfoByFD(fd, nil, make([]byte, btfModuleNameLen))
+	if err != nil {
+		unix.Close(fd)
+		return moduleBTF{}, false, fmt.Errorf("failed to get BTF object #%d info: %w", id, err)
+	}
+	if !info.KernelBtf || info.Name == "vmlinux" {
+		unix.Close(fd)
+		return moduleBTF{}, true, nil
+	}
+
+	spec, err := loadModuleBTFFile(info.Name, vmlinux)
+	if err != nil {
+		unix.Close(fd)
+		if errors.Is(err, unix.ENOENT) {
+			return moduleBTF{}, true, nil
+		}
+		return moduleBTF{}, false, fmt.Errorf("failed to load module [%s]'s BTF object #%d: %w", info.Name, id, err)
+	}
+	return moduleBTF{spec: spec, name: info.Name, id: id, fd: fd}, false, nil
+}
+
+// closeModuleBTFs releases the module BTFs, the vmlinux BTF and the fd
+// array once the programs are loaded or an attach no longer needs them; the
+// kernel keeps its own references.
+func (obj *BpfObject) closeModuleBTFs() {
+	for _, mod := range obj.btfModules {
+		unix.Close(mod.fd)
+	}
+	obj.btfModules = nil
+	obj.btfModulesLoaded = false
+	obj.btfVmlinux = nil
+	obj.fdArray = nil
+}

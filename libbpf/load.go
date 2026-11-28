@@ -285,7 +285,7 @@ func loadProgram(obj *BpfObject, code *progCode, license, logBuf []byte) error {
 			Log:   err.Error(),
 		}
 	}
-	if err := checkTracingMultiTarget(p); err != nil {
+	if err := tracingMultiModFD(p); err != nil {
 		return &Error{
 			Op:    "bpf_object__load",
 			Errno: errnoFromError(err),

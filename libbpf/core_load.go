@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 
 	"github.com/gobpfgo/gobpfgo/internal/btf"
+	"golang.org/x/sys/unix"
 )
 
 // vmlinuxBTFPath is the kernel BTF blob used for CO-RE target matching.
@@ -89,11 +90,7 @@ func loadKernelBTFs() ([]*btf.Spec, error) {
 		if entry.IsDir() || entry.Name() == "vmlinux" {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(kernelBTFDir, entry.Name()))
-		if err != nil {
-			continue
-		}
-		module, err := btf.ParseSplit(data, binary.NativeEndian, vmlinux)
+		module, err := loadModuleBTFFile(entry.Name(), vmlinux)
 		if err != nil {
 			continue
 		}
@@ -101,6 +98,22 @@ func loadKernelBTFs() ([]*btf.Spec, error) {
 	}
 
 	return kernels, nil
+}
+
+// loadModuleBTFFile reads the BTF of the kernel module name from
+// /sys/kernel/btf/<name> and parses it as split BTF on top of vmlinux. A
+// missing file returns the read's ENOENT; a BTF that does not parse returns
+// EINVAL.
+func loadModuleBTFFile(name string, vmlinux *btf.Spec) (*btf.Spec, error) {
+	data, err := os.ReadFile(filepath.Join(kernelBTFDir, name))
+	if err != nil {
+		return nil, err
+	}
+	module, err := btf.ParseSplit(data, binary.NativeEndian, vmlinux)
+	if err != nil {
+		return nil, fmt.Errorf("%v: %w", err, unix.EINVAL)
+	}
+	return module, nil
 }
 
 type coreCandidate struct {

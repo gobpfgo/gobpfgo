@@ -28,8 +28,12 @@ type BpfProgram struct {
 	// program attachProgFD, a freplace program. attachTarget is the
 	// section target; the load resolves it to attachBTFID, in the BTF
 	// module attachBTFObjFD or 0 for vmlinux, unless
-	// BpfProgramSetAttachTarget set the id. attachProgFD belongs to the
-	// caller of BpfProgramSetAttachTarget.
+	// BpfProgramSetAttachTarget set the id. A tracing multi program gets
+	// only attachBTFObjFD, from the module its section names. That
+	// descriptor belongs to the object's module registry, which closes it
+	// after the load; the number stays, so the attach can tell a program
+	// loaded for a module. attachProgFD belongs to the caller of
+	// BpfProgramSetAttachTarget.
 	attachBTF      bool
 	attachProg     bool
 	attachTarget   string

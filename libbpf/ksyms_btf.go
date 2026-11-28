@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.c
 // libbpf-source: src/btf.c
-// libbpf-source: src/features.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: load_module_btfs, btf_get_from_fd, btf__load_vmlinux_btf, bpf_object__load_vmlinux_btf, obj_needs_vmlinux_btf, find_ksym_btf_id, bpf_object__resolve_ksym_var_btf_id, bpf_object__resolve_ksym_func_btf_id, bpf_object__resolve_ksyms_btf_id, bpf_object_cleanup_btf, probe_module_btf, btf_find_by_name_kind
+// libbpf-symbols: obj_needs_vmlinux_btf, find_ksym_btf_id, bpf_object__resolve_ksym_var_btf_id, bpf_object__resolve_ksym_func_btf_id, bpf_object__resolve_ksyms_btf_id, btf_find_by_name_kind
 
 //go:build linux && (amd64 || arm64)
 
@@ -14,58 +13,10 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"os"
 
 	"github.com/gobpfgo/gobpfgo/internal/btf"
-	"github.com/gobpfgo/gobpfgo/internal/sys"
 	"golang.org/x/sys/unix"
 )
-
-// moduleBTF is the BTF of one kernel module, split on top of the vmlinux
-// BTF, with the descriptor the loader passes to the kernel for it and its
-// slot in the object's fd array, 0 until a kfunc call needs one.
-type moduleBTF struct {
-	spec       *btf.Spec
-	name       string
-	id         uint32
-	fd         int
-	fdArrayIdx int
-}
-
-// btfModuleNameLen is the module name buffer of the BTF info request.
-const btfModuleNameLen = 64
-
-// btfGetFromFDSize is the first raw BTF buffer btfGetFromFD offers the
-// kernel; a larger BTF is read again with a buffer of its size.
-const btfGetFromFDSize = 4096
-
-// featModuleBTF is kernel module BTF, which the kernel reports with BTF
-// object names.
-var featModuleBTF = kernelFeature{probe: probeModuleBTF}
-
-// probeModuleBTF reports whether the kernel names BTF objects: it loads a
-// BTF with one int type and asks for its name. Module BTF arrived together
-// with the name field of the BTF info.
-func probeModuleBTF() bool {
-	intType := btf.Type{
-		NameOff:    1,
-		Kind:       btf.KindInt,
-		SizeOrType: 4,
-		Int:        &btf.Int{Encoding: btfIntSigned<<24 | 32},
-	}
-	spec, err := btf.NewSpec(binary.NativeEndian, []btf.Type{{Kind: btf.KindVoid}, intType}, []byte("\x00int\x00"))
-	if err != nil {
-		return false
-	}
-	fd, err := sys.BtfLoad(spec.Raw(), nil, 0)
-	if err != nil {
-		return false
-	}
-	defer unix.Close(fd)
-
-	_, err = sys.BtfInfoByFD(fd, nil, make([]byte, 16))
-	return err == nil
-}
 
 // ksymsNeedVmlinuxBTF reports whether a typed .ksyms extern needs the kernel
 // BTF to resolve.
@@ -76,136 +27,6 @@ func ksymsNeedVmlinuxBTF(obj *BpfObject) bool {
 		}
 	}
 	return false
-}
-
-// loadVmlinuxBTF reads the running kernel's BTF into obj when a typed .ksyms
-// extern needs it. A kernel without /sys/kernel/btf/vmlinux returns ESRCH;
-// the vmlinux image fallbacks are not searched.
-func loadVmlinuxBTF(obj *BpfObject) error {
-	if obj.btfVmlinux != nil || !ksymsNeedVmlinuxBTF(obj) {
-		return nil
-	}
-	if _, err := os.Stat(vmlinuxBTFPath); err != nil {
-		return &Error{
-			Op:    "bpf_object__load_vmlinux_btf",
-			Errno: unix.ESRCH,
-			Log:   fmt.Sprintf("kernel BTF is missing at '%s', was CONFIG_DEBUG_INFO_BTF enabled?", vmlinuxBTFPath),
-		}
-	}
-	spec, err := loadKernelBTF()
-	if err != nil {
-		return &Error{Op: "bpf_object__load_vmlinux_btf", Errno: errnoFromError(err), Log: err.Error()}
-	}
-	obj.btfVmlinux = spec
-	return nil
-}
-
-// loadModuleBTFs opens the BTF of every loaded kernel module once per load
-// and keeps it with its descriptor. A kernel without module BTF, or a caller
-// not allowed to list BTF objects, leaves the list empty. A BTF unloaded
-// while the list is read is skipped.
-func loadModuleBTFs(obj *BpfObject) error {
-	if obj.btfModulesLoaded {
-		return nil
-	}
-	obj.btfModulesLoaded = true
-	if !featModuleBTF.supported() {
-		return nil
-	}
-
-	var id uint32
-	for {
-		next, err := sys.BtfGetNextID(id)
-		if errors.Is(err, unix.ENOENT) || errors.Is(err, unix.EPERM) {
-			return nil
-		}
-		if err != nil {
-			return fmt.Errorf("failed to iterate BTF objects: %w", err)
-		}
-		id = next
-
-		mod, skip, err := openModuleBTF(id, obj.btfVmlinux)
-		if err != nil {
-			return err
-		}
-		if !skip {
-			obj.btfModules = append(obj.btfModules, mod)
-		}
-	}
-}
-
-// openModuleBTF opens the BTF object id and returns it when it is a module
-// BTF. skip is set for a BTF that is gone, user space BTF and vmlinux.
-func openModuleBTF(id uint32, vmlinux *btf.Spec) (mod moduleBTF, skip bool, err error) {
-	fd, err := sys.BtfGetFDByID(id)
-	if errors.Is(err, unix.ENOENT) {
-		return moduleBTF{}, true, nil
-	}
-	if err != nil {
-		return moduleBTF{}, false, fmt.Errorf("failed to get BTF object #%d FD: %w", id, err)
-	}
-
-	info, err := sys.BtfInfoByFD(fd, nil, make([]byte, btfModuleNameLen))
-	if err != nil {
-		unix.Close(fd)
-		return moduleBTF{}, false, fmt.Errorf("failed to get BTF object #%d info: %w", id, err)
-	}
-	if !info.KernelBtf || info.Name == "vmlinux" {
-		unix.Close(fd)
-		return moduleBTF{}, true, nil
-	}
-
-	spec, err := btfGetFromFD(fd, vmlinux)
-	if err != nil {
-		unix.Close(fd)
-		return moduleBTF{}, false, fmt.Errorf("failed to load module [%s]'s BTF object #%d: %w", info.Name, id, err)
-	}
-	return moduleBTF{spec: spec, name: info.Name, id: id, fd: fd}, false, nil
-}
-
-// btfGetFromFD reads the raw BTF of the descriptor fd from the kernel and
-// parses it as split BTF on top of base. See btfRawFromFD for the read.
-func btfGetFromFD(fd int, base *btf.Spec) (*btf.Spec, error) {
-	data, err := btfRawFromFD(fd)
-	if err != nil {
-		return nil, err
-	}
-	spec, err := btf.ParseSplit(data, binary.NativeEndian, base)
-	if err != nil {
-		return nil, fmt.Errorf("%v: %w", err, unix.EINVAL)
-	}
-	return spec, nil
-}
-
-// btfRawFromFD reads the raw BTF of the descriptor fd from the kernel. The
-// first request offers 4 KiB; a larger BTF is requested again with a buffer
-// of its size, and a BTF that grew in between returns E2BIG.
-func btfRawFromFD(fd int) ([]byte, error) {
-	data := make([]byte, btfGetFromFDSize)
-	info, err := sys.BtfInfoByFD(fd, data, nil)
-	if err == nil && int(info.BtfSize) > len(data) {
-		data = make([]byte, info.BtfSize)
-		info, err = sys.BtfInfoByFD(fd, data, nil)
-	}
-	if err != nil {
-		return nil, err
-	}
-	if int(info.BtfSize) > len(data) {
-		return nil, unix.E2BIG
-	}
-	return data[:info.BtfSize], nil
-}
-
-// closeModuleBTFs releases the module BTFs, the vmlinux BTF and the fd
-// array once the programs are loaded; the kernel keeps its own references.
-func (obj *BpfObject) closeModuleBTFs() {
-	for _, mod := range obj.btfModules {
-		unix.Close(mod.fd)
-	}
-	obj.btfModules = nil
-	obj.btfModulesLoaded = false
-	obj.btfVmlinux = nil
-	obj.fdArray = nil
 }
 
 // findByNameKind returns the first type named name of kind kind with an ID
