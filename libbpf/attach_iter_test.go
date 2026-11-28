@@ -194,13 +194,11 @@ func TestResolveAttachBTFIDBareSection(t *testing.T) {
 }
 
 // TestResolveAttachBTFIDEmptyKernelTarget checks that an empty target after
-// the slash is looked up in the vmlinux BTF like any other name and fails
-// with ENOENT, not EINVAL: fentry/ looks up a FUNC with no name and iter/
-// the FUNC bpf_iter_. libbpf goes on to search the module BTFs and returns
-// ESRCH; this package has no module attach targets yet and reports any
-// missing kernel name as ENOENT. The root test
-// TestResolveAttachBTFIDEmptyProgTarget covers the program-BTF lookup. It
-// skips when the kernel BTF cannot be read.
+// the slash is looked up in the kernel BTF like any other name and, as in
+// libbpf, fails with ESRCH once neither vmlinux nor a module has it, not
+// with EINVAL: fentry/ looks up a FUNC with no name and iter/ the FUNC
+// bpf_iter_. The root test TestResolveAttachBTFIDEmptyProgTarget covers the
+// program-BTF lookup. It skips when the kernel BTF cannot be read.
 func TestResolveAttachBTFIDEmptyKernelTarget(t *testing.T) {
 	if _, err := vmlinuxBTF(); err != nil {
 		t.Skipf("kernel BTF: %v", err)
@@ -214,8 +212,10 @@ func TestResolveAttachBTFIDEmptyKernelTarget(t *testing.T) {
 	}
 	for _, prog := range progs {
 		t.Run(prog.sectionName, func(t *testing.T) {
-			if err := resolveAttachBTFID(prog); !errors.Is(err, unix.ENOENT) {
-				t.Fatalf("resolveAttachBTFID = %v, want ENOENT", err)
+			prog.obj = &BpfObject{}
+			defer prog.obj.closeModuleBTFs()
+			if err := resolveAttachBTFID(prog); !errors.Is(err, unix.ESRCH) {
+				t.Fatalf("resolveAttachBTFID = %v, want ESRCH", err)
 			}
 			if prog.attachBTFID != 0 {
 				t.Fatalf("attach BTF id = %d after a failed resolve, want 0", prog.attachBTFID)
@@ -324,9 +324,9 @@ func TestBpfProgramSetAttachTarget(t *testing.T) {
 
 // TestBpfProgramSetAttachTargetKernel sets the target of iter/bpf_map to a
 // kernel function by name, which looks up bpf_iter_<name> in the vmlinux
-// BTF with the iterator prefix: bpf_map resolves and a missing iterator is
-// ENOENT. It skips when the kernel BTF cannot be read and when it has no
-// bpf_map iterator.
+// BTF with the iterator prefix: bpf_map resolves and an iterator neither
+// vmlinux nor a module has is ESRCH. It skips when the kernel BTF cannot be
+// read and when it has no bpf_map iterator.
 func TestBpfProgramSetAttachTargetKernel(t *testing.T) {
 	kernel, err := vmlinuxBTF()
 	if err != nil {
@@ -346,7 +346,7 @@ func TestBpfProgramSetAttachTargetKernel(t *testing.T) {
 	}
 
 	err = BpfProgramSetAttachTarget(prog, 0, "gobpfgo_no_such_iterator")
-	checkSetAttachTargetError(t, err, "bpf_program__set_attach_target", unix.ENOENT)
+	checkSetAttachTargetError(t, err, "bpf_program__set_attach_target", unix.ESRCH)
 	if prog.attachBTFID != fn.ID {
 		t.Fatalf("BTF id %d after a failed lookup, want the earlier %d", prog.attachBTFID, fn.ID)
 	}

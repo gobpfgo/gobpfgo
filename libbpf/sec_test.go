@@ -587,28 +587,3 @@ func TestLoadProgramStructOps(t *testing.T) {
 		}
 	}
 }
-
-// TestCheckTracingMultiTarget checks that a tracing multi section naming a
-// module returns ENOTSUP, and that a vmlinux pattern, a bare section and
-// any other program pass.
-func TestCheckTracingMultiTarget(t *testing.T) {
-	tests := []struct {
-		section string
-		want    error
-	}{
-		{"fentry.multi/do_sys_open*", nil},
-		{"fentry.multi", nil},
-		{"fexit.multi.s/vfs_*", nil},
-		{"fentry.multi/bpf_testmod:bpf_testmod_*", unix.ENOTSUP},
-		{"fsession.multi.s/mod:f", unix.ENOTSUP},
-		{"kprobe/mod:f", nil},
-	}
-	for _, tt := range tests {
-		def, _ := findSecDef(tt.section)
-		prog := &BpfProgram{name: "p", sectionName: tt.section, expectedAttachType: def.attachType}
-		err := checkTracingMultiTarget(prog)
-		if tt.want == nil && err != nil || tt.want != nil && !errors.Is(err, tt.want) {
-			t.Errorf("%q: error %v, want %v", tt.section, err, tt.want)
-		}
-	}
-}

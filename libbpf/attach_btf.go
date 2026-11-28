@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: libbpf_find_vmlinux_btf_id, find_attach_btf_id, btf_get_kernel_prefix_kind, libbpf_find_prog_btf_id, libbpf_find_attach_btf_id, bpf_program__set_attach_target, tracing_multi_mod_fd, is_tracing_multi
+// libbpf-symbols: find_attach_btf_id, find_btf_by_prefix_kind, btf_get_kernel_prefix_kind, find_kernel_btf_id, libbpf_find_prog_btf_id, libbpf_find_attach_btf_id, bpf_program__set_attach_target, tracing_multi_mod_fd, find_attach_module, is_tracing_multi, btf_get_from_fd
 
 //go:build linux && (amd64 || arm64)
 
@@ -9,6 +9,7 @@ package libbpf
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -18,8 +19,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// vmlinuxBTFCache holds the parsed vmlinux BTF for attach target lookup. The
-// spec is read-only, so sharing it across loads is safe.
+// vmlinuxBTFCache holds the parsed vmlinux BTF that the objects' loads and
+// attach target lookups share through forceVmlinuxBTF. The spec is
+// read-only, so sharing it across objects is safe.
 var vmlinuxBTFCache struct {
 	once sync.Once
 	spec *btf.Spec
@@ -44,9 +46,11 @@ func vmlinuxBTF() (*btf.Spec, error) {
 // BPF_PROG_TYPE_EXT program, and any program BpfProgramSetAttachTarget gave
 // an attach program descriptor, resolves the target in that program's BTF;
 // an EXT program without one returns EINVAL, as in libbpf. The other
-// programs resolve it in the vmlinux BTF; module targets are not supported
-// yet. An empty target after the slash is looked up like any other and
-// returns ENOENT.
+// programs resolve it in the kernel BTF with findKernelBTFID, which gives
+// the program the module's BTF object descriptor when the function is in a
+// module; the object's vmlinux BTF and module registry are loaded as
+// needed, and a program without an object returns EINVAL. An empty target
+// after the slash is looked up like any other.
 func resolveAttachBTFID(p *BpfProgram) error {
 	if !p.attachBTF && !p.attachProg || p.attachBTFID != 0 {
 		return nil
@@ -68,27 +72,71 @@ func resolveAttachBTFID(p *BpfProgram) error {
 		return nil
 	}
 
-	id, err := findVmlinuxAttachBTFID(p.expectedAttachType, p.attachTarget)
-	if err != nil {
+	if p.obj == nil {
+		return fmt.Errorf("%w: prog '%s': no object to resolve '%s' in", unix.EINVAL, p.name, p.attachTarget)
+	}
+	if err := forceVmlinuxBTF(p.obj); err != nil {
 		return err
 	}
+	fd, id, err := findKernelBTFID(p.obj, p.attachTarget, p.expectedAttachType)
+	if err != nil {
+		return fmt.Errorf("prog '%s': failed to find kernel BTF type ID of '%s': %w", p.name, p.attachTarget, err)
+	}
 	p.attachBTFID = id
-	p.attachBTFObjFD = 0
+	p.attachBTFObjFD = fd
 	return nil
 }
 
-// checkTracingMultiTarget checks the section target of a tracing multi
-// program, an fentry.multi, fexit.multi or fsession.multi program. Such a
-// program is loaded against vmlinux unless its target, the text after the
-// first '/', names a module with "module:pattern"; module targets are not
-// supported yet and return ENOTSUP. Other programs pass.
-func checkTracingMultiTarget(p *BpfProgram) error {
+// tracingMultiModFD gives a tracing multi program, an fentry.multi,
+// fexit.multi or fsession.multi program, the BTF object it is loaded
+// against. The target after the first '/' of its section is a pattern for
+// vmlinux, descriptor 0, or "module:pattern" for the module of that name,
+// whose registry descriptor the load passes without an attach BTF id; the
+// matching functions are chosen at attach. A section without a '/' uses
+// vmlinux too. A module that is not loaded, or a registry that cannot be
+// read, is EINVAL and leaves the program unchanged; a missing vmlinux BTF
+// is forceVmlinuxBTF's ESRCH. Other programs pass unchanged.
+func tracingMultiModFD(p *BpfProgram) error {
 	if !isTracingMulti(p.expectedAttachType) {
 		return nil
 	}
 	_, target, ok := strings.Cut(p.sectionName, "/")
-	if ok && strings.Contains(target, ":") {
-		return fmt.Errorf("%w: prog '%s': module attach target %s is not supported", unix.ENOTSUP, p.name, target)
+	if !ok || !strings.Contains(target, ":") {
+		p.attachBTFObjFD = 0
+		return nil
+	}
+
+	if p.obj == nil {
+		return fmt.Errorf("%w: prog '%s': no object to find the module of '%s' in", unix.EINVAL, p.name, target)
+	}
+	if err := forceVmlinuxBTF(p.obj); err != nil {
+		return err
+	}
+	mod := findAttachModule(p.obj, target)
+	if mod == nil {
+		return fmt.Errorf("%w: prog '%s': no loaded module BTF for tracing multi target '%s'", unix.EINVAL, p.name, target)
+	}
+	p.attachBTFObjFD = mod.fd
+	return nil
+}
+
+// findAttachModule returns the registry entry of the module a tracing multi
+// target "module:pattern" names, the text before the first ':' matched
+// exactly, loading obj's module registry first. It returns nil for a
+// target without a ':', for a module that is not in the registry and when
+// the registry cannot be read.
+func findAttachModule(obj *BpfObject, target string) *moduleBTF {
+	name, _, ok := strings.Cut(target, ":")
+	if !ok {
+		return nil
+	}
+	if err := loadModuleBTFs(obj); err != nil {
+		return nil
+	}
+	for i := range obj.btfModules {
+		if obj.btfModules[i].name == name {
+			return &obj.btfModules[i]
+		}
 	}
 	return nil
 }
@@ -100,25 +148,77 @@ func isTracingMulti(attachType BpfAttachType) bool {
 		attachType == BPF_TRACE_FSESSION_MULTI
 }
 
-// findVmlinuxAttachBTFID returns the id of the vmlinux BTF type an attach
-// target of attachType names, with the prefix and kind attachBTFPrefix
-// gives. A module target, "module:function", returns ENOTSUP and a missing
-// type ENOENT.
-func findVmlinuxAttachBTFID(attachType BpfAttachType, target string) (uint32, error) {
-	if strings.Contains(target, ":") {
-		return 0, fmt.Errorf("%w: module attach target %s is not supported", unix.ENOTSUP, target)
+// btfMaxNameSize bounds a kernel BTF type name an attach target names: the
+// prefix, the name and the terminating NUL must fit in it.
+const btfMaxNameSize = 128
+
+// findKernelBTFID returns the BTF object descriptor and type id of the
+// kernel function, or the tp_btf typedef, an attach target of attachType
+// names, with the prefix and kind attachBTFPrefix gives. The target is
+// "function", "vmlinux:function" or "module:function", split at the first
+// ':'.
+//
+// The vmlinux BTF, which obj must hold, is searched first, for a target
+// without a module or whose module is a prefix of "vmlinux", the empty one
+// included; a match returns descriptor 0. Otherwise obj's module registry
+// is loaded and each module whose name starts with the target's module, or
+// every module for a target without one, is searched in registry order, its
+// base vmlinux types first; a match returns that module's descriptor. A
+// name not found in one BTF moves on to the next and a miss everywhere is
+// ESRCH. A prefix and name of btfMaxNameSize bytes or more is ENAMETOOLONG,
+// and a registry that cannot be read returns its error. A target naming
+// void is found with id 0 and descriptor 0, which the kernel then refuses.
+func findKernelBTFID(obj *BpfObject, target string, attachType BpfAttachType) (int, uint32, error) {
+	modName, fnName, qualified := strings.Cut(target, ":")
+	if !qualified {
+		fnName = target
 	}
 
+	if !qualified || strings.HasPrefix("vmlinux", modName) {
+		id, err := findAttachBTFID(obj.btfVmlinux, attachType, fnName)
+		if !errors.Is(err, unix.ENOENT) {
+			return 0, id, err
+		}
+	}
+
+	if err := loadModuleBTFs(obj); err != nil {
+		return 0, 0, err
+	}
+	for i := range obj.btfModules {
+		mod := &obj.btfModules[i]
+		if qualified && !strings.HasPrefix(mod.name, modName) {
+			continue
+		}
+		id, err := findAttachBTFID(mod.spec, attachType, fnName)
+		if errors.Is(err, unix.ENOENT) {
+			continue
+		}
+		if err != nil || id == 0 {
+			return 0, 0, err
+		}
+		return mod.fd, id, nil
+	}
+	return 0, 0, unix.ESRCH
+}
+
+// findAttachBTFID returns the id of the first type of spec, from id 1 and
+// so through the base types of a split BTF first, that an attach target of
+// attachType names; see attachBTFPrefix. A missing type is ENOENT, and a
+// prefix and name that do not fit btfMaxNameSize are ENAMETOOLONG. void is
+// never looked up and returns id 0 without an error.
+func findAttachBTFID(spec *btf.Spec, attachType BpfAttachType, target string) (uint32, error) {
 	name, kind := attachBTFPrefix(attachType, target)
-	kernel, err := vmlinuxBTF()
-	if err != nil {
-		return 0, err
+	if len(name) >= btfMaxNameSize {
+		return 0, unix.ENAMETOOLONG
 	}
-	fn := kernel.Find(name, kind)
-	if fn == nil {
-		return 0, fmt.Errorf("%w: type %s not found in vmlinux BTF", unix.ENOENT, name)
+	if name == "void" {
+		return 0, nil
 	}
-	return fn.ID, nil
+	id := findByNameKind(spec, 1, name, kind)
+	if id == 0 {
+		return 0, unix.ENOENT
+	}
+	return id, nil
 }
 
 // attachBTFPrefix returns the kernel BTF type name and kind for an attach
@@ -174,6 +274,29 @@ func findProgBTFID(name string, attachProgFD int) (uint32, error) {
 	return id, nil
 }
 
+// btfGetFromFDSize is the first raw BTF buffer btfRawFromFD offers the
+// kernel; a larger BTF is read again with a buffer of its size.
+const btfGetFromFDSize = 4096
+
+// btfRawFromFD reads the raw BTF of the descriptor fd from the kernel. The
+// first request offers 4 KiB; a larger BTF is requested again with a buffer
+// of its size, and a BTF that grew in between returns E2BIG.
+func btfRawFromFD(fd int) ([]byte, error) {
+	data := make([]byte, btfGetFromFDSize)
+	info, err := sys.BtfInfoByFD(fd, data, nil)
+	if err == nil && int(info.BtfSize) > len(data) {
+		data = make([]byte, info.BtfSize)
+		info, err = sys.BtfInfoByFD(fd, data, nil)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if int(info.BtfSize) > len(data) {
+		return nil, unix.E2BIG
+	}
+	return data[:info.BtfSize], nil
+}
+
 // BpfProgramSetAttachTarget sets what a program is loaded against, before
 // BpfObjectLoad, as bpf_program__set_attach_target does. attachProgFD is a
 // loaded BPF program, such as the program a freplace program replaces a
@@ -185,15 +308,21 @@ func findProgBTFID(name string, attachProgFD int) (uint32, error) {
 // so the load does not use a function of the previous target; libbpf keeps
 // that id. A bare section, such as SEC("freplace"), has no section target,
 // so its program needs attachFuncName. With only attachFuncName, the
-// function is looked up in the vmlinux BTF now, with the prefix and kind of
-// the program's expected attach type; module functions are not supported
-// yet. The program keeps attachProgFD, which the caller must keep open
-// until the load.
+// function, "function", "vmlinux:function" or "module:function", is looked
+// up now in the kernel BTF with the prefix and kind of the program's
+// expected attach type, vmlinux first and then the module BTFs, as the load
+// looks up a section target; see findKernelBTFID. That loads the object's
+// vmlinux BTF and, when the function is not in vmlinux or names a module,
+// its module registry, whose descriptors stay open until the load returns
+// or the object is closed, and a function in a module makes the load pass
+// that module's BTF object. The program keeps attachProgFD, which the
+// caller must keep open until the load.
 //
 // It returns EINVAL for a nil program, a negative attachProgFD, neither
-// argument, and a program whose object is loaded or closed. A failed lookup
-// returns the error findProgBTFID or the vmlinux lookup reports and leaves
-// the program unchanged.
+// argument, and a program whose object is loaded or closed, and for a
+// kernel function on a program without an object. A failed lookup returns
+// the error findProgBTFID or findKernelBTFID reports, such as ESRCH for a
+// function no kernel BTF has, and leaves the program unchanged.
 func BpfProgramSetAttachTarget(prog *BpfProgram, attachProgFD int, attachFuncName string) error {
 	const op = "bpf_program__set_attach_target"
 
@@ -211,6 +340,7 @@ func BpfProgramSetAttachTarget(prog *BpfProgram, attachProgFD int, attachFuncNam
 		return nil
 	}
 
+	var fd int
 	var id uint32
 	var err error
 	switch {
@@ -219,14 +349,31 @@ func BpfProgramSetAttachTarget(prog *BpfProgram, attachProgFD int, attachFuncNam
 	case attachFuncName == "":
 		return &Error{Op: op, Errno: unix.EINVAL}
 	default:
-		id, err = findVmlinuxAttachBTFID(prog.expectedAttachType, attachFuncName)
+		fd, id, err = setAttachKernelTarget(prog, attachFuncName)
 	}
 	if err != nil {
 		return &Error{Op: op, Errno: errnoFromError(err), Log: err.Error()}
 	}
 
 	prog.attachBTFID = id
-	prog.attachBTFObjFD = 0
+	prog.attachBTFObjFD = fd
 	prog.attachProgFD = attachProgFD
 	return nil
+}
+
+// setAttachKernelTarget loads the vmlinux BTF of prog's object and looks
+// name up with findKernelBTFID for BpfProgramSetAttachTarget. A program
+// without an object is EINVAL.
+func setAttachKernelTarget(prog *BpfProgram, name string) (int, uint32, error) {
+	if prog.obj == nil {
+		return 0, 0, fmt.Errorf("%w: prog '%s': no object to resolve '%s' in", unix.EINVAL, prog.name, name)
+	}
+	if err := forceVmlinuxBTF(prog.obj); err != nil {
+		return 0, 0, err
+	}
+	fd, id, err := findKernelBTFID(prog.obj, name, prog.expectedAttachType)
+	if err != nil {
+		return 0, 0, fmt.Errorf("prog '%s': failed to find kernel BTF type ID of '%s': %w", prog.name, name, err)
+	}
+	return fd, id, nil
 }
