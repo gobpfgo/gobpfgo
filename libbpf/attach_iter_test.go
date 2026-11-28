@@ -561,3 +561,15 @@ func checkSetAttachTargetError(t *testing.T, err error, op string, errno unix.Er
 		t.Fatalf("error = %#v, want op %s and %v", err, op, errno)
 	}
 }
+
+// TestBpfIterCreateBadDescriptor checks that BpfIterCreate passes descriptor
+// -1 to the kernel, which refuses it with EBADF, and returns -1 with a
+// bpf_iter_create error. A kernel that refuses bpf() to the caller with EPERM
+// skips the test.
+func TestBpfIterCreateBadDescriptor(t *testing.T) {
+	fd, err := BpfIterCreate(-1)
+	if errors.Is(err, unix.EPERM) {
+		t.Skipf("bpf() not permitted: %v", err)
+	}
+	checkIterCreateError(t, "descriptor -1", fd, err, unix.EBADF)
+}

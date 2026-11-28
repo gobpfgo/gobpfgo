@@ -3,6 +3,7 @@
 
 #include "oracle.h"
 
+#include "bpf.h"
 #include "libbpf.h"
 
 #include <linux/bpf.h>
@@ -11,20 +12,29 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/syscall.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #define PROG_DIR_MAX PATH_MAX
 #define BPF_COOKIE 0x1234
 #define COOKIE_MAP "cookies"
 #define COUNTS_MAP "counts"
+#define LOOP_TARGET "usdt_loop_target"
+#define LOOP_TARGET_SPEC LOOP_TARGET ":loop_site_?"
 
 /*
  * A case attaches program in object as kind to target. mode is the
  * bpf_kprobe_opts or bpf_uprobe_opts attach mode of a kprobe or uprobe case
  * and PROBE_ATTACH_MODE_DEFAULT for the other kinds. A cookie case passes
- * BPF_COOKIE and reads it back from the cookies map; its kprobe and uprobe
- * cases retype cookie.bpf.o's tracepoint program as a kprobe program.
+ * BPF_COOKIE and reads it back from the cookies map; its kprobe, uprobe and
+ * ksyscall cases retype cookie.bpf.o's tracepoint program as a kprobe
+ * program. An auto_attach case attaches through bpf_program__attach and the
+ * program's section name, of which target is a copy. unique_match sets the
+ * kprobe multi option of that name. A fails case expects libbpf to refuse the
+ * attach and records the errno.
  */
 struct attach_case {
 	const char *kind;
@@ -35,6 +45,9 @@ struct attach_case {
 	enum probe_attach_mode mode;
 	bool retprobe;
 	bool cookie;
+	bool auto_attach;
+	bool unique_match;
+	bool fails;
 };
 
 static const struct attach_case attach_cases[] = {
@@ -57,12 +70,30 @@ static const struct attach_case attach_cases[] = {
 	{.kind = "uprobe", .object = "uprobe.bpf.o", .program = "handle_uprobe", .target = "oracle_uprobe_target", .mode = PROBE_ATTACH_MODE_LEGACY},
 	{.kind = "uprobe", .object = "uprobe.bpf.o", .program = "handle_uprobe", .target = "oracle_uprobe_target", .mode = PROBE_ATTACH_MODE_PERF},
 	{.kind = "uprobe", .object = "uprobe.bpf.o", .program = "handle_uprobe", .target = "oracle_uprobe_target", .mode = PROBE_ATTACH_MODE_LINK},
+	{.kind = "ksyscall", .object = "ksyscall.bpf.o", .program = "handle_ksyscall", .target = "getpid"},
+	{.kind = "kretsyscall", .object = "ksyscall.bpf.o", .program = "handle_kretsyscall", .target = "getpid", .retprobe = true},
+	{.kind = "ksyscall", .object = "cookie.bpf.o", .program = "handle_cookie", .target = "getpid", .cookie = true},
+	{.kind = "ksyscall", .object = "ksyscall.bpf.o", .program = "handle_ksyscall", .target = "getpid", .auto_attach = true},
+	{.kind = "kretsyscall", .object = "ksyscall.bpf.o", .program = "handle_kretsyscall", .target = "getpid", .retprobe = true, .auto_attach = true},
+	{.kind = "ksyscall", .object = "ksyscall.bpf.o", .program = "handle_ksyscall_bare", .target = "", .auto_attach = true, .fails = true},
+	{.kind = "ksyscall", .object = "ksyscall.bpf.o", .program = "handle_ksyscall", .target = "gobpfgo_no_such_syscall", .fails = true},
+	{.kind = "kprobe_multi", .object = "kprobe_multi.bpf.o", .program = "handle_open_multi", .target = "do_sys_openat2", .unique_match = true},
+	{.kind = "kprobe_multi", .object = "kprobe_multi.bpf.o", .program = "handle_open_multi", .target = "do_sys_open*", .unique_match = true, .fails = true},
+	{.kind = "uprobe_multi", .object = "uprobe_multi.bpf.o", .program = "handle_multi", .target = LOOP_TARGET_SPEC, .auto_attach = true},
+	{.kind = "uretprobe_multi", .object = "uprobe_multi.bpf.o", .program = "handle_multi_return", .target = LOOP_TARGET_SPEC, .retprobe = true, .auto_attach = true},
+	{.kind = "uprobe_multi", .object = "uprobe_multi.bpf.o", .program = "handle_multi_sleepable", .target = LOOP_TARGET_SPEC, .auto_attach = true},
+	{.kind = "uprobe_multi", .object = "uprobe_multi.bpf.o", .program = "handle_multi_bare", .target = "", .auto_attach = true, .fails = true},
+	{.kind = "uprobe_multi", .object = "uprobe_multi.bpf.o", .program = "handle_multi_no_pattern", .target = LOOP_TARGET, .auto_attach = true, .fails = true},
+	{.kind = "uprobe_session", .object = "uprobe_session.bpf.o", .program = "handle_session", .target = LOOP_TARGET_SPEC, .auto_attach = true},
+	{.kind = "iter", .object = "iter.bpf.o", .program = "dump_bpf_map", .target = "bpf_map"},
 };
 
+/* errno_value is the positive errno libbpf returned for a fails case. */
 struct attach_result {
 	bool supported;
 	bool triggered;
 	__u64 cookie;
+	int errno_value;
 };
 
 __attribute__((noinline)) void oracle_uprobe_target(void) {
@@ -75,6 +106,18 @@ static bool is_kprobe(const struct attach_case *c) {
 
 static bool is_uprobe(const struct attach_case *c) {
 	return !strcmp(c->kind, "uprobe") || !strcmp(c->kind, "uretprobe");
+}
+
+static bool is_ksyscall(const struct attach_case *c) {
+	return !strcmp(c->kind, "ksyscall") || !strcmp(c->kind, "kretsyscall");
+}
+
+static bool is_uprobe_multi(const struct attach_case *c) {
+	return !strcmp(c->kind, "uprobe_multi") || !strcmp(c->kind, "uretprobe_multi") || !strcmp(c->kind, "uprobe_session");
+}
+
+static bool is_kprobe_multi(const struct attach_case *c) {
+	return !strcmp(c->kind, "kprobe_multi") || !strcmp(c->kind, "kretprobe_multi");
 }
 
 static const char *mode_name(enum probe_attach_mode mode) {
@@ -100,11 +143,111 @@ static bool trigger_open(void) {
 	return true;
 }
 
-static bool trigger_case(const struct attach_case *c) {
+/* read_exact reads exactly want from fd, the output of a loop target. */
+static bool read_exact(int fd, const char *want) {
+	char buf[16];
+	size_t len = strlen(want);
+	size_t got = 0;
+	ssize_t n;
+
+	if (len > sizeof(buf))
+		return false;
+
+	while (got < len) {
+		n = read(fd, buf + got, len - got);
+		if (n <= 0)
+			return false;
+		got += n;
+	}
+	return memcmp(buf, want, len) == 0;
+}
+
+/*
+ * run_loop_target starts the loop target in prog_dir, waits until it is
+ * ready, makes it fire its two loop_site_? functions once and closes its
+ * input, after which it must exit with status 0.
+ */
+static bool run_loop_target(const char *prog_dir) {
+	char path[PROG_DIR_MAX];
+	int in[2], out[2];
+	int status;
+	bool ok;
+	pid_t pid;
+
+	if (snprintf(path, sizeof(path), "%s/%s", prog_dir, LOOP_TARGET) >= (int)sizeof(path))
+		return false;
+
+	if (pipe(in))
+		return false;
+
+	if (pipe(out)) {
+		close(in[0]);
+		close(in[1]);
+		return false;
+	}
+
+	pid = fork();
+	if (pid == 0) {
+		dup2(in[0], STDIN_FILENO);
+		dup2(out[1], STDOUT_FILENO);
+		close(in[0]);
+		close(in[1]);
+		close(out[0]);
+		close(out[1]);
+		execl(path, path, (char *)NULL);
+		_exit(127);
+	}
+
+	close(in[0]);
+	close(out[1]);
+	ok = pid > 0 && read_exact(out[0], "ready\n") && write(in[1], "x", 1) == 1 && read_exact(out[0], "fired\n");
+	close(in[1]);
+	close(out[0]);
+	if (pid < 0)
+		return false;
+
+	if (waitpid(pid, &status, 0) != pid)
+		return false;
+	return ok && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
+/*
+ * read_iter creates an iterator from the iter link and reads it to the end.
+ * The iterator program writes one record per map, so it must return data.
+ */
+static bool read_iter(struct bpf_link *link) {
+	char buf[4096];
+	size_t total = 0;
+	ssize_t n;
+	int fd;
+
+	fd = bpf_iter_create(bpf_link__fd(link));
+	if (fd < 0) {
+		fprintf(stderr, "bpf_iter_create: %s\n", strerror(errno));
+		return false;
+	}
+
+	while ((n = read(fd, buf, sizeof(buf))) > 0)
+		total += n;
+	close(fd);
+	return n == 0 && total > 0;
+}
+
+static bool trigger_case(const char *prog_dir, const struct attach_case *c, struct bpf_link *link) {
 	if (is_uprobe(c)) {
 		oracle_uprobe_target();
 		return true;
 	}
+
+	if (is_ksyscall(c))
+		return syscall(SYS_getpid) > 0;
+
+	if (is_uprobe_multi(c))
+		return run_loop_target(prog_dir);
+
+	if (!strcmp(c->kind, "iter"))
+		return read_iter(link);
+
 	return trigger_open();
 }
 
@@ -137,6 +280,9 @@ static bool lookup_counter(struct bpf_object *obj, const char *map_name, __u64 *
 static struct bpf_link *attach_program(const struct attach_case *c, struct bpf_program *prog) {
 	__u64 cookie = c->cookie ? BPF_COOKIE : 0;
 
+	if (c->auto_attach)
+		return bpf_program__attach(prog);
+
 	if (is_kprobe(c)) {
 		LIBBPF_OPTS(bpf_kprobe_opts, opts, .bpf_cookie = cookie, .retprobe = c->retprobe, .attach_mode = c->mode);
 
@@ -164,17 +310,40 @@ static struct bpf_link *attach_program(const struct attach_case *c, struct bpf_p
 	if (!strcmp(c->kind, "raw_tracepoint"))
 		return bpf_program__attach_raw_tracepoint(prog, c->target);
 
-	if (!strcmp(c->kind, "kprobe_multi") || !strcmp(c->kind, "kretprobe_multi")) {
-		LIBBPF_OPTS(bpf_kprobe_multi_opts, opts, .retprobe = c->retprobe);
+	if (is_kprobe_multi(c)) {
+		LIBBPF_OPTS(bpf_kprobe_multi_opts, opts, .retprobe = c->retprobe, .unique_match = c->unique_match);
 
 		return bpf_program__attach_kprobe_multi_opts(prog, c->target, &opts);
 	}
+
+	if (is_ksyscall(c)) {
+		LIBBPF_OPTS(bpf_ksyscall_opts, opts, .bpf_cookie = cookie, .retprobe = c->retprobe);
+
+		return bpf_program__attach_ksyscall(prog, c->target, &opts);
+	}
+
+	if (!strcmp(c->kind, "iter"))
+		return bpf_program__attach_iter(prog, NULL);
 
 	return NULL;
 }
 
 static bool unsupported_errno(long err) {
 	return err == -EOPNOTSUPP || err == -EINVAL || err == -ENOENT || err == -ESRCH;
+}
+
+/*
+ * finish_failing_case records the errno of a fails case, whose attach libbpf
+ * must refuse.
+ */
+static bool finish_failing_case(const struct attach_case *c, struct bpf_link *link, long err, struct attach_result *result) {
+	if (!err) {
+		fprintf(stderr, "attach %s %s succeeded, want a failure\n", c->kind, c->target);
+		bpf_link__destroy(link);
+		return false;
+	}
+	result->errno_value = (int)-err;
+	return true;
 }
 
 static bool run_attach_case(const char *prog_dir, const struct attach_case *c, struct attach_result *result) {
@@ -196,7 +365,7 @@ static bool run_attach_case(const char *prog_dir, const struct attach_case *c, s
 		bpf_object__close(obj);
 		return false;
 	}
-	if (c->cookie && (is_kprobe(c) || is_uprobe(c))) {
+	if (c->cookie && (is_kprobe(c) || is_uprobe(c) || is_ksyscall(c))) {
 		err = bpf_program__set_type(prog, BPF_PROG_TYPE_KPROBE);
 		if (err) {
 			fprintf(stderr, "retype %s: %s\n", c->program, strerror((int)-err));
@@ -217,6 +386,13 @@ static bool run_attach_case(const char *prog_dir, const struct attach_case *c, s
 
 	link = attach_program(c, prog);
 	err  = libbpf_get_error(link);
+	if (c->fails) {
+		bool ok = finish_failing_case(c, link, err, result);
+
+		bpf_object__close(obj);
+		return ok;
+	}
+
 	if (err) {
 		bpf_object__close(obj);
 		if (!unsupported_errno(err)) {
@@ -227,7 +403,7 @@ static bool run_attach_case(const char *prog_dir, const struct attach_case *c, s
 	}
 	result->supported = true;
 
-	if (!trigger_case(c)) {
+	if (!trigger_case(prog_dir, c, link)) {
 		fprintf(stderr, "trigger %s %s failed\n", c->kind, mode_name(c->mode));
 		bpf_link__destroy(link);
 		bpf_object__close(obj);
@@ -269,6 +445,9 @@ static void emit_case(struct json *j, const struct attach_case *c, const struct 
 	json_str(j, "mode", mode_name(c->mode));
 	json_bool(j, "retprobe", c->retprobe);
 	json_bool(j, "cookie", c->cookie);
+	json_bool(j, "auto", c->auto_attach);
+	json_bool(j, "unique_match", c->unique_match);
+	json_s32(j, "errno", result->errno_value);
 	json_u64(j, "cookie_value", result->cookie);
 	json_bool(j, "supported", result->supported);
 	json_bool(j, "triggered", result->triggered);
@@ -277,9 +456,19 @@ static void emit_case(struct json *j, const struct attach_case *c, const struct 
 
 int oracle_attach(const char *prog_dir) {
 	struct oracle_meta meta = {.case_name = "attach", .version = true};
+	char dir[PROG_DIR_MAX];
 	struct json j;
 	size_t i;
 	bool ok;
+
+	/*
+	 * The uprobe multi sections name the loop target without a directory,
+	 * so libbpf searches PATH for it; only the fixture directory is on it.
+	 */
+	if (!realpath(prog_dir, dir) || setenv("PATH", dir, 1)) {
+		fprintf(stderr, "PATH %s: %s\n", prog_dir, strerror(errno));
+		return 1;
+	}
 
 	json_init(&j, stdout);
 	json_obj_begin(&j, NULL);
@@ -289,7 +478,7 @@ int oracle_attach(const char *prog_dir) {
 	for (i = 0; i < ORACLE_ARRAY_SIZE(attach_cases); i++) {
 		struct attach_result result;
 
-		ok = run_attach_case(prog_dir, &attach_cases[i], &result);
+		ok = run_attach_case(dir, &attach_cases[i], &result);
 		if (!ok)
 			return 1;
 		emit_case(&j, &attach_cases[i], &result);

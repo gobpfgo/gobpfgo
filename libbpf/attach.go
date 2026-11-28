@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: bpf_program__attach_tracepoint_opts, bpf_program__attach_perf_event_opts, bpf_program__attach_raw_tracepoint_opts, bpf_program__attach_kprobe_multi_opts, bpf_program__attach_uprobe_multi, bpf_program__attach_trace_opts, bpf_program__attach_lsm, bpf_program__attach
+// libbpf-symbols: bpf_program__attach_tracepoint_opts, bpf_program__attach_perf_event_opts, bpf_program__attach_raw_tracepoint_opts, bpf_program__attach_kprobe_multi_opts, bpf_program__attach_uprobe_multi, bpf_program__attach_trace_opts, bpf_program__attach_lsm, bpf_program__attach, attach_uprobe_multi, attach_ksyscall
 
 //go:build linux && (amd64 || arm64)
 
@@ -10,6 +10,7 @@ package libbpf
 import (
 	"debug/elf"
 	"errors"
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -50,13 +51,17 @@ type BpfRawTracepointOpts struct {
 // cannot be combined with Pattern. Retprobe calls the program when the
 // functions return; Session calls it on entry and, unless the entry run
 // returns nonzero, on return. Retprobe and Session are mutually exclusive.
+// UniqueMatch requires Pattern to match exactly one traceable function, even
+// a Pattern without wildcards, which is then looked up in the function list
+// instead of being passed to the kernel by name.
 type BpfKprobeMultiOpts struct {
-	Pattern  string
-	Symbols  []string
-	Addrs    []uint64
-	Cookies  []uint64
-	Retprobe bool
-	Session  bool
+	Pattern     string
+	Symbols     []string
+	Addrs       []uint64
+	Cookies     []uint64
+	Retprobe    bool
+	Session     bool
+	UniqueMatch bool
 }
 
 // BpfUprobeMultiOpts are the optional settings of
@@ -234,17 +239,19 @@ func BpfProgramAttachRawTracepointOpts(prog *BpfProgram, name string, opts *BpfR
 // return EINVAL. A symbol the kernel cannot find returns ENOENT.
 //
 // A Pattern without '*' or '?' is one function name, passed to the kernel
-// like a single entry of Symbols. Any other Pattern is resolved to the
-// addresses of the matching traceable kernel functions, in the order the
-// selected source lists them (tracefs, or /proc/kallsyms on the fallback),
-// which are passed like Addrs. Resolution reads tracefs
+// like a single entry of Symbols, unless UniqueMatch is set. Any other
+// Pattern, and every Pattern with UniqueMatch, is resolved to the addresses
+// of the matching traceable kernel functions, in the order the selected
+// source lists them (tracefs, or /proc/kallsyms on the fallback), which are
+// passed like Addrs. Resolution reads tracefs
 // available_filter_functions_addrs when the caller can read it, and otherwise
 // the names in available_filter_functions with their addresses from
 // /proc/kallsyms; both need root on most systems. A file that cannot be
 // opened returns its errno, an unparsable tracefs entry returns EINVAL, and
-// no matching function returns ENOENT. The Retprobe and Session check
-// follows the resolution. A "+offset" suffix is part of the name, not an
-// offset.
+// no matching function returns ENOENT. With UniqueMatch, more than one
+// match returns EINVAL, and so does UniqueMatch without a Pattern. The
+// Retprobe and Session check follows the resolution. A "+offset" suffix is
+// part of the name, not an offset.
 func BpfProgramAttachKprobeMulti(prog *BpfProgram, opts *BpfKprobeMultiOpts) (*BpfLink, error) {
 	const op = "bpf_program__attach_kprobe_multi"
 	if err := checkAttachProgram(prog, op); err != nil {
@@ -269,9 +276,11 @@ func BpfProgramAttachKprobeMulti(prog *BpfProgram, opts *BpfKprobeMultiOpts) (*B
 // kprobeMultiLink checks opts and returns the link attribute and arrays of a
 // kprobe multi or session link for the loaded prog. It returns EINVAL for nil
 // opts, for a Pattern with Symbols, Addrs or Cookies, for neither or both of
-// Symbols and Addrs without a Pattern, and for both Retprobe and Session. A
-// Pattern with a wildcard is resolved to addresses with resolve, whose error
-// is returned as is, before Retprobe and Session are checked.
+// Symbols and Addrs without a Pattern, for UniqueMatch without a Pattern, and
+// for both Retprobe and Session. A Pattern with a wildcard, or any Pattern
+// with UniqueMatch, is resolved to addresses with resolve, whose error is
+// returned as is; with UniqueMatch a resolution to more than one address is
+// EINVAL. Both checks come before Retprobe and Session are checked.
 func kprobeMultiLink(prog *BpfProgram, opts *BpfKprobeMultiOpts, resolve kprobePatternResolver) (*sys.LinkCreateAttr, *sys.LinkKprobeMulti, error) {
 	if opts == nil {
 		return nil, nil, unix.EINVAL
@@ -281,18 +290,21 @@ func kprobeMultiLink(prog *BpfProgram, opts *BpfKprobeMultiOpts, resolve kprobeP
 		if syms != nil || addrs != nil || opts.Cookies != nil {
 			return nil, nil, unix.EINVAL
 		}
-	} else if (len(syms) > 0) == (len(addrs) > 0) {
+	} else if (len(syms) > 0) == (len(addrs) > 0) || opts.UniqueMatch {
 		return nil, nil, unix.EINVAL
 	}
 
 	switch {
 	case opts.Pattern == "":
-	case !hasGlobWildcard(opts.Pattern):
+	case !hasGlobWildcard(opts.Pattern) && !opts.UniqueMatch:
 		syms = []string{opts.Pattern}
 	default:
 		resolved, err := resolve(opts.Pattern)
 		if err != nil {
 			return nil, nil, err
+		}
+		if opts.UniqueMatch && len(resolved) != 1 {
+			return nil, nil, fmt.Errorf("failed to find a unique match for %q (%d matches): %w", opts.Pattern, len(resolved), unix.EINVAL)
 		}
 		addrs = resolved
 	}
@@ -541,17 +553,33 @@ func BpfProgramAttachLsm(prog *BpfProgram) (*BpfLink, error) {
 
 // BpfProgramAttach attaches a loaded program using the section name, like the
 // library's automatic attach. It supports the sections this package can
-// attach: kprobe, kretprobe, kprobe.multi, kprobe.session, uprobe, uretprobe,
-// tracepoint, tp, raw tracepoint, fentry, fexit, fmod_ret, tp_btf, lsm, iter,
-// which gets the default iterator, and freplace, which attaches to the
-// function it was loaded against, as libbpf's attach_trace does.
+// attach: kprobe, kretprobe, kprobe.multi, kprobe.session, ksyscall,
+// kretsyscall, uprobe, uretprobe, uprobe.multi, uretprobe.multi,
+// uprobe.session, tracepoint, tp, raw tracepoint, fentry, fexit, fmod_ret,
+// tp_btf, lsm, iter, which gets the default iterator, and freplace, which
+// attaches to the function it was loaded against, as libbpf's attach_trace
+// does.
+//
 // The text after kprobe.multi/, kretprobe.multi/ and kprobe.session/ is a
 // BpfKprobeMultiOpts Pattern, so "kprobe.multi/do_sys_open*" attaches to
 // every matching function and a name without wildcards to that function.
+// The text after ksyscall/ and kretsyscall/ is a system call name for
+// BpfProgramAttachKsyscall, with Retprobe set for kretsyscall.
+//
+// A uprobe.multi, uretprobe.multi or uprobe.session section, or its sleepable
+// .s form, reads "<type>/<binary>:<pattern>": the binary is everything up to
+// the first ':' after the first '/', and the pattern everything after that
+// ':' up to a newline. The call is BpfProgramAttachUprobeMulti for every
+// process (pid -1) with that binary and pattern, Retprobe for a type that
+// starts with uretprobe.multi and Session for one that starts with
+// uprobe.session. A name with a binary and no pattern, such as
+// "uprobe.multi/bin" or "uprobe.multi/bin:", returns EINVAL.
+//
 // Sections without an automatic attach, such as cgroup, xdp, sk_msg and
-// flow_dissector, return EOPNOTSUPP. So does the bare kprobe.session
-// section, which names no function: libbpf's attach_kprobe_session returns
-// success without a link for it, and bpf_program__attach reports a missing
+// flow_dissector, return EOPNOTSUPP. So do the bare kprobe.session, ksyscall
+// and kretsyscall sections and a uprobe multi section without a binary, such
+// as "uprobe.multi" or "uprobe.multi/:func": libbpf's section attach returns
+// success without a link for them, and bpf_program__attach reports a missing
 // link as EOPNOTSUPP.
 func BpfProgramAttach(prog *BpfProgram) (*BpfLink, error) {
 	const op = "bpf_program__attach"
@@ -574,8 +602,15 @@ func BpfProgramAttach(prog *BpfProgram) (*BpfLink, error) {
 		return BpfProgramAttachKprobeOpts(prog, funcName, &BpfKprobeOpts{Retprobe: def.prefix == "kretprobe/", Offset: offset})
 	case "kprobe.multi/", "kretprobe.multi/", "kprobe.session/":
 		return BpfProgramAttachKprobeMulti(prog, kprobeMultiSectionOpts(def.prefix, target))
-	case "kprobe.session":
+	case "kprobe.session", "ksyscall", "kretsyscall":
 		return nil, attachErr(op, unix.EOPNOTSUPP)
+	case "ksyscall/", "kretsyscall/":
+		return BpfProgramAttachKsyscall(prog, target, &BpfKsyscallOpts{Retprobe: def.prefix == "kretsyscall/"})
+	case "uprobe.multi/", "uretprobe.multi/", "uprobe.session/",
+		"uprobe.multi.s/", "uretprobe.multi.s/", "uprobe.session.s/",
+		"uprobe.multi", "uretprobe.multi", "uprobe.session",
+		"uprobe.multi.s", "uretprobe.multi.s", "uprobe.session.s":
+		return attachUprobeMultiSection(prog, op)
 	case "uprobe/", "uretprobe/", "uprobe.s/", "uretprobe.s/":
 		sep := strings.LastIndexByte(target, ':')
 		if sep < 0 {
@@ -611,6 +646,73 @@ func BpfProgramAttach(prog *BpfProgram) (*BpfLink, error) {
 	default:
 		return nil, attachErr(op, unix.EOPNOTSUPP)
 	}
+}
+
+// attachUprobeMultiSection attaches prog through its uprobe multi section
+// name; see BpfProgramAttach. op names the auto attach in the errors that
+// are not BpfProgramAttachUprobeMulti's.
+func attachUprobeMultiSection(prog *BpfProgram, op string) (*BpfLink, error) {
+	probeType, binary, pattern, n := parseUprobeMultiSection(prog.sectionName)
+	switch n {
+	case 1:
+		return nil, attachErr(op, unix.EOPNOTSUPP)
+	case 3:
+		return BpfProgramAttachUprobeMulti(prog, -1, binary, pattern, uprobeMultiSectionOpts(probeType))
+	default:
+		return nil, attachErr(op, unix.EINVAL)
+	}
+}
+
+// uprobeMultiSectionOpts returns the options of a uprobe multi section whose
+// probe type, the text before the first '/', is probeType: Retprobe when it
+// starts with uretprobe.multi and Session when it starts with
+// uprobe.session, so the sleepable .s forms behave like the others.
+func uprobeMultiSectionOpts(probeType string) *BpfUprobeMultiOpts {
+	return &BpfUprobeMultiOpts{
+		Retprobe: strings.HasPrefix(probeType, "uretprobe.multi"),
+		Session:  strings.HasPrefix(probeType, "uprobe.session"),
+	}
+}
+
+// parseUprobeMultiSection splits a uprobe multi section name the way
+// sscanf(sec, "%m[^/]/%m[^:]:%m[^\n]", ...) does in libbpf: the probe type
+// runs up to the first '/', the binary from there up to the next ':', and
+// the pattern from there up to a newline. n is the number of fields filled,
+// as sscanf returns it; an empty field ends the scan, so a name without a
+// '/' or with nothing between the '/' and the ':' fills one field and a name
+// without a ':' or a pattern fills two.
+func parseUprobeMultiSection(sec string) (probeType, binary, pattern string, n int) {
+	probeType, rest, ok := scanUntil(sec, '/')
+	if probeType == "" {
+		return "", "", "", 0
+	}
+	if !ok {
+		return probeType, "", "", 1
+	}
+	binary, rest, ok = scanUntil(rest, ':')
+	if binary == "" {
+		return probeType, "", "", 1
+	}
+	if !ok {
+		return probeType, binary, "", 2
+	}
+	pattern, _, _ = scanUntil(rest, '\n')
+	if pattern == "" {
+		return probeType, binary, "", 2
+	}
+	return probeType, binary, pattern, 3
+}
+
+// scanUntil returns the text of s before the first stop byte, as a scanf
+// %[^stop] conversion reads it, and the text after that byte. ok reports
+// whether the byte was found and consumed, as the literal that follows the
+// conversion in the format would be.
+func scanUntil(s string, stop byte) (field, rest string, ok bool) {
+	i := strings.IndexByte(s, stop)
+	if i < 0 {
+		return s, "", false
+	}
+	return s[:i], s[i+1:], true
 }
 
 // kprobeMultiSectionOpts returns the kprobe multi options of a kprobe.multi/,

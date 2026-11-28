@@ -384,3 +384,174 @@ func loadKprobeRetypedObject(t *testing.T, path, name string, attachType BpfAtta
 	}
 	return obj, prog
 }
+
+// TestParseUprobeMultiSection splits uprobe multi section names the way
+// libbpf's sscanf does: the probe type up to the first '/', the binary up to
+// the next ':' and the pattern up to a newline, with an empty field ending
+// the scan.
+func TestParseUprobeMultiSection(t *testing.T) {
+	tests := []struct {
+		section                    string
+		probeType, binary, pattern string
+		n                          int
+	}{
+		{"uprobe.multi", "uprobe.multi", "", "", 1},
+		{"uprobe.session.s", "uprobe.session.s", "", "", 1},
+		{"uprobe.multi/", "uprobe.multi", "", "", 1},
+		{"uprobe.multi/:loop_*", "uprobe.multi", "", "", 1},
+		{"uprobe.multi/bin", "uprobe.multi", "bin", "", 2},
+		{"uprobe.multi/bin:", "uprobe.multi", "bin", "", 2},
+		{"uprobe.multi/bin:\nloop_*", "uprobe.multi", "bin", "", 2},
+		{"uprobe.multi/bin:loop_*", "uprobe.multi", "bin", "loop_*", 3},
+		{"uprobe.multi//usr/bin/true:main", "uprobe.multi", "/usr/bin/true", "main", 3},
+		{"uretprobe.multi.s/libc.so.6:malloc", "uretprobe.multi.s", "libc.so.6", "malloc", 3},
+		{"uprobe.session/bin:a:b", "uprobe.session", "bin", "a:b", 3},
+		{"uprobe.multi/bin:pkg/path.func", "uprobe.multi", "bin", "pkg/path.func", 3},
+		{"uprobe.multi/bin:loop_*\nrest", "uprobe.multi", "bin", "loop_*", 3},
+		{"/bin:main", "", "", "", 0},
+	}
+	for _, tt := range tests {
+		probeType, binary, pattern, n := parseUprobeMultiSection(tt.section)
+		if probeType != tt.probeType || binary != tt.binary || pattern != tt.pattern || n != tt.n {
+			t.Errorf("%q: %q %q %q %d, want %q %q %q %d", tt.section, probeType, binary, pattern, n,
+				tt.probeType, tt.binary, tt.pattern, tt.n)
+		}
+	}
+}
+
+// TestUprobeMultiSectionOpts checks the options a uprobe multi section type
+// selects: Retprobe for uretprobe.multi and Session for uprobe.session, in
+// their sleepable forms too.
+func TestUprobeMultiSectionOpts(t *testing.T) {
+	tests := []struct {
+		probeType string
+		want      BpfUprobeMultiOpts
+	}{
+		{"uprobe.multi", BpfUprobeMultiOpts{}},
+		{"uprobe.multi.s", BpfUprobeMultiOpts{}},
+		{"uretprobe.multi", BpfUprobeMultiOpts{Retprobe: true}},
+		{"uretprobe.multi.s", BpfUprobeMultiOpts{Retprobe: true}},
+		{"uprobe.session", BpfUprobeMultiOpts{Session: true}},
+		{"uprobe.session.s", BpfUprobeMultiOpts{Session: true}},
+	}
+	for _, tt := range tests {
+		got := uprobeMultiSectionOpts(tt.probeType)
+		if got.Retprobe != tt.want.Retprobe || got.Session != tt.want.Session ||
+			got.Syms != nil || got.Offsets != nil || got.RefCtrOffsets != nil || got.Cookies != nil {
+			t.Errorf("%s: options %+v, want %+v", tt.probeType, *got, tt.want)
+		}
+	}
+}
+
+// TestBpfProgramAttachUprobeMultiSectionErrors attaches a program whose
+// descriptor no process has open through uprobe multi sections that fail
+// before the kernel is called: a section without a binary has no automatic
+// attach and returns EOPNOTSUPP, one with a binary and no pattern EINVAL, and
+// the rest the errors of BpfProgramAttachUprobeMulti for the binary and the
+// pattern.
+func TestBpfProgramAttachUprobeMultiSectionErrors(t *testing.T) {
+	notELF := writeTestFile(t, "not-elf", "#!/bin/sh\n")
+	const attach, attachMulti = "bpf_program__attach", "bpf_program__attach_uprobe_multi"
+	tests := []struct {
+		section string
+		op      string
+		want    unix.Errno
+	}{
+		{"uprobe.multi", attach, unix.EOPNOTSUPP},
+		{"uretprobe.multi.s", attach, unix.EOPNOTSUPP},
+		{"uprobe.session", attach, unix.EOPNOTSUPP},
+		{"uprobe.multi/", attach, unix.EOPNOTSUPP},
+		{"uretprobe.multi/:loop_*", attach, unix.EOPNOTSUPP},
+		{"uprobe.multi/bin", attach, unix.EINVAL},
+		{"uprobe.session.s/bin:", attach, unix.EINVAL},
+		{"uprobe.multi/gobpfgo-no-such-binary:main", attachMulti, unix.ENOENT},
+		{"uprobe.multi/" + usdtCTargetPath + ":no_such_*", attachMulti, unix.ENOENT},
+		{"uprobe.session/" + notELF + ":main", attachMulti, unix.EINVAL},
+	}
+	for _, tt := range tests {
+		t.Run(tt.section, func(t *testing.T) {
+			prog := &BpfProgram{fd: fakeLoadedFD, sectionName: tt.section}
+			link, err := BpfProgramAttach(prog)
+			checkAttachError(t, link, err, tt.op, tt.want)
+		})
+	}
+}
+
+// TestBpfProgramAttachUprobeMultiSections loads uprobe_multi.bpf.o and
+// uprobe_session.bpf.o and attaches each program through its section, which
+// names usdt_loop_target without a directory and the loop_site_? pattern.
+// A private copy of the target is alone on PATH, and the link must probe it,
+// see checkUprobeMultiSectionLink. Each round of the running copy must run
+// the program once per loop_site_? function, twice per function for the
+// session, and a round after the link is destroyed not at all. The target is
+// an x86-64 binary, and kernels before uprobe multi links (6.6) or sessions
+// (6.13) skip.
+func TestBpfProgramAttachUprobeMultiSections(t *testing.T) {
+	if runtime.GOARCH != "amd64" {
+		t.Skip("the uprobe multi sections probe usdt_loop_target, an x86-64 binary")
+	}
+	tests := []struct {
+		object, program string
+		minKernel       uint32
+		retprobe        bool
+		perRound        uint64
+	}{
+		{"uprobe_multi.bpf.o", "handle_multi", uprobeMultiKernel, false, 2},
+		{"uprobe_multi.bpf.o", "handle_multi_return", uprobeMultiKernel, true, 2},
+		{"uprobe_multi.bpf.o", "handle_multi_sleepable", uprobeMultiKernel, false, 2},
+		{"uprobe_session.bpf.o", "handle_session", uprobeSessionKernel, false, 4},
+	}
+	for _, tt := range tests {
+		t.Run(tt.program, func(t *testing.T) {
+			if version := getKernelVersion(); version < tt.minKernel {
+				t.Skipf("kernel version %#x predates the link type (%#x)", version, tt.minKernel)
+			}
+			path := loopTargetOnPath(t)
+			obj := loadTestObject(t, progsDir+"/"+tt.object)
+			defer BpfObjectClose(obj)
+			prog := findProgram(t, obj, tt.program)
+
+			link, err := BpfProgramAttach(prog)
+			if err != nil {
+				t.Fatalf("attach %s: %v", BpfProgramSectionName(prog), err)
+			}
+			checkUprobeMultiSectionLink(t, link, prog, path, tt.retprobe)
+
+			target := startUsdtTarget(t, path)
+			for round := uint64(1); round <= 2; round++ {
+				target.trigger(t)
+				if got := mapValue(t, obj, "counts"); got != round*tt.perRound {
+					t.Fatalf("round %d: counts = %d, want %d", round, got, round*tt.perRound)
+				}
+			}
+			destroyLink(t, link)
+			target.trigger(t)
+			if got := mapValue(t, obj, "counts"); got != 2*tt.perRound {
+				t.Fatalf("a round after destroy left counts = %d, want %d", got, 2*tt.perRound)
+			}
+			target.stop(t)
+		})
+	}
+}
+
+// checkUprobeMultiSectionLink checks the fdinfo of link, a uprobe multi link
+// of prog on both loop_site_? functions of the loop target at path. The link
+// type is uprobe_multi; kernels that print the precise type name a return
+// link uretprobe_multi, older ones uprobe_multi. Where the kernel prints the
+// probed path and the probe count, they must be path and 2.
+func checkUprobeMultiSectionLink(t *testing.T, link *BpfLink, prog *BpfProgram, path string, retprobe bool) {
+	t.Helper()
+
+	info := fdinfo(t, BpfLinkFD(link))
+	linkType := "uprobe_multi"
+	if retprobe && info["link_type"] == "uretprobe_multi" {
+		linkType = "uretprobe_multi"
+	}
+	checkLinkFdinfo(t, link, prog, linkType, nil)
+	if got, ok := info["path"]; ok && got != path {
+		t.Errorf("link path = %q, want the copy on PATH %q", got, path)
+	}
+	if got, ok := info["uprobe_cnt"]; ok && got != "2" {
+		t.Errorf("uprobe_cnt = %s, want 2", got)
+	}
+}

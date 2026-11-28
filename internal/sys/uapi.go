@@ -31,6 +31,7 @@ const (
 	BPF_BTF_GET_NEXT_ID            = 23
 	BPF_LINK_CREATE                = 28
 	BPF_LINK_UPDATE                = 29
+	BPF_ITER_CREATE                = 33
 	BPF_LINK_DETACH                = 34
 	BPF_MAP_TYPE_ARRAY             = 2
 	BPF_OBJ_NAME_LEN               = 16
