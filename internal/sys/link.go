@@ -48,6 +48,16 @@ const (
 	linkCreateOffCgroupRelFD     = 16
 	linkCreateOffCgroupRelID     = 16
 	linkCreateOffCgroupExpRev    = 24
+	linkCreateOffNetfilterPf     = 16
+	linkCreateOffNetfilterHook   = 20
+	linkCreateOffNetfilterPrio   = 24
+	linkCreateOffNetfilterFlags  = 28
+	linkCreateOffTcxRelFD        = 16
+	linkCreateOffTcxRelID        = 16
+	linkCreateOffTcxExpRev       = 24
+	linkCreateOffNetkitRelFD     = 16
+	linkCreateOffNetkitRelID     = 16
+	linkCreateOffNetkitExpRev    = 24
 )
 
 // LinkCreateAttr is the BPF_LINK_CREATE view of union bpf_attr.
@@ -60,8 +70,11 @@ const (
 // IterInfo fields for BPF_TRACE_ITER, PerfEventCookie for BPF_PERF_EVENT, the
 // KprobeMulti fields for the kprobe multi and session types, the UprobeMulti
 // fields for the uprobe multi and session types, TracingCookie for the
-// tracing and LSM types and the Cgroup fields for the cgroup, LSM cgroup and
-// struct_ops types. Marshal does not write the fields of the other members,
+// tracing and LSM types, the Cgroup fields for the cgroup, LSM cgroup and
+// struct_ops types, the Netfilter fields for BPF_NETFILTER, the Tcx fields
+// for BPF_TCX_INGRESS and BPF_TCX_EGRESS and the Netkit fields for
+// BPF_NETKIT_PRIMARY and BPF_NETKIT_PEER. Marshal does not write the fields
+// of the other members,
 // and LinkCreate and LinkCreateUprobeMulti refuse them with EINVAL, as
 // libbpf's bpf_link_create refuses options outside the selected member.
 // LinkCreate fills the pointer fields for the kprobe multi variant,
@@ -92,6 +105,16 @@ type LinkCreateAttr struct {
 	CgroupRelativeFD         uint32
 	CgroupRelativeID         uint32
 	CgroupExpectedRevision   uint64
+	NetfilterPf              uint32
+	NetfilterHooknum         uint32
+	NetfilterPriority        int32
+	NetfilterFlags           uint32
+	TcxRelativeFD            uint32
+	TcxRelativeID            uint32
+	TcxExpectedRevision      uint64
+	NetkitRelativeFD         uint32
+	NetkitRelativeID         uint32
+	NetkitExpectedRevision   uint64
 }
 
 // LinkKprobeMulti carries the symbol or address arrays of a kprobe multi
@@ -117,9 +140,10 @@ type LinkUprobeMulti struct {
 }
 
 // Marshal returns the bytes passed to bpf(BPF_LINK_CREATE, ...). The union
-// member follows the selection described on LinkCreateAttr. A cgroup link
-// with a nonzero CgroupRelativeID writes the id in place of CgroupRelativeFD
-// and adds BPF_F_ID to the flags; the struct is not modified.
+// member follows the selection described on LinkCreateAttr. A cgroup, tcx or
+// netkit link with a nonzero relative id writes the id in place of the
+// relative descriptor and adds BPF_F_ID to the flags; the struct is not
+// modified.
 func (a *LinkCreateAttr) Marshal() []byte {
 	buf := make([]byte, LinkCreateAttrSize)
 
@@ -133,7 +157,7 @@ func (a *LinkCreateAttr) Marshal() []byte {
 		return buf
 	}
 
-	switch linkMemberFor(a.AttachType) {
+	switch member := linkMemberFor(a.AttachType); member {
 	case linkMemberIter:
 		binary.NativeEndian.PutUint64(buf[linkCreateOffIterInfo:], a.IterInfo)
 		binary.NativeEndian.PutUint32(buf[linkCreateOffIterInfoLen:], a.IterInfoLen)
@@ -156,24 +180,56 @@ func (a *LinkCreateAttr) Marshal() []byte {
 	case linkMemberTracing:
 		binary.NativeEndian.PutUint32(buf[linkCreateOffTracingBTFID:], 0)
 		binary.NativeEndian.PutUint64(buf[linkCreateOffTracingCookie:], a.TracingCookie)
-	case linkMemberCgroup:
-		a.marshalCgroup(buf)
+	case linkMemberNetfilter:
+		binary.NativeEndian.PutUint32(buf[linkCreateOffNetfilterPf:], a.NetfilterPf)
+		binary.NativeEndian.PutUint32(buf[linkCreateOffNetfilterHook:], a.NetfilterHooknum)
+		binary.NativeEndian.PutUint32(buf[linkCreateOffNetfilterPrio:], uint32(a.NetfilterPriority))
+		binary.NativeEndian.PutUint32(buf[linkCreateOffNetfilterFlags:], a.NetfilterFlags)
+	case linkMemberCgroup, linkMemberTcx, linkMemberNetkit:
+		p, _ := a.placement(member)
+		p.marshal(buf, a.Flags)
 	}
 
 	return buf
 }
 
-// marshalCgroup writes the cgroup member of the union: the relative id with
-// BPF_F_ID when CgroupRelativeID is set, the relative descriptor otherwise,
-// and the expected revision.
-func (a *LinkCreateAttr) marshalCgroup(buf []byte) {
-	if a.CgroupRelativeID != 0 {
-		binary.NativeEndian.PutUint32(buf[linkCreateOffCgroupRelID:], a.CgroupRelativeID)
-		binary.NativeEndian.PutUint32(buf[linkCreateOffFlags:], a.Flags|BPF_F_ID)
-	} else {
-		binary.NativeEndian.PutUint32(buf[linkCreateOffCgroupRelFD:], a.CgroupRelativeFD)
+// linkPlacement is the relative placement of a cgroup, tcx or netkit link,
+// whose union members share one shape, and the offsets of its fields.
+type linkPlacement struct {
+	fd, id               uint32
+	revision             uint64
+	fdOff, idOff, revOff int
+}
+
+// placement returns the placement fields of the member m, one of
+// linkMemberCgroup, linkMemberTcx and linkMemberNetkit, and false for any
+// other member.
+func (a *LinkCreateAttr) placement(m linkMember) (linkPlacement, bool) {
+	switch m {
+	case linkMemberCgroup:
+		return linkPlacement{a.CgroupRelativeFD, a.CgroupRelativeID, a.CgroupExpectedRevision,
+			linkCreateOffCgroupRelFD, linkCreateOffCgroupRelID, linkCreateOffCgroupExpRev}, true
+	case linkMemberTcx:
+		return linkPlacement{a.TcxRelativeFD, a.TcxRelativeID, a.TcxExpectedRevision,
+			linkCreateOffTcxRelFD, linkCreateOffTcxRelID, linkCreateOffTcxExpRev}, true
+	case linkMemberNetkit:
+		return linkPlacement{a.NetkitRelativeFD, a.NetkitRelativeID, a.NetkitExpectedRevision,
+			linkCreateOffNetkitRelFD, linkCreateOffNetkitRelID, linkCreateOffNetkitExpRev}, true
 	}
-	binary.NativeEndian.PutUint64(buf[linkCreateOffCgroupExpRev:], a.CgroupExpectedRevision)
+	return linkPlacement{}, false
+}
+
+// marshal writes the placement into buf: the relative id with BPF_F_ID added
+// to flags when the id is set, the relative descriptor otherwise, and the
+// expected revision.
+func (p linkPlacement) marshal(buf []byte, flags uint32) {
+	if p.id != 0 {
+		binary.NativeEndian.PutUint32(buf[p.idOff:], p.id)
+		binary.NativeEndian.PutUint32(buf[linkCreateOffFlags:], flags|BPF_F_ID)
+	} else {
+		binary.NativeEndian.PutUint32(buf[p.fdOff:], p.fd)
+	}
+	binary.NativeEndian.PutUint64(buf[p.revOff:], p.revision)
 }
 
 // validate applies the BPF_LINK_CREATE input rules that do not need the
@@ -183,19 +239,19 @@ func (a *LinkCreateAttr) marshalCgroup(buf []byte) {
 // selects the member as in Marshal, and an attach type without a member
 // selects none. A nonzero field of any member but the selected one is
 // refused, so iterator info needs BPF_TRACE_ITER and a target BTF id takes no
-// other union field. A cgroup link also takes at most one of the relative
-// descriptor and id.
+// other union field. A cgroup, tcx or netkit link also takes at most one of
+// the relative descriptor and id.
 func (a *LinkCreateAttr) validate() error {
 	member := linkMemberFor(a.AttachType)
 	if a.TargetBTFID != 0 {
 		member = linkMemberNone
 	}
-	for m := linkMemberIter; m <= linkMemberCgroup; m++ {
+	for m := linkMemberIter; m < linkMemberEnd; m++ {
 		if m != member && a.memberSet(m) {
 			return unix.EINVAL
 		}
 	}
-	if member == linkMemberCgroup && a.CgroupRelativeFD != 0 && a.CgroupRelativeID != 0 {
+	if p, ok := a.placement(member); ok && p.fd != 0 && p.id != 0 {
 		return unix.EINVAL
 	}
 	return nil
@@ -213,6 +269,10 @@ const (
 	linkMemberUprobeMulti
 	linkMemberTracing
 	linkMemberCgroup
+	linkMemberNetfilter
+	linkMemberTcx
+	linkMemberNetkit
+	linkMemberEnd // one past the last member
 )
 
 // linkMemberFor returns the union member attachType selects, or
@@ -231,6 +291,12 @@ func linkMemberFor(attachType uint32) linkMember {
 		return linkMemberTracing
 	case isCgroupAttach(attachType):
 		return linkMemberCgroup
+	case attachType == BPF_NETFILTER:
+		return linkMemberNetfilter
+	case attachType == BPF_TCX_INGRESS || attachType == BPF_TCX_EGRESS:
+		return linkMemberTcx
+	case attachType == BPF_NETKIT_PRIMARY || attachType == BPF_NETKIT_PEER:
+		return linkMemberNetkit
 	}
 	return linkMemberNone
 }
@@ -252,6 +318,12 @@ func (a *LinkCreateAttr) memberSet(m linkMember) bool {
 		return a.TracingCookie != 0
 	case linkMemberCgroup:
 		return a.CgroupRelativeFD != 0 || a.CgroupRelativeID != 0 || a.CgroupExpectedRevision != 0
+	case linkMemberNetfilter:
+		return a.NetfilterPf != 0 || a.NetfilterHooknum != 0 || a.NetfilterPriority != 0 || a.NetfilterFlags != 0
+	case linkMemberTcx:
+		return a.TcxRelativeFD != 0 || a.TcxRelativeID != 0 || a.TcxExpectedRevision != 0
+	case linkMemberNetkit:
+		return a.NetkitRelativeFD != 0 || a.NetkitRelativeID != 0 || a.NetkitExpectedRevision != 0
 	}
 	return false
 }
@@ -667,6 +739,16 @@ func linkCreateFieldLayout() []fieldLayout {
 		{"cgroup.relative_fd", linkCreateOffCgroupRelFD, 4},
 		{"cgroup.relative_id", linkCreateOffCgroupRelID, 4},
 		{"cgroup.expected_revision", linkCreateOffCgroupExpRev, 8},
+		{"netfilter.pf", linkCreateOffNetfilterPf, 4},
+		{"netfilter.hooknum", linkCreateOffNetfilterHook, 4},
+		{"netfilter.priority", linkCreateOffNetfilterPrio, 4},
+		{"netfilter.flags", linkCreateOffNetfilterFlags, 4},
+		{"tcx.relative_fd", linkCreateOffTcxRelFD, 4},
+		{"tcx.relative_id", linkCreateOffTcxRelID, 4},
+		{"tcx.expected_revision", linkCreateOffTcxExpRev, 8},
+		{"netkit.relative_fd", linkCreateOffNetkitRelFD, 4},
+		{"netkit.relative_id", linkCreateOffNetkitRelID, 4},
+		{"netkit.expected_revision", linkCreateOffNetkitExpRev, 8},
 	}
 }
 

@@ -117,6 +117,16 @@ int oracle_layout(void) {
 		FC(cgroup.relative_fd),
 		FC(cgroup.relative_id),
 		FC(cgroup.expected_revision),
+		FC(netfilter.pf),
+		FC(netfilter.hooknum),
+		FC(netfilter.priority),
+		FC(netfilter.flags),
+		FC(tcx.relative_fd),
+		FC(tcx.relative_id),
+		FC(tcx.expected_revision),
+		FC(netkit.relative_fd),
+		FC(netkit.relative_id),
+		FC(netkit.expected_revision),
 	};
 	static const struct oracle_field link_update_fields[] = {
 		FU(link_fd),
