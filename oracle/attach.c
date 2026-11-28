@@ -8,12 +8,16 @@
 
 #include <linux/bpf.h>
 
+#include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <net/if.h>
+#include <netinet/in.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -26,6 +30,29 @@
 #define LOOP_TARGET_SPEC LOOP_TARGET ":loop_site_?"
 
 /*
+ * The datagram the tcx and netfilter programs count: tcx.bpf.o matches its
+ * UDP destination port and netfilter.bpf.o the IPv4 length of its payload
+ * with the 20-byte IPv4 and 8-byte UDP headers.
+ */
+#define NET_TARGET_PORT 4242
+#define NET_PAYLOAD_LEN 77
+
+/* The IPv4 netfilter hook of the netfilter cases. */
+#define NF_PROTO_IPV4 2
+#define NF_HOOK_LOCAL_OUT 3
+#define NF_PRIORITY -128
+
+/*
+ * A netfilter case attaches to this hook. A pf of 0 passes NULL options,
+ * which libbpf reads as all zeros.
+ */
+struct netfilter_hook {
+	__u32 pf;
+	__u32 hooknum;
+	__s32 priority;
+};
+
+/*
  * A case attaches program in object as kind to target. mode is the
  * bpf_kprobe_opts or bpf_uprobe_opts attach mode of a kprobe or uprobe case
  * and PROBE_ATTACH_MODE_DEFAULT for the other kinds. A cookie case passes
@@ -34,7 +61,9 @@
  * program. An auto_attach case attaches through bpf_program__attach and the
  * program's section name, of which target is a copy. unique_match sets the
  * kprobe multi option of that name. A fails case expects libbpf to refuse the
- * attach and records the errno.
+ * attach and records the errno. A tcx or netkit case attaches to the
+ * interface its target names, or to ifindex 0 when the target is empty, with
+ * NULL options; a netfilter case to its netfilter hook.
  */
 struct attach_case {
 	const char *kind;
@@ -48,6 +77,7 @@ struct attach_case {
 	bool auto_attach;
 	bool unique_match;
 	bool fails;
+	struct netfilter_hook netfilter;
 };
 
 static const struct attach_case attach_cases[] = {
@@ -86,14 +116,35 @@ static const struct attach_case attach_cases[] = {
 	{.kind = "uprobe_multi", .object = "uprobe_multi.bpf.o", .program = "handle_multi_no_pattern", .target = LOOP_TARGET, .auto_attach = true, .fails = true},
 	{.kind = "uprobe_session", .object = "uprobe_session.bpf.o", .program = "handle_session", .target = LOOP_TARGET_SPEC, .auto_attach = true},
 	{.kind = "iter", .object = "iter.bpf.o", .program = "dump_bpf_map", .target = "bpf_map"},
+	{.kind = "tcx", .object = "tcx.bpf.o", .program = "tcx_ingress", .target = "lo"},
+	{.kind = "tcx", .object = "tcx.bpf.o", .program = "tcx_egress", .target = "lo"},
+	{.kind = "tcx", .object = "tcx.bpf.o", .program = "tcx_ingress", .target = "", .fails = true},
+	{.kind = "tcx", .object = "netkit.bpf.o", .program = "netkit_primary", .target = "lo", .fails = true},
+	{.kind = "tcx", .object = "netfilter.bpf.o", .program = "nf_local_out", .target = "lo", .fails = true},
+	{.kind = "netkit", .object = "tcx.bpf.o", .program = "tcx_ingress", .target = "lo"},
+	{.kind = "netkit", .object = "netkit.bpf.o", .program = "netkit_primary", .target = "lo", .fails = true},
+	{.kind = "netfilter", .object = "netfilter.bpf.o", .program = "nf_local_out", .target = "", .netfilter = {NF_PROTO_IPV4, NF_HOOK_LOCAL_OUT, NF_PRIORITY}},
+	{.kind = "netfilter", .object = "netfilter.bpf.o", .program = "nf_local_out", .target = "", .fails = true},
+	{.kind = "netfilter", .object = "tcx.bpf.o", .program = "tcx_ingress", .target = "", .netfilter = {NF_PROTO_IPV4, NF_HOOK_LOCAL_OUT, NF_PRIORITY}, .fails = true},
+	{.kind = "tcx", .object = "tcx.bpf.o", .program = "tcx_egress", .target = "", .auto_attach = true, .fails = true},
+	{.kind = "netkit", .object = "netkit.bpf.o", .program = "netkit_peer", .target = "", .auto_attach = true, .fails = true},
+	{.kind = "netfilter", .object = "netfilter.bpf.o", .program = "nf_local_out", .target = "", .auto_attach = true, .fails = true},
 };
 
-/* errno_value is the positive errno libbpf returned for a fails case. */
+/*
+ * errno_value is the positive errno libbpf returned for a fails case. A tcx,
+ * netkit or netfilter case that attached records the link's
+ * bpf_link_get_info_by_fd: link_type names the link type, and info holds the
+ * interface and attach type of a tcx or netkit link or the hook of a
+ * netfilter link.
+ */
 struct attach_result {
 	bool supported;
 	bool triggered;
 	__u64 cookie;
 	int errno_value;
+	const char *link_type;
+	struct bpf_link_info info;
 };
 
 __attribute__((noinline)) void oracle_uprobe_target(void) {
@@ -118,6 +169,91 @@ static bool is_uprobe_multi(const struct attach_case *c) {
 
 static bool is_kprobe_multi(const struct attach_case *c) {
 	return !strcmp(c->kind, "kprobe_multi") || !strcmp(c->kind, "kretprobe_multi");
+}
+
+static bool is_net(const struct attach_case *c) {
+	return !strcmp(c->kind, "tcx") || !strcmp(c->kind, "netkit") || !strcmp(c->kind, "netfilter");
+}
+
+/* send_datagram sends the datagram the tcx and netfilter programs count. */
+static bool send_datagram(void) {
+	struct sockaddr_in addr = {
+		.sin_family = AF_INET,
+		.sin_port   = htons(NET_TARGET_PORT),
+	};
+	char payload[NET_PAYLOAD_LEN] = {0};
+	ssize_t sent;
+	int fd;
+
+	addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	fd                   = socket(AF_INET, SOCK_DGRAM, 0);
+	if (fd < 0)
+		return false;
+
+	sent = sendto(fd, payload, sizeof(payload), 0, (struct sockaddr *)&addr, sizeof(addr));
+	close(fd);
+	return sent == (ssize_t)sizeof(payload);
+}
+
+/*
+ * target_ifindex returns the index of the interface a tcx or netkit case
+ * names, 0 for an empty target, or -1 for an interface that does not exist.
+ */
+static int target_ifindex(const struct attach_case *c) {
+	unsigned int ifindex;
+
+	if (!c->target[0])
+		return 0;
+
+	ifindex = if_nametoindex(c->target);
+	if (!ifindex) {
+		fprintf(stderr, "interface %s: %s\n", c->target, strerror(errno));
+		return -1;
+	}
+	return (int)ifindex;
+}
+
+/*
+ * attach_net attaches a tcx, netkit or netfilter case. It returns NULL with
+ * errno set to ENODEV when the target interface does not exist.
+ */
+static struct bpf_link *attach_net(const struct attach_case *c, struct bpf_program *prog) {
+	int ifindex;
+
+	if (!strcmp(c->kind, "netfilter")) {
+		LIBBPF_OPTS(bpf_netfilter_opts, opts, .pf = c->netfilter.pf, .hooknum = c->netfilter.hooknum, .priority = c->netfilter.priority);
+
+		return bpf_program__attach_netfilter(prog, c->netfilter.pf ? &opts : NULL);
+	}
+
+	ifindex = target_ifindex(c);
+	if (ifindex < 0) {
+		errno = ENODEV;
+		return NULL;
+	}
+
+	if (!strcmp(c->kind, "tcx"))
+		return bpf_program__attach_tcx(prog, ifindex, NULL);
+
+	return bpf_program__attach_netkit(prog, ifindex, NULL);
+}
+
+/* record_link reads the type and target of a net case's link into result. */
+static bool record_link(struct bpf_link *link, struct attach_result *result) {
+	__u32 len = sizeof(result->info);
+
+	memset(&result->info, 0, sizeof(result->info));
+	if (bpf_link_get_info_by_fd(bpf_link__fd(link), &result->info, &len)) {
+		fprintf(stderr, "link info: %s\n", strerror(errno));
+		return false;
+	}
+
+	result->link_type = libbpf_bpf_link_type_str(result->info.type);
+	if (!result->link_type) {
+		fprintf(stderr, "link type %u has no name\n", result->info.type);
+		return false;
+	}
+	return true;
 }
 
 static const char *mode_name(enum probe_attach_mode mode) {
@@ -248,6 +384,9 @@ static bool trigger_case(const char *prog_dir, const struct attach_case *c, stru
 	if (!strcmp(c->kind, "iter"))
 		return read_iter(link);
 
+	if (is_net(c))
+		return send_datagram();
+
 	return trigger_open();
 }
 
@@ -325,6 +464,9 @@ static struct bpf_link *attach_program(const struct attach_case *c, struct bpf_p
 	if (!strcmp(c->kind, "iter"))
 		return bpf_program__attach_iter(prog, NULL);
 
+	if (is_net(c))
+		return attach_net(c, prog);
+
 	return NULL;
 }
 
@@ -374,11 +516,14 @@ static bool run_attach_case(const char *prog_dir, const struct attach_case *c, s
 		}
 	}
 
-	/* A kernel without the BPF LSM or BPF cookies refuses the program. */
+	/*
+	 * A kernel without the BPF LSM, BPF cookies or the netfilter program
+	 * type refuses the program.
+	 */
 	err = bpf_object__load(obj);
 	if (err) {
 		bpf_object__close(obj);
-		if ((!strcmp(c->kind, "lsm") || c->cookie) && unsupported_errno(err))
+		if ((!strcmp(c->kind, "lsm") || c->cookie || is_net(c)) && unsupported_errno(err))
 			return true;
 		fprintf(stderr, "load %s: %s\n", c->object, strerror((int)-err));
 		return false;
@@ -402,6 +547,12 @@ static bool run_attach_case(const char *prog_dir, const struct attach_case *c, s
 		return true;
 	}
 	result->supported = true;
+
+	if (is_net(c) && !record_link(link, result)) {
+		bpf_link__destroy(link);
+		bpf_object__close(obj);
+		return false;
+	}
 
 	if (!trigger_case(prog_dir, c, link)) {
 		fprintf(stderr, "trigger %s %s failed\n", c->kind, mode_name(c->mode));
@@ -434,6 +585,44 @@ static bool run_attach_case(const char *prog_dir, const struct attach_case *c, s
 	return true;
 }
 
+/*
+ * emit_link prints the type and target of a net case's link: the interface
+ * and attach type of a tcx or netkit link, the hook of a netfilter link.
+ */
+static void emit_link(struct json *j, const struct attach_result *result) {
+	const struct bpf_link_info *info = &result->info;
+
+	json_obj_begin_compact(j, "link");
+	json_str(j, "type", result->link_type);
+	switch (info->type) {
+	case BPF_LINK_TYPE_TCX:
+		json_u32(j, "ifindex", info->tcx.ifindex);
+		json_u32(j, "attach_type", info->tcx.attach_type);
+		break;
+	case BPF_LINK_TYPE_NETKIT:
+		json_u32(j, "ifindex", info->netkit.ifindex);
+		json_u32(j, "attach_type", info->netkit.attach_type);
+		break;
+	case BPF_LINK_TYPE_NETFILTER:
+		json_u32(j, "pf", info->netfilter.pf);
+		json_u32(j, "hooknum", info->netfilter.hooknum);
+		json_s32(j, "priority", info->netfilter.priority);
+		json_u32(j, "flags", info->netfilter.flags);
+		break;
+	default:
+		break;
+	}
+	json_obj_end(j);
+}
+
+static void emit_netfilter_hook(struct json *j, const struct netfilter_hook *hook) {
+	json_obj_begin_compact(j, "netfilter");
+	json_u32(j, "pf", hook->pf);
+	json_u32(j, "hooknum", hook->hooknum);
+	json_s32(j, "priority", hook->priority);
+	json_obj_end(j);
+}
+
 static void emit_case(struct json *j, const struct attach_case *c, const struct attach_result *result) {
 	json_obj_begin(j, NULL);
 	json_str(j, "kind", c->kind);
@@ -451,6 +640,10 @@ static void emit_case(struct json *j, const struct attach_case *c, const struct 
 	json_u64(j, "cookie_value", result->cookie);
 	json_bool(j, "supported", result->supported);
 	json_bool(j, "triggered", result->triggered);
+	if (!strcmp(c->kind, "netfilter") && !c->auto_attach)
+		emit_netfilter_hook(j, &c->netfilter);
+	if (result->link_type)
+		emit_link(j, result);
 	json_obj_end(j);
 }
 

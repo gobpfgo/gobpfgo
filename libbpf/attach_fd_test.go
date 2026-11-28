@@ -112,6 +112,13 @@ func attachFDCalls() []attachFDCall {
 		{"bpf_program__attach_netns", func(p *BpfProgram) (*BpfLink, error) { return BpfProgramAttachNetns(p, 0) }},
 		{"bpf_program__attach_xdp", func(p *BpfProgram) (*BpfLink, error) { return BpfProgramAttachXDP(p, 1) }},
 		{"bpf_program__attach_sockmap", func(p *BpfProgram) (*BpfLink, error) { return BpfProgramAttachSockmap(p, 0) }},
+		{"bpf_program__attach_tcx", func(p *BpfProgram) (*BpfLink, error) { return BpfProgramAttachTcx(p, 1, nil) }},
+		{"bpf_program__attach_netkit", func(p *BpfProgram) (*BpfLink, error) {
+			return BpfProgramAttachNetkit(p, 1, &BpfNetkitOpts{RelativeID: 3})
+		}},
+		{"bpf_program__attach_netfilter", func(p *BpfProgram) (*BpfLink, error) {
+			return BpfProgramAttachNetfilter(p, &BpfNetfilterOpts{Pf: unix.NFPROTO_IPV4, Hooknum: unix.NF_INET_LOCAL_OUT})
+		}},
 	}
 }
 
@@ -155,6 +162,137 @@ func TestBpfProgramAttachCgroupOptsWrongType(t *testing.T) {
 	link, err := BpfProgramAttachCgroupOpts(prog, 0, &BpfCgroupOpts{Flags: BPF_F_BEFORE})
 	if link != nil || errors.Is(err, unix.EINVAL) {
 		t.Fatalf("flags only = %v, %v; want a kernel error other than EINVAL", link, err)
+	}
+}
+
+// netdevAttach is BpfProgramAttachTcx or BpfProgramAttachNetkit with the
+// placement fields of either options struct.
+type netdevAttach struct {
+	op     string
+	attach func(prog *BpfProgram, ifindex int, flags, relativeFD, relativeID uint32) (*BpfLink, error)
+}
+
+func netdevAttaches() []netdevAttach {
+	return []netdevAttach{
+		{"bpf_program__attach_tcx", func(p *BpfProgram, ifindex int, flags, fd, id uint32) (*BpfLink, error) {
+			return BpfProgramAttachTcx(p, ifindex, &BpfTcxOpts{Flags: flags, RelativeFD: fd, RelativeID: id})
+		}},
+		{"bpf_program__attach_netkit", func(p *BpfProgram, ifindex int, flags, fd, id uint32) (*BpfLink, error) {
+			return BpfProgramAttachNetkit(p, ifindex, &BpfNetkitOpts{Flags: flags, RelativeFD: fd, RelativeID: id})
+		}},
+	}
+}
+
+// TestBpfProgramAttachNetdevChecks checks the refusals the tcx and netkit
+// attaches make before the link is created, in libbpf's order: an ifindex
+// of 0, then both relative fields set, then an unloaded program, each
+// EINVAL with libbpf's message where libbpf prints one. The loaded programs
+// carry a descriptor no process has, so a call that reached the kernel would
+// fail with EBADF or EPERM instead.
+func TestBpfProgramAttachNetdevChecks(t *testing.T) {
+	loaded := &BpfProgram{name: "p", fd: fakeLoadedFD, expectedAttachType: BPF_TCX_INGRESS}
+	unloaded := &BpfProgram{name: "p", fd: -1, expectedAttachType: BPF_TCX_INGRESS}
+	tests := []struct {
+		name    string
+		prog    *BpfProgram
+		ifindex int
+		fd, id  uint32
+		log     string
+	}{
+		{"nil program", nil, 1, 0, 0, ""},
+		{"ifindex 0", loaded, 0, 0, 0, "prog 'p': target netdevice ifindex cannot be zero"},
+		{"unloaded with ifindex 0", unloaded, 0, 0, 0, "prog 'p': target netdevice ifindex cannot be zero"},
+		{"relative fd and id", loaded, 1, 3, 4, "prog 'p': relative_fd and relative_id cannot be set at the same time"},
+		{"unloaded with relative fd and id", unloaded, 1, 3, 4, "prog 'p': relative_fd and relative_id cannot be set at the same time"},
+		{"unloaded", unloaded, 1, 0, 0, ""},
+	}
+	for _, a := range netdevAttaches() {
+		for _, tt := range tests {
+			t.Run(a.op+"/"+tt.name, func(t *testing.T) {
+				link, err := a.attach(tt.prog, tt.ifindex, 0, tt.fd, tt.id)
+				checkAttachError(t, link, err, a.op, unix.EINVAL)
+				if got := err.(*Error).Log; got != tt.log {
+					t.Fatalf("log = %q, want %q", got, tt.log)
+				}
+			})
+		}
+	}
+}
+
+// TestBpfProgramAttachNetdevWrongType checks that tcx or netkit placement on
+// a program whose expected attach type selects another link member fails
+// with EINVAL before the link is created, while plain flags reach the
+// kernel, which refuses the invalid descriptor.
+func TestBpfProgramAttachNetdevWrongType(t *testing.T) {
+	prog := &BpfProgram{fd: fakeLoadedFD, expectedAttachType: BPF_CGROUP_INET_INGRESS}
+	for _, a := range netdevAttaches() {
+		t.Run(a.op, func(t *testing.T) {
+			link, err := a.attach(prog, 1, 0, 3, 0)
+			checkAttachError(t, link, err, a.op, unix.EINVAL)
+
+			link, err = a.attach(prog, 1, BPF_F_BEFORE, 0, 0)
+			if link != nil || errors.Is(err, unix.EINVAL) {
+				t.Fatalf("flags only = %v, %v; want a kernel error other than EINVAL", link, err)
+			}
+		})
+	}
+}
+
+// TestNetdevOptsAttr checks the link attribute the tcx and netkit attaches
+// build: zero for nil options, the flags and the placement in the member of
+// the options struct otherwise, and from attachFDAttr the program's
+// descriptor and expected attach type with the ifindex as target.
+func TestNetdevOptsAttr(t *testing.T) {
+	tests := []struct {
+		name       string
+		attr       *sys.LinkCreateAttr
+		attachType BpfAttachType
+		want       sys.LinkCreateAttr
+	}{
+		{"tcx nil", tcxOptsAttr(nil), BPF_TCX_INGRESS,
+			sys.LinkCreateAttr{ProgFD: 5, TargetFD: 2, AttachType: sys.BPF_TCX_INGRESS}},
+		{"tcx", tcxOptsAttr(&BpfTcxOpts{Flags: BPF_F_AFTER, RelativeFD: 11, ExpectedRevision: 7}), BPF_TCX_EGRESS,
+			sys.LinkCreateAttr{ProgFD: 5, TargetFD: 2, AttachType: sys.BPF_TCX_EGRESS,
+				Flags: BPF_F_AFTER, TcxRelativeFD: 11, TcxExpectedRevision: 7}},
+		{"tcx relative id", tcxOptsAttr(&BpfTcxOpts{RelativeID: 42}), BPF_TCX_INGRESS,
+			sys.LinkCreateAttr{ProgFD: 5, TargetFD: 2, AttachType: sys.BPF_TCX_INGRESS, TcxRelativeID: 42}},
+		{"netkit nil", netkitOptsAttr(nil), BPF_NETKIT_PRIMARY,
+			sys.LinkCreateAttr{ProgFD: 5, TargetFD: 2, AttachType: sys.BPF_NETKIT_PRIMARY}},
+		{"netkit", netkitOptsAttr(&BpfNetkitOpts{Flags: BPF_F_BEFORE | BPF_F_LINK, RelativeID: 9, ExpectedRevision: 3}), BPF_NETKIT_PEER,
+			sys.LinkCreateAttr{ProgFD: 5, TargetFD: 2, AttachType: sys.BPF_NETKIT_PEER,
+				Flags: BPF_F_BEFORE | BPF_F_LINK, NetkitRelativeID: 9, NetkitExpectedRevision: 3}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			prog := &BpfProgram{fd: 5, expectedAttachType: tt.attachType}
+			if got := attachFDAttr(prog, 2, tt.attr); *got != tt.want {
+				t.Fatalf("attribute = %+v, want %+v", *got, tt.want)
+			}
+		})
+	}
+}
+
+// TestNetfilterLinkAttr checks the netfilter link attribute: no target,
+// BPF_NETFILTER whatever the program's expected attach type, and the fields
+// of the options, all zero for nil options.
+func TestNetfilterLinkAttr(t *testing.T) {
+	prog := &BpfProgram{fd: 5, expectedAttachType: BPF_TCX_INGRESS}
+	tests := []struct {
+		name string
+		opts *BpfNetfilterOpts
+		want sys.LinkCreateAttr
+	}{
+		{"nil", nil, sys.LinkCreateAttr{ProgFD: 5, AttachType: sys.BPF_NETFILTER}},
+		{"options", &BpfNetfilterOpts{Pf: unix.NFPROTO_IPV6, Hooknum: unix.NF_INET_POST_ROUTING, Priority: -300, Flags: BPF_F_NETFILTER_IP_DEFRAG},
+			sys.LinkCreateAttr{ProgFD: 5, AttachType: sys.BPF_NETFILTER, NetfilterPf: unix.NFPROTO_IPV6,
+				NetfilterHooknum: unix.NF_INET_POST_ROUTING, NetfilterPriority: -300, NetfilterFlags: BPF_F_NETFILTER_IP_DEFRAG}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := netfilterLinkAttr(prog, tt.opts); *got != tt.want {
+				t.Fatalf("attribute = %+v, want %+v", *got, tt.want)
+			}
+		})
 	}
 }
 
@@ -331,13 +469,17 @@ func attachTypeValues() map[string]uint32 {
 		"BPF_TRACE_KPROBE_MULTI":       uint32(BPF_TRACE_KPROBE_MULTI),
 		"BPF_LSM_CGROUP":               sys.BPF_LSM_CGROUP,
 		"BPF_STRUCT_OPS":               sys.BPF_STRUCT_OPS,
-		"BPF_NETFILTER":                uint32(BPF_NETFILTER),
+		"BPF_NETFILTER":                sys.BPF_NETFILTER,
+		"BPF_TCX_INGRESS":              sys.BPF_TCX_INGRESS,
+		"BPF_TCX_EGRESS":               sys.BPF_TCX_EGRESS,
 		"BPF_TRACE_UPROBE_MULTI":       uint32(BPF_TRACE_UPROBE_MULTI),
 		"BPF_CGROUP_UNIX_CONNECT":      sys.BPF_CGROUP_UNIX_CONNECT,
 		"BPF_CGROUP_UNIX_SENDMSG":      sys.BPF_CGROUP_UNIX_SENDMSG,
 		"BPF_CGROUP_UNIX_RECVMSG":      sys.BPF_CGROUP_UNIX_RECVMSG,
 		"BPF_CGROUP_UNIX_GETPEERNAME":  sys.BPF_CGROUP_UNIX_GETPEERNAME,
 		"BPF_CGROUP_UNIX_GETSOCKNAME":  sys.BPF_CGROUP_UNIX_GETSOCKNAME,
+		"BPF_NETKIT_PRIMARY":           sys.BPF_NETKIT_PRIMARY,
+		"BPF_NETKIT_PEER":              sys.BPF_NETKIT_PEER,
 		"BPF_TRACE_KPROBE_SESSION":     uint32(BPF_TRACE_KPROBE_SESSION),
 		"BPF_TRACE_UPROBE_SESSION":     uint32(BPF_TRACE_UPROBE_SESSION),
 		"BPF_TRACE_FSESSION":           sys.BPF_TRACE_FSESSION,
@@ -367,6 +509,11 @@ func TestAttachTypeValuesAgree(t *testing.T) {
 		{"BPF_TRACE_UPROBE_MULTI", BPF_TRACE_UPROBE_MULTI, sys.BPF_TRACE_UPROBE_MULTI},
 		{"BPF_TRACE_KPROBE_SESSION", BPF_TRACE_KPROBE_SESSION, sys.BPF_TRACE_KPROBE_SESSION},
 		{"BPF_TRACE_UPROBE_SESSION", BPF_TRACE_UPROBE_SESSION, sys.BPF_TRACE_UPROBE_SESSION},
+		{"BPF_NETFILTER", BPF_NETFILTER, sys.BPF_NETFILTER},
+		{"BPF_TCX_INGRESS", BPF_TCX_INGRESS, sys.BPF_TCX_INGRESS},
+		{"BPF_TCX_EGRESS", BPF_TCX_EGRESS, sys.BPF_TCX_EGRESS},
+		{"BPF_NETKIT_PRIMARY", BPF_NETKIT_PRIMARY, sys.BPF_NETKIT_PRIMARY},
+		{"BPF_NETKIT_PEER", BPF_NETKIT_PEER, sys.BPF_NETKIT_PEER},
 	}
 	for _, p := range pairs {
 		if uint32(p.core) != p.sys {

@@ -94,7 +94,17 @@
       {"name": "uprobe_multi.pid", "offset": 56, "size": 4},
       {"name": "cgroup.relative_fd", "offset": 16, "size": 4},
       {"name": "cgroup.relative_id", "offset": 16, "size": 4},
-      {"name": "cgroup.expected_revision", "offset": 24, "size": 8}
+      {"name": "cgroup.expected_revision", "offset": 24, "size": 8},
+      {"name": "netfilter.pf", "offset": 16, "size": 4},
+      {"name": "netfilter.hooknum", "offset": 20, "size": 4},
+      {"name": "netfilter.priority", "offset": 24, "size": 4},
+      {"name": "netfilter.flags", "offset": 28, "size": 4},
+      {"name": "tcx.relative_fd", "offset": 16, "size": 4},
+      {"name": "tcx.relative_id", "offset": 16, "size": 4},
+      {"name": "tcx.expected_revision", "offset": 24, "size": 8},
+      {"name": "netkit.relative_fd", "offset": 16, "size": 4},
+      {"name": "netkit.relative_id", "offset": 16, "size": 4},
+      {"name": "netkit.expected_revision", "offset": 24, "size": 8}
     ]
   },
   "link_update": {

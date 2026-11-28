@@ -130,7 +130,8 @@ func TestLinkCreateArraysNeedAttachType(t *testing.T) {
 // attach types without a member, and requires each field at the offset and
 // size libbpf's headers report, with every other byte zero. Fields of a
 // member the attach type does not select must not be written, a target BTF
-// id is written alone, and a cgroup relative id adds BPF_F_ID to the flags.
+// id is written alone, and a cgroup, tcx or netkit relative id adds BPF_F_ID
+// to the flags.
 func TestLinkCreateUnionAttrBytes(t *testing.T) {
 	f := loadLayoutFixture(t)
 
@@ -158,6 +159,42 @@ func TestLinkCreateUnionAttrBytes(t *testing.T) {
 				CgroupRelativeID: 42, CgroupExpectedRevision: 5},
 			values: map[string]uint64{"prog_fd": 7, "target_fd": 9, "attach_type": BPF_CGROUP_INET_EGRESS, "flags": 1<<4 | BPF_F_ID,
 				"cgroup.relative_id": 42, "cgroup.expected_revision": 5},
+		},
+		{
+			name: "netfilter",
+			attr: LinkCreateAttr{ProgFD: 7, AttachType: BPF_NETFILTER, Flags: 1,
+				NetfilterPf: 2, NetfilterHooknum: 3, NetfilterPriority: -128, NetfilterFlags: 1,
+				TcxRelativeFD: 0x5555, CgroupExpectedRevision: 0x6666},
+			values: map[string]uint64{"prog_fd": 7, "attach_type": BPF_NETFILTER, "flags": 1,
+				"netfilter.pf": 2, "netfilter.hooknum": 3, "netfilter.priority": uint64(uint32(0xffffff80)), "netfilter.flags": 1},
+		},
+		{
+			name: "tcx relative fd",
+			attr: LinkCreateAttr{ProgFD: 7, TargetFD: 1, AttachType: BPF_TCX_INGRESS, Flags: 1 << 3,
+				TcxRelativeFD: 11, TcxExpectedRevision: 0x0123456789abcdef, CgroupRelativeID: 0x7777},
+			values: map[string]uint64{"prog_fd": 7, "target_ifindex": 1, "attach_type": BPF_TCX_INGRESS, "flags": 1 << 3,
+				"tcx.relative_fd": 11, "tcx.expected_revision": 0x0123456789abcdef},
+		},
+		{
+			name: "tcx relative id",
+			attr: LinkCreateAttr{ProgFD: 7, TargetFD: 1, AttachType: BPF_TCX_EGRESS, Flags: 1 << 4,
+				TcxRelativeID: 42, TcxExpectedRevision: 5, NetkitRelativeFD: 0x8888},
+			values: map[string]uint64{"prog_fd": 7, "target_ifindex": 1, "attach_type": BPF_TCX_EGRESS, "flags": 1<<4 | BPF_F_ID,
+				"tcx.relative_id": 42, "tcx.expected_revision": 5},
+		},
+		{
+			name: "netkit primary relative fd",
+			attr: LinkCreateAttr{ProgFD: 7, TargetFD: 4, AttachType: BPF_NETKIT_PRIMARY,
+				NetkitRelativeFD: 12, NetkitExpectedRevision: 9, TcxExpectedRevision: 0x9999},
+			values: map[string]uint64{"prog_fd": 7, "target_ifindex": 4, "attach_type": BPF_NETKIT_PRIMARY,
+				"netkit.relative_fd": 12, "netkit.expected_revision": 9},
+		},
+		{
+			name: "netkit peer relative id",
+			attr: LinkCreateAttr{ProgFD: 7, TargetFD: 4, AttachType: BPF_NETKIT_PEER, Flags: 1 << 3,
+				NetkitRelativeID: 43, NetfilterPf: 2},
+			values: map[string]uint64{"prog_fd": 7, "target_ifindex": 4, "attach_type": BPF_NETKIT_PEER, "flags": 1<<3 | BPF_F_ID,
+				"netkit.relative_id": 43},
 		},
 		{
 			name:   "lsm cgroup",
@@ -244,13 +281,18 @@ func withLinkTarget(attr LinkCreateAttr, progFD, targetFD, attachType uint32) Li
 	return attr
 }
 
-// TestLinkCreateMarshalKeepsFlags checks that the BPF_F_ID a cgroup relative
-// id adds goes only into the marshaled bytes.
+// TestLinkCreateMarshalKeepsFlags checks that the BPF_F_ID a cgroup, tcx or
+// netkit relative id adds goes only into the marshaled bytes.
 func TestLinkCreateMarshalKeepsFlags(t *testing.T) {
-	attr := &LinkCreateAttr{AttachType: BPF_CGROUP_INET_INGRESS, Flags: 1 << 3, CgroupRelativeID: 42}
-	_ = attr.Marshal()
-	if attr.Flags != 1<<3 {
-		t.Fatalf("Flags after Marshal = %#x, want %#x", attr.Flags, 1<<3)
+	for name, attr := range map[string]*LinkCreateAttr{
+		"cgroup": {AttachType: BPF_CGROUP_INET_INGRESS, Flags: 1 << 3, CgroupRelativeID: 42},
+		"tcx":    {AttachType: BPF_TCX_INGRESS, Flags: 1 << 3, TcxRelativeID: 42},
+		"netkit": {AttachType: BPF_NETKIT_PEER, Flags: 1 << 3, NetkitRelativeID: 42},
+	} {
+		_ = attr.Marshal()
+		if attr.Flags != 1<<3 {
+			t.Errorf("%s: Flags after Marshal = %#x, want %#x", name, attr.Flags, 1<<3)
+		}
 	}
 }
 
@@ -308,7 +350,25 @@ func TestLinkCreateAttrValidate(t *testing.T) {
 		{"uprobe multi with kprobe multi count", LinkCreateAttr{AttachType: BPF_TRACE_UPROBE_MULTI, UprobeMultiCnt: 1, KprobeMultiCnt: 1}, unix.EINVAL},
 		{"uprobe multi with cgroup revision", LinkCreateAttr{AttachType: BPF_TRACE_UPROBE_MULTI, UprobeMultiCnt: 1, CgroupExpectedRevision: 1}, unix.EINVAL},
 
+		{"netfilter", LinkCreateAttr{AttachType: BPF_NETFILTER, NetfilterPf: 2, NetfilterHooknum: 3, NetfilterPriority: -1, NetfilterFlags: 1}, nil},
+		{"netfilter zero", LinkCreateAttr{AttachType: BPF_NETFILTER}, nil},
+		{"netfilter with tcx revision", LinkCreateAttr{AttachType: BPF_NETFILTER, NetfilterPf: 2, TcxExpectedRevision: 1}, unix.EINVAL},
+		{"netfilter with cgroup relative fd", LinkCreateAttr{AttachType: BPF_NETFILTER, CgroupRelativeFD: 1}, unix.EINVAL},
+		{"tcx relative fd", LinkCreateAttr{AttachType: BPF_TCX_INGRESS, TargetFD: 1, TcxRelativeFD: 3, TcxExpectedRevision: 2}, nil},
+		{"tcx relative id", LinkCreateAttr{AttachType: BPF_TCX_EGRESS, TargetFD: 1, TcxRelativeID: 3}, nil},
+		{"tcx relative fd and id", LinkCreateAttr{AttachType: BPF_TCX_EGRESS, TcxRelativeFD: 3, TcxRelativeID: 4}, unix.EINVAL},
+		{"tcx with netkit relative fd", LinkCreateAttr{AttachType: BPF_TCX_INGRESS, NetkitRelativeFD: 3}, unix.EINVAL},
+		{"tcx with cgroup revision", LinkCreateAttr{AttachType: BPF_TCX_INGRESS, CgroupExpectedRevision: 1}, unix.EINVAL},
+		{"tcx with netfilter pf", LinkCreateAttr{AttachType: BPF_TCX_EGRESS, NetfilterPf: 2}, unix.EINVAL},
+		{"netkit relative fd", LinkCreateAttr{AttachType: BPF_NETKIT_PRIMARY, TargetFD: 4, NetkitRelativeFD: 3, NetkitExpectedRevision: 2}, nil},
+		{"netkit relative id", LinkCreateAttr{AttachType: BPF_NETKIT_PEER, TargetFD: 4, NetkitRelativeID: 3}, nil},
+		{"netkit relative fd and id", LinkCreateAttr{AttachType: BPF_NETKIT_PEER, NetkitRelativeFD: 3, NetkitRelativeID: 4}, unix.EINVAL},
+		{"netkit with tcx relative id", LinkCreateAttr{AttachType: BPF_NETKIT_PRIMARY, TcxRelativeID: 3}, unix.EINVAL},
+		{"cgroup with tcx relative fd", LinkCreateAttr{AttachType: BPF_CGROUP_INET_INGRESS, TcxRelativeFD: 3}, unix.EINVAL},
+
 		{"xdp", LinkCreateAttr{AttachType: linkCreateAttachXDP, TargetFD: 1, Flags: 2}, nil},
+		{"xdp with netfilter flags", LinkCreateAttr{AttachType: linkCreateAttachXDP, NetfilterFlags: 1}, unix.EINVAL},
+		{"xdp with netkit revision", LinkCreateAttr{AttachType: linkCreateAttachXDP, NetkitExpectedRevision: 1}, unix.EINVAL},
 		{"xdp with cgroup revision", LinkCreateAttr{AttachType: linkCreateAttachXDP, CgroupExpectedRevision: 1}, unix.EINVAL},
 		{"xdp with iterator info", LinkCreateAttr{AttachType: linkCreateAttachXDP, IterInfo: 1}, unix.EINVAL},
 		{"sk_msg with relative fd", LinkCreateAttr{AttachType: linkCreateAttachSkMsgVerdict, CgroupRelativeFD: 1}, unix.EINVAL},
@@ -331,6 +391,9 @@ func TestLinkCreateRejectsBeforeSyscall(t *testing.T) {
 	tests := map[string]*LinkCreateAttr{
 		"nil attr":                             nil,
 		"cgroup relative fd and id":            {AttachType: BPF_CGROUP_INET_INGRESS, CgroupRelativeFD: 3, CgroupRelativeID: 4},
+		"tcx relative fd and id":               {AttachType: BPF_TCX_INGRESS, TcxRelativeFD: 3, TcxRelativeID: 4},
+		"netkit relative fd and id":            {AttachType: BPF_NETKIT_PRIMARY, NetkitRelativeFD: 3, NetkitRelativeID: 4},
+		"tcx with netfilter priority":          {AttachType: BPF_TCX_EGRESS, NetfilterPriority: 1},
 		"cgroup with tracing cookie":           {AttachType: BPF_CGROUP_INET_INGRESS, TracingCookie: 1},
 		"uprobe multi fields on attach type 0": {UprobeMultiPath: 1, UprobeMultiOffsets: 2, UprobeMultiCnt: 1},
 	}
