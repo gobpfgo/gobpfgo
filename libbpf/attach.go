@@ -552,13 +552,15 @@ func BpfProgramAttachLsm(prog *BpfProgram) (*BpfLink, error) {
 }
 
 // BpfProgramAttach attaches a loaded program using the section name, like the
-// library's automatic attach. It supports the sections this package can
-// attach: kprobe, kretprobe, kprobe.multi, kprobe.session, ksyscall,
-// kretsyscall, uprobe, uretprobe, uprobe.multi, uretprobe.multi,
-// uprobe.session, tracepoint, tp, raw tracepoint, fentry, fexit, fmod_ret,
-// tp_btf, lsm, iter, which gets the default iterator, and freplace, which
-// attaches to the function it was loaded against, as libbpf's attach_trace
-// does.
+// library's automatic attach. The section's definition in the SEC table
+// decides the attach: kprobe, kretprobe, kprobe.multi, kretprobe.multi,
+// kprobe.session, ksyscall, kretsyscall, uprobe, uretprobe, uprobe.multi,
+// uretprobe.multi, uprobe.session, tracepoint, tp, raw_tracepoint, raw_tp,
+// fentry, fexit, fmod_ret, tp_btf, lsm, iter, which gets the default
+// iterator, and freplace, which attaches to the function it was loaded
+// against, as libbpf's attach_trace does. The fentry, fexit, fmod_ret,
+// tp_btf, lsm, iter and freplace attaches use the target resolved at load,
+// so their bare sections attach too.
 //
 // The text after kprobe.multi/, kretprobe.multi/ and kprobe.session/ is a
 // BpfKprobeMultiOpts Pattern, so "kprobe.multi/do_sys_open*" attaches to
@@ -573,104 +575,100 @@ func BpfProgramAttachLsm(prog *BpfProgram) (*BpfLink, error) {
 // process (pid -1) with that binary and pattern, Retprobe for a type that
 // starts with uretprobe.multi and Session for one that starts with
 // uprobe.session. A name with a binary and no pattern, such as
-// "uprobe.multi/bin" or "uprobe.multi/bin:", returns EINVAL, and a type with
-// more after it, such as "uprobe.multix/bin:func", returns EOPNOTSUPP.
+// "uprobe.multi/bin" or "uprobe.multi/bin:", returns EINVAL.
 //
-// Sections without an automatic attach, such as cgroup, xdp, sk_msg and
-// flow_dissector, return EOPNOTSUPP. So do the bare kprobe.session, ksyscall
-// and kretsyscall sections and a uprobe multi section without a binary, such
-// as "uprobe.multi" or "uprobe.multi/:func": libbpf's section attach returns
-// success without a link for them, and bpf_program__attach reports a missing
-// link as EOPNOTSUPP.
+// A section without a definition, such as "ksyscallx" or
+// "uprobe.multix/bin:func", returns EOPNOTSUPP, and so do the sections
+// without an automatic attach: tc, tcx, netkit, netfilter, classifier,
+// action, cgroup, xdp, sk_msg, flow_dissector, usdt and, for now, the
+// fentry.multi, fexit.multi and fsession.multi families. So do the other
+// bare sections, such as "kprobe", "kprobe.multi", "ksyscall", "tp" or
+// "raw_tp", and a uprobe multi section without a binary, such as
+// "uprobe.multi/:func": libbpf's section attach returns success without a
+// link for them, and bpf_program__attach reports a missing link as
+// EOPNOTSUPP.
 func BpfProgramAttach(prog *BpfProgram) (*BpfLink, error) {
 	const op = "bpf_program__attach"
 	if err := checkAttachProgram(prog, op); err != nil {
 		return nil, err
 	}
 
-	def, ok := secDefFor(prog.sectionName)
+	def, ok := findSecDef(prog.sectionName)
 	if !ok {
 		return nil, attachErr(op, unix.EOPNOTSUPP)
 	}
-	target := strings.TrimPrefix(prog.sectionName, def.prefix)
-
-	switch def.prefix {
-	case "kprobe/", "kretprobe/":
-		funcName, offset := splitFuncOffset(target)
-		if funcName == "" || def.prefix == "kretprobe/" && offset != 0 {
-			return nil, attachErr(op, unix.EINVAL)
-		}
-		return BpfProgramAttachKprobeOpts(prog, funcName, &BpfKprobeOpts{Retprobe: def.prefix == "kretprobe/", Offset: offset})
-	case "kprobe.multi/", "kretprobe.multi/", "kprobe.session/":
-		return BpfProgramAttachKprobeMulti(prog, kprobeMultiSectionOpts(def.prefix, target))
-	case "kprobe.session", "ksyscall", "kretsyscall":
-		return nil, attachErr(op, unix.EOPNOTSUPP)
-	case "ksyscall/", "kretsyscall/":
-		return BpfProgramAttachKsyscall(prog, target, &BpfKsyscallOpts{Retprobe: def.prefix == "kretsyscall/"})
-	case "uprobe.multi/", "uretprobe.multi/", "uprobe.session/",
-		"uprobe.multi.s/", "uretprobe.multi.s/", "uprobe.session.s/",
-		"uprobe.multi", "uretprobe.multi", "uprobe.session",
-		"uprobe.multi.s", "uretprobe.multi.s", "uprobe.session.s":
+	switch def.sec {
+	case "tp_btf+", "tp_btf.s+", "fentry+", "fmod_ret+", "fexit+",
+		"fentry.s+", "fmod_ret.s+", "fexit.s+", "freplace+":
+		return BpfProgramAttachTrace(prog)
+	case "lsm+", "lsm.s+":
+		return BpfProgramAttachLsm(prog)
+	case "iter+", "iter.s+":
+		return BpfProgramAttachIter(prog, nil)
+	case "uprobe.multi+", "uretprobe.multi+", "uprobe.session+",
+		"uprobe.multi.s+", "uretprobe.multi.s+", "uprobe.session.s+":
 		return attachUprobeMultiSection(prog, op)
-	case "uprobe/", "uretprobe/", "uprobe.s/", "uretprobe.s/":
-		sep := strings.LastIndexByte(target, ':')
-		if sep < 0 {
+	}
+
+	target, bare := def.target(prog.sectionName)
+	if bare {
+		return nil, attachErr(op, unix.EOPNOTSUPP)
+	}
+	switch def.sec {
+	case "kprobe+", "kretprobe+":
+		retprobe := def.sec == "kretprobe+"
+		funcName, offset := splitFuncOffset(target)
+		if funcName == "" || retprobe && offset != 0 {
 			return nil, attachErr(op, unix.EINVAL)
 		}
-		funcName, offset := splitFuncOffset(target[sep+1:])
-		retprobe := strings.HasPrefix(def.prefix, "uretprobe")
-		if retprobe && offset != 0 {
-			return nil, attachErr(op, unix.EINVAL)
-		}
-		return BpfProgramAttachUprobeOpts(prog, -1, target[:sep], offset, &BpfUprobeOpts{
-			Retprobe: retprobe,
-			FuncName: funcName,
-		})
-	case "tracepoint/", "tp/", "tracepoint.s/", "tp.s/":
+		return BpfProgramAttachKprobeOpts(prog, funcName, &BpfKprobeOpts{Retprobe: retprobe, Offset: offset})
+	case "kprobe.multi+", "kretprobe.multi+", "kprobe.session+":
+		return BpfProgramAttachKprobeMulti(prog, kprobeMultiSectionOpts(def.sec, target))
+	case "ksyscall+", "kretsyscall+":
+		return BpfProgramAttachKsyscall(prog, target, &BpfKsyscallOpts{Retprobe: def.sec == "kretsyscall+"})
+	case "uprobe+", "uretprobe+", "uprobe.s+", "uretprobe.s+":
+		return attachUprobeSection(prog, op, target, strings.HasPrefix(def.sec, "uretprobe"))
+	case "tracepoint+", "tp+", "tracepoint.s+", "tp.s+":
 		category, name, ok := strings.Cut(target, "/")
 		if !ok {
 			return nil, attachErr(op, unix.EINVAL)
 		}
 		return BpfProgramAttachTracepoint(prog, category, name)
-	case "raw_tracepoint/", "raw_tp/", "raw_tracepoint.w/", "raw_tp.w/",
-		"raw_tracepoint.s/", "raw_tp.s/":
+	case "raw_tracepoint+", "raw_tp+", "raw_tracepoint.s+", "raw_tp.s+",
+		"raw_tracepoint.w+", "raw_tp.w+":
 		return BpfProgramAttachRawTracepoint(prog, target)
-	case "fentry/", "fexit/", "fmod_ret/", "tp_btf/",
-		"fentry.s/", "fexit.s/", "fmod_ret.s/", "tp_btf.s/":
-		return BpfProgramAttachTrace(prog)
-	case "lsm/", "lsm.s/":
-		return BpfProgramAttachLsm(prog)
-	case "iter/", "iter.s/", "iter", "iter.s":
-		return BpfProgramAttachIter(prog, nil)
-	case "freplace/", "freplace":
-		return BpfProgramAttachTrace(prog)
 	default:
 		return nil, attachErr(op, unix.EOPNOTSUPP)
 	}
 }
 
-// uprobeMultiSectionTypes are the section types libbpf attaches with
-// attach_uprobe_multi. Its section match takes such a type only alone or
-// followed by '/', so the text before the first '/' must be one of them.
-var uprobeMultiSectionTypes = map[string]bool{
-	"uprobe.multi":      true,
-	"uretprobe.multi":   true,
-	"uprobe.session":    true,
-	"uprobe.multi.s":    true,
-	"uretprobe.multi.s": true,
-	"uprobe.session.s":  true,
+// attachUprobeSection attaches prog through a uprobe, uretprobe or sleepable
+// uprobe section whose target, the text after the first '/', is
+// "<binary>:<function>[+<offset>]". The binary is everything before the last
+// ':'. A target without a ':', or a uretprobe with an offset, returns
+// EINVAL; op names the auto attach in those errors.
+func attachUprobeSection(prog *BpfProgram, op, target string, retprobe bool) (*BpfLink, error) {
+	sep := strings.LastIndexByte(target, ':')
+	if sep < 0 {
+		return nil, attachErr(op, unix.EINVAL)
+	}
+	funcName, offset := splitFuncOffset(target[sep+1:])
+	if retprobe && offset != 0 {
+		return nil, attachErr(op, unix.EINVAL)
+	}
+	return BpfProgramAttachUprobeOpts(prog, -1, target[:sep], offset, &BpfUprobeOpts{
+		Retprobe: retprobe,
+		FuncName: funcName,
+	})
 }
 
 // attachUprobeMultiSection attaches prog through its uprobe multi section
-// name; see BpfProgramAttach. A name whose type is not exactly one of
-// uprobeMultiSectionTypes, such as "uprobe.multix/bin:func", has no section
-// definition in libbpf and so no automatic attach: EOPNOTSUPP. op names the
-// auto attach in the errors that are not BpfProgramAttachUprobeMulti's.
+// name; see BpfProgramAttach. The section matched one of the six uprobe
+// multi definitions, so the type before the first '/' is one of them. op
+// names the auto attach in the errors that are not
+// BpfProgramAttachUprobeMulti's.
 func attachUprobeMultiSection(prog *BpfProgram, op string) (*BpfLink, error) {
 	probeType, binary, pattern, n := parseUprobeMultiSection(prog.sectionName)
-	if !uprobeMultiSectionTypes[probeType] {
-		return nil, attachErr(op, unix.EOPNOTSUPP)
-	}
 	switch n {
 	case 1:
 		return nil, attachErr(op, unix.EOPNOTSUPP)
@@ -733,16 +731,17 @@ func scanUntil(s string, stop byte) (field, rest string, ok bool) {
 	return s[:i], s[i+1:], true
 }
 
-// kprobeMultiSectionOpts returns the kprobe multi options of a kprobe.multi/,
-// kretprobe.multi/ or kprobe.session/ section. The text after prefix is the
-// pattern, cut at the first byte outside [a-zA-Z0-9_.*?], as libbpf's
-// section parser does; a "+offset" suffix is not part of the pattern. An
-// empty target leaves no function and fails the attach with EINVAL.
-func kprobeMultiSectionOpts(prefix, target string) *BpfKprobeMultiOpts {
+// kprobeMultiSectionOpts returns the kprobe multi options of a section that
+// matched sec, the kprobe.multi+, kretprobe.multi+ or kprobe.session+
+// definition. The target after the '/' is the pattern, cut at the first
+// byte outside [a-zA-Z0-9_.*?], as libbpf's section parser does; a
+// "+offset" suffix is not part of the pattern. An empty target leaves no
+// function and fails the attach with EINVAL.
+func kprobeMultiSectionOpts(sec, target string) *BpfKprobeMultiOpts {
 	return &BpfKprobeMultiOpts{
 		Pattern:  kprobeSectionPattern(target),
-		Retprobe: prefix == "kretprobe.multi/",
-		Session:  prefix == "kprobe.session/",
+		Retprobe: sec == "kretprobe.multi+",
+		Session:  sec == "kprobe.session+",
 	}
 }
 

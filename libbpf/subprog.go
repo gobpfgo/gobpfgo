@@ -10,7 +10,6 @@ import (
 	"debug/elf"
 	"fmt"
 	"slices"
-	"strings"
 
 	objelf "github.com/gobpfgo/gobpfgo/internal/elf"
 	"golang.org/x/sys/unix"
@@ -22,10 +21,11 @@ const textSec = ".text"
 
 // parsePrograms creates the programs of the executable sections, one per
 // function symbol, sorted by section index and then by offset in the
-// section. Every function in .text is a subprogram. A section whose name is
-// not in the SEC table has no programs. Each program gets the relocations of
-// its own instructions. It also returns the index of the .text section, or 0
-// when the object has none.
+// section. Every function in .text is a subprogram. A program whose section
+// has no definition in the SEC table keeps the zero program type,
+// BPF_PROG_TYPE_UNSPEC, and fails the load. Each program gets the
+// relocations of its own instructions. It also returns the index of the
+// .text section, or 0 when the object has none.
 func parsePrograms(e *objelf.Object) ([]*BpfProgram, int, error) {
 	var programs []*BpfProgram
 	textShndx := 0
@@ -35,10 +35,7 @@ func parsePrograms(e *objelf.Object) ([]*BpfProgram, int, error) {
 		if sec.Name == textSec {
 			textShndx = sec.SectionIndex
 		}
-		def, ok := secDefFor(sec.Name)
-		if !ok && sec.Name != textSec {
-			continue
-		}
+		def, _ := findSecDef(sec.Name)
 		progs, err := addPrograms(e, sec, textShndx, def)
 		if err != nil {
 			return nil, 0, err
@@ -87,8 +84,9 @@ func addPrograms(e *objelf.Object, sec objelf.Program, textShndx int, def secDef
 	return programs, nil
 }
 
-// newProgram builds the program for the function sym of section sec. A
-// subprogram in .text has no SEC entry and keeps the zero program type. A
+// newProgram builds the program for the function sym of section sec with
+// the type, attach type and flags of def, the section's definition. A
+// subprogram in .text has no definition and keeps the zero program type. A
 // global or weak function with hidden or internal visibility is marked so
 // the load gives its BTF FUNC static linkage if it is a subprogram.
 func newProgram(sec objelf.Program, sym objelf.Symbol, def secDef) *BpfProgram {
@@ -114,7 +112,7 @@ func newProgram(sec objelf.Program, sym objelf.Symbol, def secDef) *BpfProgram {
 	if def.flags&(secAttachBTF|secAttachProg) != 0 {
 		prog.attachBTF = def.flags&secAttachBTF != 0
 		prog.attachProg = def.flags&secAttachProg != 0
-		prog.attachTarget = strings.TrimPrefix(sec.Name, def.prefix)
+		prog.attachTarget, _ = def.target(sec.Name)
 	}
 	return prog
 }

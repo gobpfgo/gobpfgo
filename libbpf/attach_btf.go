@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: libbpf_find_vmlinux_btf_id, find_attach_btf_id, btf_get_kernel_prefix_kind, libbpf_find_prog_btf_id, libbpf_find_attach_btf_id, bpf_program__set_attach_target
+// libbpf-symbols: libbpf_find_vmlinux_btf_id, find_attach_btf_id, btf_get_kernel_prefix_kind, libbpf_find_prog_btf_id, libbpf_find_attach_btf_id, bpf_program__set_attach_target, tracing_multi_mod_fd, is_tracing_multi
 
 //go:build linux && (amd64 || arm64)
 
@@ -75,6 +75,29 @@ func resolveAttachBTFID(p *BpfProgram) error {
 	p.attachBTFID = id
 	p.attachBTFObjFD = 0
 	return nil
+}
+
+// checkTracingMultiTarget checks the section target of a tracing multi
+// program, an fentry.multi, fexit.multi or fsession.multi program. Such a
+// program is loaded against vmlinux unless its target, the text after the
+// first '/', names a module with "module:pattern"; module targets are not
+// supported yet and return ENOTSUP. Other programs pass.
+func checkTracingMultiTarget(p *BpfProgram) error {
+	if !isTracingMulti(p.expectedAttachType) {
+		return nil
+	}
+	_, target, ok := strings.Cut(p.sectionName, "/")
+	if ok && strings.Contains(target, ":") {
+		return fmt.Errorf("%w: prog '%s': module attach target %s is not supported", unix.ENOTSUP, p.name, target)
+	}
+	return nil
+}
+
+// isTracingMulti reports whether attachType is one of the tracing multi
+// attach types.
+func isTracingMulti(attachType BpfAttachType) bool {
+	return attachType == BPF_TRACE_FENTRY_MULTI || attachType == BPF_TRACE_FEXIT_MULTI ||
+		attachType == BPF_TRACE_FSESSION_MULTI
 }
 
 // findVmlinuxAttachBTFID returns the id of the vmlinux BTF type an attach

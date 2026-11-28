@@ -529,9 +529,9 @@ func TestKsyscallFuncName(t *testing.T) {
 // or with a system call name, are kprobe programs with attach type 0.
 func TestSecDefKsyscall(t *testing.T) {
 	for _, section := range []string{"ksyscall/getpid", "kretsyscall/openat", "ksyscall", "kretsyscall"} {
-		def, ok := secDefFor(section)
+		def, ok := findSecDef(section)
 		if !ok || def.progType != BPF_PROG_TYPE_KPROBE || def.attachType != BPF_ATTACH_TYPE_UNSPEC || def.progFlags != 0 {
-			t.Errorf("secDefFor(%q) = %+v, %v, want a kprobe program with attach type 0", section, def, ok)
+			t.Errorf("findSecDef(%q) = %+v, %v, want a kprobe program with attach type 0", section, def, ok)
 		}
 	}
 }

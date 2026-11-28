@@ -278,11 +278,12 @@ func TestKprobeMultiSectionOpts(t *testing.T) {
 		{"kprobe.multi/", BpfKprobeMultiOpts{}},
 	}
 	for _, tt := range tests {
-		def, ok := secDefFor(tt.section)
+		def, ok := findSecDef(tt.section)
 		if !ok {
 			t.Fatalf("no section definition for %s", tt.section)
 		}
-		got := kprobeMultiSectionOpts(def.prefix, strings.TrimPrefix(tt.section, def.prefix))
+		target, _ := def.target(tt.section)
+		got := kprobeMultiSectionOpts(def.sec, target)
 		if !kprobeMultiOptsEqual(got, &tt.want) {
 			t.Errorf("%s: options %+v, want %+v", tt.section, *got, tt.want)
 		}

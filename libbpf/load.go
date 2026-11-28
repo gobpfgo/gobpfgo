@@ -256,10 +256,26 @@ func setFinalInsns(codes []*progCode, subprogInsns map[*BpfProgram][]byte) {
 
 // loadProgram loads the relocated code of one main program and records its
 // descriptor, id and loaded lengths in the program. The code carries the
-// subprograms the program calls and their function and line records.
+// subprograms the program calls and their function and line records. A
+// program without a type, because no section definition matched its
+// section, returns EINVAL before anything reaches the kernel.
 func loadProgram(obj *BpfObject, code *progCode, license, logBuf []byte) error {
 	p := code.prog
+	if p.progType == BPF_PROG_TYPE_UNSPEC {
+		return &Error{
+			Op:    "bpf_object__load",
+			Errno: unix.EINVAL,
+			Log:   fmt.Sprintf("prog '%s': missing BPF prog type, check ELF section name '%s'", p.name, p.sectionName),
+		}
+	}
 	if err := resolveAttachBTFID(p); err != nil {
+		return &Error{
+			Op:    "bpf_object__load",
+			Errno: errnoFromError(err),
+			Log:   err.Error(),
+		}
+	}
+	if err := checkTracingMultiTarget(p); err != nil {
 		return &Error{
 			Op:    "bpf_object__load",
 			Errno: errnoFromError(err),

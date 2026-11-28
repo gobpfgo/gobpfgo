@@ -37,12 +37,12 @@ func TestSecDefIterFreplace(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.section, func(t *testing.T) {
-			def, ok := secDefFor(tt.section)
+			def, ok := findSecDef(tt.section)
 			if !ok {
-				t.Fatalf("secDefFor(%q) found no definition", tt.section)
+				t.Fatalf("findSecDef(%q) found no definition", tt.section)
 			}
 			if def.progType != tt.progType || def.attachType != tt.attachType || def.progFlags != tt.progFlags || def.flags != tt.flags {
-				t.Fatalf("secDefFor(%q) = %+v, want type %v attach %v prog flags %#x flags %#x",
+				t.Fatalf("findSecDef(%q) = %+v, want type %v attach %v prog flags %#x flags %#x",
 					tt.section, def, tt.progType, tt.attachType, tt.progFlags, tt.flags)
 			}
 		})

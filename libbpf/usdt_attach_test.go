@@ -133,9 +133,9 @@ func TestSecDefUsdt(t *testing.T) {
 		{"usdt.s", BPF_F_SLEEPABLE},
 		{"usdt.s/bin:provider:name", BPF_F_SLEEPABLE},
 	} {
-		def, ok := secDefFor(tt.section)
+		def, ok := findSecDef(tt.section)
 		if !ok || def.flags&secUSDT == 0 || def.progType != BPF_PROG_TYPE_KPROBE || def.progFlags != tt.flags {
-			t.Errorf("secDefFor(%q) = %+v, %v", tt.section, def, ok)
+			t.Errorf("findSecDef(%q) = %+v, %v", tt.section, def, ok)
 		}
 	}
 }

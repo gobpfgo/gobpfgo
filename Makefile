@@ -6,6 +6,7 @@ C_SRCS := bench/bench.c oracle/main.c oracle/json.c oracle/oracle.c oracle/layou
 	oracle/ringbuf.c oracle/perfbuf.c oracle/probe.c oracle/linker.c \
 	oracle/dedup.c oracle/core.c oracle/linfo.c oracle/zip.c oracle/usdt.c \
 	oracle/usdt_notes.c oracle/kconfig.c oracle/subprog.c oracle/sanitize.c \
+	oracle/sec.c \
 	testdata/progs/kprobe.bpf.c testdata/progs/core.bpf.c \
 	testdata/progs/core_kernel.bpf.c testdata/progs/core_missing.bpf.c \
 	testdata/progs/core_module.bpf.c testdata/progs/core_module_target.bpf.c \
@@ -42,7 +43,8 @@ C_SRCS := bench/bench.c oracle/main.c oracle/json.c oracle/oracle.c oracle/layou
 	testdata/progs/kprobe_session.bpf.c testdata/progs/iter.bpf.c \
 	testdata/progs/freplace.bpf.c testdata/progs/iter_bare.bpf.c \
 	testdata/progs/freplace_bare.bpf.c testdata/progs/ksyscall.bpf.c \
-	testdata/progs/uprobe_multi.bpf.c testdata/progs/uprobe_session.bpf.c
+	testdata/progs/uprobe_multi.bpf.c testdata/progs/uprobe_session.bpf.c \
+	testdata/progs/sec_def.bpf.c
 C_HDRS := oracle/json.h oracle/oracle.h oracle/usdt_notes.h
 
 .PHONY: format format-check
