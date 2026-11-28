@@ -127,6 +127,9 @@ int oracle_layout(void) {
 		FC(netkit.relative_fd),
 		FC(netkit.relative_id),
 		FC(netkit.expected_revision),
+		FC(tracing_multi.ids),
+		FC(tracing_multi.cookies),
+		FC(tracing_multi.cnt),
 	};
 	static const struct oracle_field link_update_fields[] = {
 		FU(link_fd),

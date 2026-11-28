@@ -27,10 +27,12 @@ import (
 // name of a kprobe or uprobe case and "default" for the other kinds; see
 // attachModes. An Auto case attaches through BpfProgramAttach and the
 // program's section, of which Target is a copy. UniqueMatch is the kprobe
-// multi option. A nonzero Errno is the errno libbpf refused the attach with.
-// A tcx or netkit case attaches to the interface Target names, or ifindex 0
-// for an empty Target, and a netfilter case to the Netfilter hook; Link is
-// the link libbpf created for such a case, as the kernel reported it.
+// multi option. A nonzero Errno is the errno libbpf refused the attach with,
+// and a nonzero LoadErrno the one its load returned on a kernel that refuses
+// the case's program. A tcx or netkit case attaches to the interface Target
+// names, or ifindex 0 for an empty Target, and a netfilter case to the
+// Netfilter hook; Link is the link libbpf created for such a case, as the
+// kernel reported it. A tracing multi case attaches to the pattern Target.
 type attachCase struct {
 	Kind        string `json:"kind"`
 	Object      string `json:"object"`
@@ -43,6 +45,7 @@ type attachCase struct {
 	Auto        bool   `json:"auto"`
 	UniqueMatch bool   `json:"unique_match"`
 	Errno       int    `json:"errno"`
+	LoadErrno   int    `json:"load_errno"`
 	CookieValue uint64 `json:"cookie_value"`
 	Supported   bool   `json:"supported"`
 	Triggered   bool   `json:"triggered"`
@@ -66,10 +69,10 @@ var attachModes = map[string]ProbeAttachMode{
 
 // name returns the subtest name of the case. An auto case is named for its
 // program. Otherwise it is the kind, followed for a tcx, netkit or netfilter
-// case by the program, for a probe case by a mode
-// other than the default, by "cookie" when a kind other than cookie reads a
-// cookie, by "unique" for UniqueMatch, and by the errno name of a refused
-// attach.
+// case by the program, for a tracing multi case by the target, for a probe
+// case by a mode other than the default, by "cookie" when a kind other than
+// cookie reads a cookie, by "unique" for UniqueMatch, and by the errno name
+// of a refused attach.
 func (c attachCase) name() string {
 	if c.Auto {
 		return "auto_" + c.Program
@@ -77,6 +80,9 @@ func (c attachCase) name() string {
 	name := c.Kind
 	if c.net() {
 		name += "_" + c.Program
+	}
+	if c.tracingMulti() {
+		name += "_" + c.Target
 	}
 	if c.probe() && c.Mode != "default" {
 		name += "_" + c.Mode
@@ -112,19 +118,26 @@ func (c attachCase) net() bool {
 	return c.Kind == "tcx" || c.Kind == "netkit" || c.Kind == "netfilter"
 }
 
+// tracingMulti reports whether the case attaches a tracing multi link.
+func (c attachCase) tracingMulti() bool {
+	return c.Kind == "fentry_multi" || c.Kind == "fexit_multi" || c.Kind == "fsession_multi"
+}
+
 // gated reports whether the case's kernel needs are checked before the
 // attach, by attachCaseSkip, so that any attach error fails the case
 // instead of being taken for a kernel without the attach type.
 func (c attachCase) gated() bool {
-	return c.ksyscall() || c.uprobeMulti() || c.Kind == "iter" || c.net()
+	return c.ksyscall() || c.uprobeMulti() || c.Kind == "iter" || c.net() || c.tracingMulti()
 }
 
 // attachCaseSkip returns why the running system cannot run a ksyscall,
-// uprobe multi, iter, tcx, netkit or netfilter case, or "" when it can. A
-// ksyscall cookie needs BPF cookies. The uprobe multi cases probe the x86-64
-// loop target and need the link type, from Linux 6.6 and for sessions 6.13.
-// The iter case needs the kernel's bpf_map iterator. A net case needs the
-// attach types of its kind and of its object; see netCaseSkip.
+// uprobe multi, iter, tcx, netkit, netfilter or tracing multi case, or ""
+// when it can. A ksyscall cookie needs BPF cookies. The uprobe multi cases
+// probe the x86-64 loop target and need the link type, from Linux 6.6 and
+// for sessions 6.13. The iter case needs the kernel's bpf_map iterator. A
+// net case needs the attach types of its kind and of its object; see
+// netCaseSkip. The tracing multi cases name the x86-64 system call handlers
+// and need the attach types, from Linux 7.2.
 func attachCaseSkip(t *testing.T, c attachCase) string {
 	if c.net() {
 		return netCaseSkip(t, c)
@@ -140,6 +153,10 @@ func attachCaseSkip(t *testing.T, c attachCase) string {
 		return fmt.Sprintf("kernel version %#x predates uprobe sessions (%#x)", getKernelVersion(), uprobeSessionKernel)
 	case c.Kind == "iter" && !kernelFuncHas(t, "bpf_iter_bpf_map"):
 		return "kernel BTF has no bpf_iter_bpf_map"
+	case c.tracingMulti() && runtime.GOARCH != "amd64":
+		return "the tracing multi cases attach to the x86-64 system call handlers"
+	case c.tracingMulti() && !kernelEnumHas(t, "bpf_attach_type", "BPF_TRACE_FENTRY_MULTI"):
+		return "kernel lacks BPF_TRACE_FENTRY_MULTI"
 	}
 	return ""
 }
@@ -211,12 +228,20 @@ func TestPerfEventAttrSize(t *testing.T) {
 // oracle does. A fentry, fexit or fmod_ret case skips before the load when
 // the kernel BTF has no FUNC of its target. A case without a known mode, as
 // in a fixture older than the mode field, fails once the load has shown the
-// test can attach.
+// test can attach. A case whose load libbpf's kernel refused must be
+// refused with the same errno here too, or, on a kernel that loads it, is
+// skipped: the fixture has no libbpf result to compare, and the dedicated
+// root tests, such as TestBpfProgramAttachTracingMultiSections, cover the
+// attach there.
 func TestBpfProgramAttachTypes(t *testing.T) {
 	f := loadAttachFixture(t)
 
 	for _, c := range f.Cases {
 		t.Run(c.name(), func(t *testing.T) {
+			if c.LoadErrno != 0 {
+				checkAttachCaseLoadRefused(t, c)
+				return
+			}
 			if !c.Supported && c.Errno == 0 {
 				t.Skip("libbpf reported the attach type as unsupported")
 			}
@@ -610,6 +635,8 @@ func attachCaseProgram(t *testing.T, prog *BpfProgram, c attachCase, mode ProbeA
 		})
 	case "tcx", "netkit", "netfilter":
 		return attachNetCase(t, prog, c)
+	case "fentry_multi", "fexit_multi", "fsession_multi":
+		return BpfProgramAttachTracingMulti(prog, c.Target, nil)
 	default:
 		return nil, fmt.Errorf("unknown attach case %q", c.Kind)
 	}
@@ -618,7 +645,8 @@ func attachCaseProgram(t *testing.T, prog *BpfProgram, c attachCase, mode ProbeA
 // triggerAttachCase makes the event of case c happen once: a call of
 // uprobeTarget, a getpid system call, a round of the loop target at
 // loopTarget, a read of the iterator link through BpfIterCreate, a UDP
-// datagram to the loopback address, or an open.
+// datagram to the loopback address, getresuid and getresgid calls, or an
+// open.
 func triggerAttachCase(t *testing.T, c attachCase, link *BpfLink, loopTarget string) {
 	t.Helper()
 
@@ -637,8 +665,36 @@ func triggerAttachCase(t *testing.T, c attachCase, link *BpfLink, loopTarget str
 		}
 	case c.net():
 		sendLoopbackDatagram(t)
+	case c.tracingMulti():
+		triggerTracingMulti()
 	default:
 		triggerOpen(t)
+	}
+}
+
+// checkAttachCaseLoadRefused loads the object of case c, whose load libbpf's
+// kernel refused with c.LoadErrno. A load that fails must fail with that
+// errno; a kernel that loads the object skips the case, since the fixture
+// has no libbpf attach result to compare. bpf() refused to the caller skips
+// too.
+func checkAttachCaseLoadRefused(t *testing.T, c attachCase) {
+	t.Helper()
+
+	path := "../testdata/progs/" + c.Object
+	obj, err := BpfObjectOpenFile(path, nil)
+	if err != nil {
+		t.Fatalf("open %s: %v", path, err)
+	}
+	defer BpfObjectClose(obj)
+
+	want := syscall.Errno(c.LoadErrno)
+	err = BpfObjectLoad(obj)
+	skipIfNotPermitted(t, err)
+	if err == nil {
+		t.Skipf("libbpf's kernel refused the load with %v; this kernel loads %s, so there is no libbpf result to compare", want, c.Object)
+	}
+	if !errors.Is(err, want) {
+		t.Fatalf("load %s = %v, want libbpf's %v", c.Object, err, want)
 	}
 }
 

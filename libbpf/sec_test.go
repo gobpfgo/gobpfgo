@@ -502,13 +502,12 @@ func TestBpfProgramAttachBareSections(t *testing.T) {
 }
 
 // TestBpfProgramAttachSectionsWithoutAttach checks that a section without a
-// definition, a tracing multi section with a target, and an lsm_cgroup or
-// struct_ops section with a target return EOPNOTSUPP.
+// definition, such as a tracing multi name with another suffix, and an
+// lsm_cgroup or struct_ops section with a target return EOPNOTSUPP.
 func TestBpfProgramAttachSectionsWithoutAttach(t *testing.T) {
 	for _, section := range []string{
 		"ksyscallx", "kprobe.multix", "lsm_cgroupx", "tc/other", "xdp/other", "xdp.frags/other",
-		"netfilterx", "cgroup/sock_other", "sk_skb/other",
-		"fentry.multi/do_sys_open*", "fexit.multi.s/do_sys_open*", "fsession.multi/do_sys_open*",
+		"netfilterx", "cgroup/sock_other", "sk_skb/other", "fentry.multix/f", "fexit.multi.x/f",
 		"lsm_cgroup/socket_bind", "struct_ops/init", "struct_ops.s/init",
 	} {
 		t.Run(section, func(t *testing.T) {

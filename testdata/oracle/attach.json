@@ -15,6 +15,7 @@
       "auto": false,
       "unique_match": false,
       "errno": 0,
+      "load_errno": 0,
       "cookie_value": 1,
       "supported": true,
       "triggered": true
@@ -30,6 +31,7 @@
       "auto": false,
       "unique_match": false,
       "errno": 0,
+      "load_errno": 0,
       "cookie_value": 1,
       "supported": true,
       "triggered": true
@@ -46,6 +48,7 @@
       "auto": false,
       "unique_match": false,
       "errno": 0,
+      "load_errno": 0,
       "cookie_value": 1,
       "supported": true,
       "triggered": true
@@ -61,6 +64,7 @@
       "auto": false,
       "unique_match": false,
       "errno": 0,
+      "load_errno": 0,
       "cookie_value": 1,
       "supported": true,
       "triggered": true
@@ -76,6 +80,7 @@
       "auto": false,
       "unique_match": false,
       "errno": 0,
+      "load_errno": 0,
       "cookie_value": 1,
       "supported": true,
       "triggered": true
@@ -91,6 +96,7 @@
       "auto": false,
       "unique_match": false,
       "errno": 0,
+      "load_errno": 0,
       "cookie_value": 1,
       "supported": true,
       "triggered": true
@@ -106,6 +112,7 @@
       "auto": false,
       "unique_match": false,
       "errno": 0,
+      "load_errno": 0,
       "cookie_value": 1,
       "supported": true,
       "triggered": true
@@ -121,6 +128,7 @@
       "auto": false,
       "unique_match": false,
       "errno": 0,
+      "load_errno": 0,
       "cookie_value": 3,
       "supported": true,
       "triggered": true
@@ -136,6 +144,7 @@
       "auto": false,
       "unique_match": false,
       "errno": 0,
+      "load_errno": 0,
       "cookie_value": 1,
       "supported": true,
       "triggered": true
@@ -151,6 +160,7 @@
       "auto": false,
       "unique_match": false,
       "errno": 0,
+      "load_errno": 0,
       "cookie_value": 1,
       "supported": true,
       "triggered": true
@@ -166,6 +176,7 @@
       "auto": false,
       "unique_match": false,
       "errno": 0,
+      "load_errno": 0,
       "cookie_value": 1,
       "supported": true,
       "triggered": true
@@ -182,6 +193,7 @@
       "auto": false,
       "unique_match": false,
       "errno": 0,
+      "load_errno": 0,
       "cookie_value": 4660,
       "supported": true,
       "triggered": true
@@ -197,6 +209,7 @@
       "auto": false,
       "unique_match": false,
       "errno": 0,
+      "load_errno": 0,
       "cookie_value": 1,
       "supported": true,
       "triggered": true
@@ -212,6 +225,7 @@
       "auto": false,
       "unique_match": false,
       "errno": 0,
+      "load_errno": 0,
       "cookie_value": 1,
       "supported": true,
       "triggered": true
@@ -227,6 +241,7 @@
       "auto": false,
       "unique_match": false,
       "errno": 0,
+      "load_errno": 0,
       "cookie_value": 1,
       "supported": true,
       "triggered": true
@@ -242,6 +257,7 @@
       "auto": false,
       "unique_match": false,
       "errno": 0,
+      "load_errno": 0,
       "cookie_value": 4660,
       "supported": true,
       "triggered": true
@@ -257,6 +273,7 @@
       "auto": false,
       "unique_match": false,
       "errno": 0,
+      "load_errno": 0,
       "cookie_value": 1,
       "supported": true,
       "triggered": true
@@ -272,6 +289,7 @@
       "auto": false,
       "unique_match": false,
       "errno": 0,
+      "load_errno": 0,
       "cookie_value": 1,
       "supported": true,
       "triggered": true
@@ -287,6 +305,7 @@
       "auto": false,
       "unique_match": false,
       "errno": 0,
+      "load_errno": 0,
       "cookie_value": 1,
       "supported": true,
       "triggered": true
@@ -302,6 +321,7 @@
       "auto": false,
       "unique_match": false,
       "errno": 0,
+      "load_errno": 0,
       "cookie_value": 1,
       "supported": true,
       "triggered": true
@@ -317,6 +337,7 @@
       "auto": false,
       "unique_match": false,
       "errno": 0,
+      "load_errno": 0,
       "cookie_value": 1,
       "supported": true,
       "triggered": true
@@ -332,6 +353,7 @@
       "auto": false,
       "unique_match": false,
       "errno": 0,
+      "load_errno": 0,
       "cookie_value": 4660,
       "supported": true,
       "triggered": true
@@ -347,6 +369,7 @@
       "auto": true,
       "unique_match": false,
       "errno": 0,
+      "load_errno": 0,
       "cookie_value": 1,
       "supported": true,
       "triggered": true
@@ -362,6 +385,7 @@
       "auto": true,
       "unique_match": false,
       "errno": 0,
+      "load_errno": 0,
       "cookie_value": 1,
       "supported": true,
       "triggered": true
@@ -377,6 +401,7 @@
       "auto": true,
       "unique_match": false,
       "errno": 95,
+      "load_errno": 0,
       "cookie_value": 0,
       "supported": false,
       "triggered": false
@@ -392,6 +417,7 @@
       "auto": false,
       "unique_match": false,
       "errno": 2,
+      "load_errno": 0,
       "cookie_value": 0,
       "supported": false,
       "triggered": false
@@ -407,6 +433,7 @@
       "auto": false,
       "unique_match": true,
       "errno": 0,
+      "load_errno": 0,
       "cookie_value": 1,
       "supported": true,
       "triggered": true
@@ -422,6 +449,7 @@
       "auto": false,
       "unique_match": true,
       "errno": 22,
+      "load_errno": 0,
       "cookie_value": 0,
       "supported": false,
       "triggered": false
@@ -437,6 +465,7 @@
       "auto": true,
       "unique_match": false,
       "errno": 0,
+      "load_errno": 0,
       "cookie_value": 2,
       "supported": true,
       "triggered": true
@@ -452,6 +481,7 @@
       "auto": true,
       "unique_match": false,
       "errno": 0,
+      "load_errno": 0,
       "cookie_value": 2,
       "supported": true,
       "triggered": true
@@ -467,6 +497,7 @@
       "auto": true,
       "unique_match": false,
       "errno": 0,
+      "load_errno": 0,
       "cookie_value": 2,
       "supported": true,
       "triggered": true
@@ -482,6 +513,7 @@
       "auto": true,
       "unique_match": false,
       "errno": 95,
+      "load_errno": 0,
       "cookie_value": 0,
       "supported": false,
       "triggered": false
@@ -497,6 +529,7 @@
       "auto": true,
       "unique_match": false,
       "errno": 22,
+      "load_errno": 0,
       "cookie_value": 0,
       "supported": false,
       "triggered": false
@@ -512,6 +545,7 @@
       "auto": true,
       "unique_match": false,
       "errno": 0,
+      "load_errno": 0,
       "cookie_value": 4,
       "supported": true,
       "triggered": true
@@ -527,6 +561,7 @@
       "auto": false,
       "unique_match": false,
       "errno": 0,
+      "load_errno": 0,
       "cookie_value": 7,
       "supported": true,
       "triggered": true
@@ -542,6 +577,7 @@
       "auto": false,
       "unique_match": false,
       "errno": 0,
+      "load_errno": 0,
       "cookie_value": 1,
       "supported": true,
       "triggered": true,
@@ -558,6 +594,7 @@
       "auto": false,
       "unique_match": false,
       "errno": 0,
+      "load_errno": 0,
       "cookie_value": 1,
       "supported": true,
       "triggered": true,
@@ -574,6 +611,7 @@
       "auto": false,
       "unique_match": false,
       "errno": 22,
+      "load_errno": 0,
       "cookie_value": 0,
       "supported": false,
       "triggered": false
@@ -589,6 +627,7 @@
       "auto": false,
       "unique_match": false,
       "errno": 6,
+      "load_errno": 0,
       "cookie_value": 0,
       "supported": false,
       "triggered": false
@@ -604,6 +643,7 @@
       "auto": false,
       "unique_match": false,
       "errno": 97,
+      "load_errno": 0,
       "cookie_value": 0,
       "supported": false,
       "triggered": false
@@ -619,6 +659,7 @@
       "auto": false,
       "unique_match": false,
       "errno": 0,
+      "load_errno": 0,
       "cookie_value": 1,
       "supported": true,
       "triggered": true,
@@ -635,6 +676,7 @@
       "auto": false,
       "unique_match": false,
       "errno": 6,
+      "load_errno": 0,
       "cookie_value": 0,
       "supported": false,
       "triggered": false
@@ -650,6 +692,7 @@
       "auto": false,
       "unique_match": false,
       "errno": 0,
+      "load_errno": 0,
       "cookie_value": 1,
       "supported": true,
       "triggered": true,
@@ -667,6 +710,7 @@
       "auto": false,
       "unique_match": false,
       "errno": 97,
+      "load_errno": 0,
       "cookie_value": 0,
       "supported": false,
       "triggered": false,
@@ -683,6 +727,7 @@
       "auto": false,
       "unique_match": false,
       "errno": 22,
+      "load_errno": 0,
       "cookie_value": 0,
       "supported": false,
       "triggered": false,
@@ -699,6 +744,7 @@
       "auto": true,
       "unique_match": false,
       "errno": 95,
+      "load_errno": 0,
       "cookie_value": 0,
       "supported": false,
       "triggered": false
@@ -714,6 +760,7 @@
       "auto": true,
       "unique_match": false,
       "errno": 95,
+      "load_errno": 0,
       "cookie_value": 0,
       "supported": false,
       "triggered": false
@@ -729,6 +776,119 @@
       "auto": true,
       "unique_match": false,
       "errno": 95,
+      "load_errno": 0,
+      "cookie_value": 0,
+      "supported": false,
+      "triggered": false
+    },
+    {
+      "kind": "fentry_multi",
+      "object": "tracing_multi.bpf.o",
+      "program": "fentry_multi_x64",
+      "target": "__x64_sys_getres?id",
+      "mode": "default",
+      "retprobe": false,
+      "cookie": false,
+      "auto": true,
+      "unique_match": false,
+      "errno": 0,
+      "load_errno": 22,
+      "cookie_value": 0,
+      "supported": false,
+      "triggered": false
+    },
+    {
+      "kind": "fexit_multi",
+      "object": "tracing_multi.bpf.o",
+      "program": "fexit_multi_x64",
+      "target": "__x64_sys_getres?id",
+      "mode": "default",
+      "retprobe": false,
+      "cookie": false,
+      "auto": true,
+      "unique_match": false,
+      "errno": 0,
+      "load_errno": 22,
+      "cookie_value": 0,
+      "supported": false,
+      "triggered": false
+    },
+    {
+      "kind": "fsession_multi",
+      "object": "tracing_multi.bpf.o",
+      "program": "fsession_multi_x64",
+      "target": "__x64_sys_getres?id",
+      "mode": "default",
+      "retprobe": false,
+      "cookie": false,
+      "auto": true,
+      "unique_match": false,
+      "errno": 0,
+      "load_errno": 22,
+      "cookie_value": 0,
+      "supported": false,
+      "triggered": false
+    },
+    {
+      "kind": "fentry_multi",
+      "object": "tracing_multi.bpf.o",
+      "program": "fentry_multi_bare",
+      "target": "__x64_sys_getres?id",
+      "mode": "default",
+      "retprobe": false,
+      "cookie": false,
+      "auto": false,
+      "unique_match": false,
+      "errno": 0,
+      "load_errno": 22,
+      "cookie_value": 0,
+      "supported": false,
+      "triggered": false
+    },
+    {
+      "kind": "fentry_multi",
+      "object": "tracing_multi.bpf.o",
+      "program": "fentry_multi_bare",
+      "target": "",
+      "mode": "default",
+      "retprobe": false,
+      "cookie": false,
+      "auto": true,
+      "unique_match": false,
+      "errno": 0,
+      "load_errno": 22,
+      "cookie_value": 0,
+      "supported": false,
+      "triggered": false
+    },
+    {
+      "kind": "fentry_multi",
+      "object": "tracing_multi.bpf.o",
+      "program": "fentry_multi_bare",
+      "target": "gobpfgo_no_such_function*",
+      "mode": "default",
+      "retprobe": false,
+      "cookie": false,
+      "auto": false,
+      "unique_match": false,
+      "errno": 0,
+      "load_errno": 22,
+      "cookie_value": 0,
+      "supported": false,
+      "triggered": false
+    },
+    {
+      "kind": "fentry_multi",
+      "object": "tracing_multi.bpf.o",
+      "program": "fentry_multi_bare",
+      "target": "gobpfgo_no_such_module:f*",
+      "mode": "default",
+      "retprobe": false,
+      "cookie": false,
+      "auto": false,
+      "unique_match": false,
+      "errno": 0,
+      "load_errno": 22,
       "cookie_value": 0,
       "supported": false,
       "triggered": false
