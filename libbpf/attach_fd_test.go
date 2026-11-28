@@ -38,12 +38,12 @@ func TestSecDefAttachFD(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.section, func(t *testing.T) {
-			def, ok := secDefFor(tt.section)
+			def, ok := findSecDef(tt.section)
 			if !ok {
-				t.Fatalf("secDefFor(%q) found no definition", tt.section)
+				t.Fatalf("findSecDef(%q) found no definition", tt.section)
 			}
 			if def.progType != tt.progType || def.attachType != tt.attachType || def.progFlags != 0 {
-				t.Fatalf("secDefFor(%q) = %+v, want type %v attach %v and no flags",
+				t.Fatalf("findSecDef(%q) = %+v, want type %v attach %v and no flags",
 					tt.section, def, tt.progType, tt.attachType)
 			}
 		})

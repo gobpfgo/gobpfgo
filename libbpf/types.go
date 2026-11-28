@@ -116,9 +116,16 @@ const (
 	BPF_PERF_EVENT           BpfAttachType = 41
 	BPF_TRACE_KPROBE_MULTI   BpfAttachType = 42
 	BPF_NETFILTER            BpfAttachType = 45
+	BPF_TCX_INGRESS          BpfAttachType = 46
+	BPF_TCX_EGRESS           BpfAttachType = 47
 	BPF_TRACE_UPROBE_MULTI   BpfAttachType = 48
+	BPF_NETKIT_PRIMARY       BpfAttachType = 54
+	BPF_NETKIT_PEER          BpfAttachType = 55
 	BPF_TRACE_KPROBE_SESSION BpfAttachType = 56
 	BPF_TRACE_UPROBE_SESSION BpfAttachType = 57
+	BPF_TRACE_FENTRY_MULTI   BpfAttachType = 59
+	BPF_TRACE_FEXIT_MULTI    BpfAttachType = 60
+	BPF_TRACE_FSESSION_MULTI BpfAttachType = 61
 )
 
 // Link attach flags for BpfCgroupOpts.Flags. BPF_F_BEFORE and BPF_F_AFTER
