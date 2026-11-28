@@ -37,6 +37,19 @@
 #define NET_TARGET_PORT 4242
 #define NET_PAYLOAD_LEN 77
 
+/*
+ * The tracing multi programs of the host architecture in tracing_multi.bpf.o
+ * and the pattern their sections name, the getresuid and getresgid system
+ * call handlers.
+ */
+#if defined(__x86_64__)
+#define MULTI_PROG(kind) kind "_multi_x64"
+#define MULTI_TARGETS "__x64_sys_getres?id"
+#else
+#define MULTI_PROG(kind) kind "_multi_arm64"
+#define MULTI_TARGETS "__arm64_sys_getres?id"
+#endif
+
 /* The IPv4 netfilter hook of the netfilter cases. */
 #define NF_PROTO_IPV4 2
 #define NF_HOOK_LOCAL_OUT 3
@@ -63,7 +76,8 @@ struct netfilter_hook {
  * kprobe multi option of that name. A fails case expects libbpf to refuse the
  * attach and records the errno. A tcx or netkit case attaches to the
  * interface its target names, or to ifindex 0 when the target is empty, with
- * NULL options; a netfilter case to its netfilter hook.
+ * NULL options; a netfilter case to its netfilter hook. A tracing multi case
+ * attaches to the pattern its target names with NULL options.
  */
 struct attach_case {
 	const char *kind;
@@ -129,11 +143,20 @@ static const struct attach_case attach_cases[] = {
 	{.kind = "tcx", .object = "tcx.bpf.o", .program = "tcx_egress", .target = "", .auto_attach = true, .fails = true},
 	{.kind = "netkit", .object = "netkit.bpf.o", .program = "netkit_peer", .target = "", .auto_attach = true, .fails = true},
 	{.kind = "netfilter", .object = "netfilter.bpf.o", .program = "nf_local_out", .target = "", .auto_attach = true, .fails = true},
+	{.kind = "fentry_multi", .object = "tracing_multi.bpf.o", .program = MULTI_PROG("fentry"), .target = MULTI_TARGETS, .auto_attach = true},
+	{.kind = "fexit_multi", .object = "tracing_multi.bpf.o", .program = MULTI_PROG("fexit"), .target = MULTI_TARGETS, .auto_attach = true},
+	{.kind = "fsession_multi", .object = "tracing_multi.bpf.o", .program = MULTI_PROG("fsession"), .target = MULTI_TARGETS, .auto_attach = true},
+	{.kind = "fentry_multi", .object = "tracing_multi.bpf.o", .program = "fentry_multi_bare", .target = MULTI_TARGETS},
+	{.kind = "fentry_multi", .object = "tracing_multi.bpf.o", .program = "fentry_multi_bare", .target = "", .auto_attach = true, .fails = true},
+	{.kind = "fentry_multi", .object = "tracing_multi.bpf.o", .program = "fentry_multi_bare", .target = "gobpfgo_no_such_function*", .fails = true},
+	{.kind = "fentry_multi", .object = "tracing_multi.bpf.o", .program = "fentry_multi_bare", .target = "gobpfgo_no_such_module:f*", .fails = true},
 };
 
 /*
- * errno_value is the positive errno libbpf returned for a fails case. A tcx,
- * netkit or netfilter case that attached records the link's
+ * errno_value is the positive errno libbpf returned for a fails case, and
+ * load_errno the one bpf_object__load returned for a case whose program the
+ * running kernel refuses, such as a tracing multi program before Linux 7.2.
+ * A tcx, netkit or netfilter case that attached records the link's
  * bpf_link_get_info_by_fd: link_type names the link type, and info holds the
  * interface and attach type of a tcx or netkit link or the hook of a
  * netfilter link.
@@ -143,6 +166,7 @@ struct attach_result {
 	bool triggered;
 	__u64 cookie;
 	int errno_value;
+	int load_errno;
 	const char *link_type;
 	struct bpf_link_info info;
 };
@@ -169,6 +193,10 @@ static bool is_uprobe_multi(const struct attach_case *c) {
 
 static bool is_kprobe_multi(const struct attach_case *c) {
 	return !strcmp(c->kind, "kprobe_multi") || !strcmp(c->kind, "kretprobe_multi");
+}
+
+static bool is_tracing_multi(const struct attach_case *c) {
+	return !strcmp(c->kind, "fentry_multi") || !strcmp(c->kind, "fexit_multi") || !strcmp(c->kind, "fsession_multi");
 }
 
 static bool is_net(const struct attach_case *c) {
@@ -369,6 +397,14 @@ static bool read_iter(struct bpf_link *link) {
 	return n == 0 && total > 0;
 }
 
+/* trigger_ids calls getresuid and getresgid, the tracing multi targets. */
+static bool trigger_ids(void) {
+	uid_t ruid, euid, suid;
+	gid_t rgid, egid, sgid;
+
+	return syscall(SYS_getresuid, &ruid, &euid, &suid) == 0 && syscall(SYS_getresgid, &rgid, &egid, &sgid) == 0;
+}
+
 static bool trigger_case(const char *prog_dir, const struct attach_case *c, struct bpf_link *link) {
 	if (is_uprobe(c)) {
 		oracle_uprobe_target();
@@ -386,6 +422,9 @@ static bool trigger_case(const char *prog_dir, const struct attach_case *c, stru
 
 	if (is_net(c))
 		return send_datagram();
+
+	if (is_tracing_multi(c))
+		return trigger_ids();
 
 	return trigger_open();
 }
@@ -467,6 +506,9 @@ static struct bpf_link *attach_program(const struct attach_case *c, struct bpf_p
 	if (is_net(c))
 		return attach_net(c, prog);
 
+	if (is_tracing_multi(c))
+		return bpf_program__attach_tracing_multi(prog, c->target, NULL);
+
 	return NULL;
 }
 
@@ -517,14 +559,16 @@ static bool run_attach_case(const char *prog_dir, const struct attach_case *c, s
 	}
 
 	/*
-	 * A kernel without the BPF LSM, BPF cookies or the netfilter program
-	 * type refuses the program.
+	 * A kernel without the BPF LSM, BPF cookies, the netfilter program
+	 * type or tracing multi links refuses the program.
 	 */
 	err = bpf_object__load(obj);
 	if (err) {
 		bpf_object__close(obj);
-		if ((!strcmp(c->kind, "lsm") || c->cookie || is_net(c)) && unsupported_errno(err))
+		if ((!strcmp(c->kind, "lsm") || c->cookie || is_net(c) || is_tracing_multi(c)) && unsupported_errno(err)) {
+			result->load_errno = (int)-err;
 			return true;
+		}
 		fprintf(stderr, "load %s: %s\n", c->object, strerror((int)-err));
 		return false;
 	}
@@ -637,6 +681,7 @@ static void emit_case(struct json *j, const struct attach_case *c, const struct 
 	json_bool(j, "auto", c->auto_attach);
 	json_bool(j, "unique_match", c->unique_match);
 	json_s32(j, "errno", result->errno_value);
+	json_s32(j, "load_errno", result->load_errno);
 	json_u64(j, "cookie_value", result->cookie);
 	json_bool(j, "supported", result->supported);
 	json_bool(j, "triggered", result->triggered);

@@ -568,6 +568,13 @@ func BpfProgramAttachLsm(prog *BpfProgram) (*BpfLink, error) {
 // The text after ksyscall/ and kretsyscall/ is a system call name for
 // BpfProgramAttachKsyscall, with Retprobe set for kretsyscall.
 //
+// The text after fentry.multi/, fexit.multi/ and fsession.multi/, and after
+// their sleepable .s forms, is a BpfProgramAttachTracingMulti pattern, cut at
+// the first byte outside [a-zA-Z0-9_.*?:], so "fentry.multi/vfs_*" attaches
+// to every traceable vmlinux function it matches and
+// "fentry.multi/module:func_*" to those of the module; a target that starts
+// with another byte returns EINVAL.
+//
 // A uprobe.multi, uretprobe.multi or uprobe.session section, or its sleepable
 // .s form, reads "<type>/<binary>:<pattern>": the binary is everything up to
 // the first ':' after the first '/', and the pattern everything after that
@@ -583,12 +590,11 @@ func BpfProgramAttachLsm(prog *BpfProgram) (*BpfLink, error) {
 // netfilter, classifier, action, lsm_cgroup, syscall, the xdp and
 // xdp.frags forms, perf_event, the lwt forms, sockops, sk_skb, sk_msg,
 // lirc_mode2, flow_dissector, the cgroup_skb and cgroup forms, struct_ops,
-// sk_lookup, usdt and, for now, the fentry.multi, fexit.multi and
-// fsession.multi families. So do the other bare sections, such as "kprobe",
-// "kprobe.multi", "ksyscall", "tp" or "raw_tp", and a uprobe multi section
-// without a binary, such as "uprobe.multi/:func": libbpf's section attach
-// returns success without a link for them, and bpf_program__attach reports
-// a missing link as EOPNOTSUPP.
+// sk_lookup and usdt. So do the other bare sections, such as "kprobe",
+// "kprobe.multi", "fentry.multi", "ksyscall", "tp" or "raw_tp", and a uprobe
+// multi section without a binary, such as "uprobe.multi/:func": libbpf's
+// section attach returns success without a link for them, and
+// bpf_program__attach reports a missing link as EOPNOTSUPP.
 func BpfProgramAttach(prog *BpfProgram) (*BpfLink, error) {
 	const op = "bpf_program__attach"
 	if err := checkAttachProgram(prog, op); err != nil {
@@ -611,6 +617,9 @@ func BpfProgramAttach(prog *BpfProgram) (*BpfLink, error) {
 	case "uprobe.multi+", "uretprobe.multi+", "uprobe.session+",
 		"uprobe.multi.s+", "uretprobe.multi.s+", "uprobe.session.s+":
 		return attachUprobeMultiSection(prog, op)
+	case "fentry.multi+", "fexit.multi+", "fsession.multi+",
+		"fentry.multi.s+", "fexit.multi.s+", "fsession.multi.s+":
+		return attachTracingMultiSection(prog, def, op)
 	}
 
 	target, bare := def.target(prog.sectionName)
@@ -751,11 +760,19 @@ func kprobeMultiSectionOpts(sec, target string) *BpfKprobeMultiOpts {
 // kprobeSectionPattern cuts target at the first byte libbpf's
 // [a-zA-Z0-9_.*?] section scan does not accept.
 func kprobeSectionPattern(target string) string {
+	return cutSectionPattern(target, "")
+}
+
+// cutSectionPattern cuts target at the first byte a scanf
+// %[a-zA-Z0-9_.*?<extra>] conversion does not accept, extra being further
+// accepted bytes, such as the ':' of a module-qualified tracing multi
+// pattern.
+func cutSectionPattern(target, extra string) string {
 	for i := 0; i < len(target); i++ {
 		c := target[i]
 		switch {
 		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9',
-			c == '_', c == '.', c == '*', c == '?':
+			c == '_', c == '.', c == '*', c == '?', strings.IndexByte(extra, c) >= 0:
 			continue
 		}
 		return target[:i]

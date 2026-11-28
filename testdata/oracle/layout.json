@@ -104,7 +104,10 @@
       {"name": "tcx.expected_revision", "offset": 24, "size": 8},
       {"name": "netkit.relative_fd", "offset": 16, "size": 4},
       {"name": "netkit.relative_id", "offset": 16, "size": 4},
-      {"name": "netkit.expected_revision", "offset": 24, "size": 8}
+      {"name": "netkit.expected_revision", "offset": 24, "size": 8},
+      {"name": "tracing_multi.ids", "offset": 16, "size": 8},
+      {"name": "tracing_multi.cookies", "offset": 24, "size": 8},
+      {"name": "tracing_multi.cnt", "offset": 32, "size": 4}
     ]
   },
   "link_update": {

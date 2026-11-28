@@ -58,6 +58,9 @@ const (
 	linkCreateOffNetkitRelFD     = 16
 	linkCreateOffNetkitRelID     = 16
 	linkCreateOffNetkitExpRev    = 24
+	linkCreateOffTraceMultiIDs   = 16
+	linkCreateOffTraceMultiCook  = 24
+	linkCreateOffTraceMultiCnt   = 32
 )
 
 // LinkCreateAttr is the BPF_LINK_CREATE view of union bpf_attr.
@@ -73,13 +76,15 @@ const (
 // tracing and LSM types, the Cgroup fields for the cgroup, LSM cgroup and
 // struct_ops types, the Netfilter fields for BPF_NETFILTER, the Tcx fields
 // for BPF_TCX_INGRESS and BPF_TCX_EGRESS and the Netkit fields for
-// BPF_NETKIT_PRIMARY and BPF_NETKIT_PEER. Marshal does not write the fields
-// of the other members,
-// and LinkCreate and LinkCreateUprobeMulti refuse them with EINVAL, as
+// BPF_NETKIT_PRIMARY and BPF_NETKIT_PEER, and the TracingMulti fields for
+// BPF_TRACE_FENTRY_MULTI, BPF_TRACE_FEXIT_MULTI and
+// BPF_TRACE_FSESSION_MULTI. Marshal does not write the fields of the other
+// members, and the LinkCreate functions refuse them with EINVAL, as
 // libbpf's bpf_link_create refuses options outside the selected member.
 // LinkCreate fills the pointer fields for the kprobe multi variant,
-// LinkCreateUprobeMulti for the uprobe multi variant and LinkCreateIter for
-// the iterator info; the other callers set the value fields directly.
+// LinkCreateUprobeMulti for the uprobe multi variant,
+// LinkCreateTracingMulti for the tracing multi variant and LinkCreateIter
+// for the iterator info; the other callers set the value fields directly.
 type LinkCreateAttr struct {
 	ProgFD                   uint32
 	TargetFD                 uint32
@@ -115,6 +120,9 @@ type LinkCreateAttr struct {
 	NetkitRelativeFD         uint32
 	NetkitRelativeID         uint32
 	NetkitExpectedRevision   uint64
+	TracingMultiIDs          uint64
+	TracingMultiCookies      uint64
+	TracingMultiCnt          uint32
 }
 
 // LinkKprobeMulti carries the symbol or address arrays of a kprobe multi
@@ -137,6 +145,14 @@ type LinkUprobeMulti struct {
 	Cookies       []uint64
 	Flags         uint32
 	PID           uint32
+}
+
+// LinkTracingMulti carries the BTF type ids of the functions a tracing multi
+// link attaches to, in the program's attach BTF, and the optional cookies,
+// one per id.
+type LinkTracingMulti struct {
+	IDs     []uint32
+	Cookies []uint64
 }
 
 // Marshal returns the bytes passed to bpf(BPF_LINK_CREATE, ...). The union
@@ -188,6 +204,10 @@ func (a *LinkCreateAttr) Marshal() []byte {
 	case linkMemberCgroup, linkMemberTcx, linkMemberNetkit:
 		p, _ := a.placement(member)
 		p.marshal(buf, a.Flags)
+	case linkMemberTracingMulti:
+		binary.NativeEndian.PutUint64(buf[linkCreateOffTraceMultiIDs:], a.TracingMultiIDs)
+		binary.NativeEndian.PutUint64(buf[linkCreateOffTraceMultiCook:], a.TracingMultiCookies)
+		binary.NativeEndian.PutUint32(buf[linkCreateOffTraceMultiCnt:], a.TracingMultiCnt)
 	}
 
 	return buf
@@ -272,6 +292,7 @@ const (
 	linkMemberNetfilter
 	linkMemberTcx
 	linkMemberNetkit
+	linkMemberTracingMulti
 	linkMemberEnd // one past the last member
 )
 
@@ -297,6 +318,8 @@ func linkMemberFor(attachType uint32) linkMember {
 		return linkMemberTcx
 	case attachType == BPF_NETKIT_PRIMARY || attachType == BPF_NETKIT_PEER:
 		return linkMemberNetkit
+	case isTracingMultiAttach(attachType):
+		return linkMemberTracingMulti
 	}
 	return linkMemberNone
 }
@@ -324,6 +347,8 @@ func (a *LinkCreateAttr) memberSet(m linkMember) bool {
 		return a.TcxRelativeFD != 0 || a.TcxRelativeID != 0 || a.TcxExpectedRevision != 0
 	case linkMemberNetkit:
 		return a.NetkitRelativeFD != 0 || a.NetkitRelativeID != 0 || a.NetkitExpectedRevision != 0
+	case linkMemberTracingMulti:
+		return a.TracingMultiIDs != 0 || a.TracingMultiCookies != 0 || a.TracingMultiCnt != 0
 	}
 	return false
 }
@@ -334,6 +359,11 @@ func isKprobeMultiAttach(attachType uint32) bool {
 
 func isUprobeMultiAttach(attachType uint32) bool {
 	return attachType == BPF_TRACE_UPROBE_MULTI || attachType == BPF_TRACE_UPROBE_SESSION
+}
+
+func isTracingMultiAttach(attachType uint32) bool {
+	return attachType == BPF_TRACE_FENTRY_MULTI || attachType == BPF_TRACE_FEXIT_MULTI ||
+		attachType == BPF_TRACE_FSESSION_MULTI
 }
 
 // isTracingAttach reports whether attachType carries the tracing cookie.
@@ -438,6 +468,51 @@ func LinkCreateUprobeMulti(attr *LinkCreateAttr, um *LinkUprobeMulti) (int, erro
 		return -1, err
 	}
 	return linkCreate(attr, keeps)
+}
+
+// LinkCreateTracingMulti calls BPF_LINK_CREATE for a tracing multi link and
+// returns the new link descriptor. The ids and cookies of tm are copied into
+// the attribute and kept alive until the syscall returns. It returns EINVAL
+// before it fills the arrays when attr or tm is nil, when AttachType is not
+// BPF_TRACE_FENTRY_MULTI, BPF_TRACE_FEXIT_MULTI or
+// BPF_TRACE_FSESSION_MULTI, the types that select the tracing multi member,
+// when IDs is empty, when Cookies is set with a different length, since the
+// kernel reads one cookie per id, or when attr already uses another member
+// of the union.
+func LinkCreateTracingMulti(attr *LinkCreateAttr, tm *LinkTracingMulti) (int, error) {
+	keeps, err := setTracingMulti(attr, tm)
+	if err != nil {
+		return -1, err
+	}
+	return linkCreate(attr, keeps)
+}
+
+// setTracingMulti validates tm, copies its arrays into new buffers and points
+// the tracing multi fields of attr at them. It returns the buffers, which
+// must stay alive until the syscall returns.
+func setTracingMulti(attr *LinkCreateAttr, tm *LinkTracingMulti) ([][]byte, error) {
+	if attr == nil || tm == nil || !isTracingMultiAttach(attr.AttachType) {
+		return nil, unix.EINVAL
+	}
+	cnt := len(tm.IDs)
+	if cnt == 0 || len(tm.Cookies) > 0 && len(tm.Cookies) != cnt {
+		return nil, unix.EINVAL
+	}
+
+	ids := make([]byte, cnt*4)
+	for i, id := range tm.IDs {
+		binary.NativeEndian.PutUint32(ids[i*4:], id)
+	}
+	keeps := [][]byte{ids}
+	attr.TracingMultiIDs = uint64(addr(ids))
+	attr.TracingMultiCnt = uint32(cnt)
+	attr.TracingMultiCookies = 0
+	if len(tm.Cookies) > 0 {
+		buf := u64Bytes(tm.Cookies)
+		attr.TracingMultiCookies = uint64(addr(buf))
+		keeps = append(keeps, buf)
+	}
+	return keeps, nil
 }
 
 // LinkCreateIter calls BPF_LINK_CREATE for an iterator link and returns the
@@ -749,6 +824,9 @@ func linkCreateFieldLayout() []fieldLayout {
 		{"netkit.relative_fd", linkCreateOffNetkitRelFD, 4},
 		{"netkit.relative_id", linkCreateOffNetkitRelID, 4},
 		{"netkit.expected_revision", linkCreateOffNetkitExpRev, 8},
+		{"tracing_multi.ids", linkCreateOffTraceMultiIDs, 8},
+		{"tracing_multi.cookies", linkCreateOffTraceMultiCook, 8},
+		{"tracing_multi.cnt", linkCreateOffTraceMultiCnt, 4},
 	}
 }
 

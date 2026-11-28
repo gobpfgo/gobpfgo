@@ -124,6 +124,77 @@ func TestLinkCreateArraysNeedAttachType(t *testing.T) {
 			t.Errorf("attach type %d: uprobe multi fields filled: %+v", attachType, *attr)
 		}
 	}
+
+	tm := &LinkTracingMulti{IDs: []uint32{1}, Cookies: []uint64{1}}
+	for _, attachType := range []uint32{0, BPF_TRACE_FENTRY, BPF_TRACE_FEXIT, BPF_TRACE_FSESSION,
+		BPF_TRACE_KPROBE_MULTI, BPF_TRACE_UPROBE_MULTI, linkCreateAttachXDP} {
+		attr := &LinkCreateAttr{ProgFD: ^uint32(0), AttachType: attachType}
+		if _, err := LinkCreateTracingMulti(attr, tm); !errors.Is(err, unix.EINVAL) {
+			t.Errorf("LinkCreateTracingMulti with attach type %d = %v, want EINVAL", attachType, err)
+		}
+		if attr.memberSet(linkMemberTracingMulti) {
+			t.Errorf("attach type %d: tracing multi fields filled: %+v", attachType, *attr)
+		}
+	}
+}
+
+// TestSetTracingMulti checks that the ids and cookies are copied into kept
+// buffers the attribute points to, with the id count, and that absent
+// cookies leave their pointer NULL.
+func TestSetTracingMulti(t *testing.T) {
+	tm := &LinkTracingMulti{IDs: []uint32{9, 3, 7}, Cookies: []uint64{1, 2, 3}}
+	attr := &LinkCreateAttr{ProgFD: 3, AttachType: BPF_TRACE_FEXIT_MULTI}
+	keeps, err := setTracingMulti(attr, tm)
+	if err != nil {
+		t.Fatalf("setTracingMulti: %v", err)
+	}
+	if attr.TracingMultiCnt != 3 {
+		t.Fatalf("cnt = %d, want 3", attr.TracingMultiCnt)
+	}
+	ids := make([]byte, 12)
+	for i, id := range tm.IDs {
+		binary.NativeEndian.PutUint32(ids[i*4:], id)
+	}
+	checkKeptBuffer(t, keeps, "ids", attr.TracingMultiIDs, ids)
+	checkKeptBuffer(t, keeps, "cookies", attr.TracingMultiCookies, u64Bytes(tm.Cookies))
+
+	attr = &LinkCreateAttr{AttachType: BPF_TRACE_FENTRY_MULTI, TracingMultiCookies: 5}
+	keeps, err = setTracingMulti(attr, &LinkTracingMulti{IDs: []uint32{4}, Cookies: []uint64{}})
+	if err != nil {
+		t.Fatalf("setTracingMulti without cookies: %v", err)
+	}
+	if len(keeps) != 1 || attr.TracingMultiCookies != 0 || attr.TracingMultiCnt != 1 {
+		t.Fatalf("kept %d buffers, cookies %#x, cnt %d; want the ids alone, NULL and 1", len(keeps), attr.TracingMultiCookies, attr.TracingMultiCnt)
+	}
+}
+
+// TestSetTracingMultiInvalid checks the inputs LinkCreateTracingMulti
+// refuses with EINVAL before it fills the arrays: a missing attribute or
+// arrays, an attach type that does not select the tracing multi member, no
+// ids, and cookies of another length, which the kernel would read past.
+func TestSetTracingMultiInvalid(t *testing.T) {
+	multi := &LinkCreateAttr{AttachType: BPF_TRACE_FENTRY_MULTI}
+	tests := []struct {
+		name string
+		attr *LinkCreateAttr
+		tm   *LinkTracingMulti
+	}{
+		{"nil attr", nil, &LinkTracingMulti{IDs: []uint32{1}}},
+		{"nil arrays", multi, nil},
+		{"fentry attach type", &LinkCreateAttr{AttachType: BPF_TRACE_FENTRY}, &LinkTracingMulti{IDs: []uint32{1}}},
+		{"no ids", multi, &LinkTracingMulti{}},
+		{"empty ids", multi, &LinkTracingMulti{IDs: []uint32{}}},
+		{"short cookies", multi, &LinkTracingMulti{IDs: []uint32{1, 2}, Cookies: []uint64{1}}},
+		{"long cookies", multi, &LinkTracingMulti{IDs: []uint32{1}, Cookies: []uint64{1, 2}}},
+		{"cookies without ids", multi, &LinkTracingMulti{Cookies: []uint64{1}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := setTracingMulti(tt.attr, tt.tm); !errors.Is(err, unix.EINVAL) {
+				t.Fatalf("setTracingMulti = %v, want EINVAL", err)
+			}
+		})
+	}
 }
 
 // TestLinkCreateUnionAttrBytes marshals one attribute per union member, plus
@@ -219,6 +290,13 @@ func TestLinkCreateUnionAttrBytes(t *testing.T) {
 				KprobeMultiAddrs: 0x8888888888888888},
 			values: map[string]uint64{"prog_fd": 7, "attach_type": BPF_TRACE_KPROBE_MULTI, "kprobe_multi.flags": 1, "kprobe_multi.cnt": 1,
 				"kprobe_multi.addrs": 0x8888888888888888},
+		},
+		{
+			name: "tracing multi",
+			attr: LinkCreateAttr{ProgFD: 7, AttachType: BPF_TRACE_FSESSION_MULTI, TracingMultiIDs: 0x1212121212121212,
+				TracingMultiCookies: 0x3434343434343434, TracingMultiCnt: 3, TracingCookie: 0xbbbb, KprobeMultiFlags: 1},
+			values: map[string]uint64{"prog_fd": 7, "attach_type": BPF_TRACE_FSESSION_MULTI, "tracing_multi.ids": 0x1212121212121212,
+				"tracing_multi.cookies": 0x3434343434343434, "tracing_multi.cnt": 3},
 		},
 		{
 			name:   "perf event",
@@ -366,11 +444,20 @@ func TestLinkCreateAttrValidate(t *testing.T) {
 		{"netkit with tcx relative id", LinkCreateAttr{AttachType: BPF_NETKIT_PRIMARY, TcxRelativeID: 3}, unix.EINVAL},
 		{"cgroup with tcx relative fd", LinkCreateAttr{AttachType: BPF_CGROUP_INET_INGRESS, TcxRelativeFD: 3}, unix.EINVAL},
 
+		{"tracing multi", LinkCreateAttr{AttachType: BPF_TRACE_FENTRY_MULTI, TracingMultiIDs: 1, TracingMultiCookies: 2, TracingMultiCnt: 2}, nil},
+		{"fexit multi", LinkCreateAttr{AttachType: BPF_TRACE_FEXIT_MULTI, TracingMultiIDs: 1, TracingMultiCnt: 1}, nil},
+		{"tracing multi with tracing cookie", LinkCreateAttr{AttachType: BPF_TRACE_FSESSION_MULTI, TracingMultiCnt: 1, TracingCookie: 1}, unix.EINVAL},
+		{"tracing multi with kprobe multi count", LinkCreateAttr{AttachType: BPF_TRACE_FENTRY_MULTI, KprobeMultiCnt: 1}, unix.EINVAL},
+		{"tracing multi with target btf id", LinkCreateAttr{AttachType: BPF_TRACE_FENTRY_MULTI, TargetBTFID: 1, TracingMultiCnt: 1}, unix.EINVAL},
+		{"fentry with tracing multi ids", LinkCreateAttr{AttachType: BPF_TRACE_FENTRY, TracingMultiIDs: 1}, unix.EINVAL},
+		{"kprobe multi with tracing multi count", LinkCreateAttr{AttachType: BPF_TRACE_KPROBE_MULTI, KprobeMultiCnt: 1, TracingMultiCnt: 1}, unix.EINVAL},
+
 		{"xdp", LinkCreateAttr{AttachType: linkCreateAttachXDP, TargetFD: 1, Flags: 2}, nil},
 		{"xdp with netfilter flags", LinkCreateAttr{AttachType: linkCreateAttachXDP, NetfilterFlags: 1}, unix.EINVAL},
 		{"xdp with netkit revision", LinkCreateAttr{AttachType: linkCreateAttachXDP, NetkitExpectedRevision: 1}, unix.EINVAL},
 		{"xdp with cgroup revision", LinkCreateAttr{AttachType: linkCreateAttachXDP, CgroupExpectedRevision: 1}, unix.EINVAL},
 		{"xdp with iterator info", LinkCreateAttr{AttachType: linkCreateAttachXDP, IterInfo: 1}, unix.EINVAL},
+		{"xdp with tracing multi cookies", LinkCreateAttr{AttachType: linkCreateAttachXDP, TracingMultiCookies: 1}, unix.EINVAL},
 		{"sk_msg with relative fd", LinkCreateAttr{AttachType: linkCreateAttachSkMsgVerdict, CgroupRelativeFD: 1}, unix.EINVAL},
 	}
 	for _, tt := range tests {
@@ -396,6 +483,7 @@ func TestLinkCreateRejectsBeforeSyscall(t *testing.T) {
 		"tcx with netfilter priority":          {AttachType: BPF_TCX_EGRESS, NetfilterPriority: 1},
 		"cgroup with tracing cookie":           {AttachType: BPF_CGROUP_INET_INGRESS, TracingCookie: 1},
 		"uprobe multi fields on attach type 0": {UprobeMultiPath: 1, UprobeMultiOffsets: 2, UprobeMultiCnt: 1},
+		"tracing multi fields on fentry":       {AttachType: BPF_TRACE_FENTRY, TracingMultiIDs: 1, TracingMultiCnt: 1},
 	}
 	for name, attr := range tests {
 		t.Run(name, func(t *testing.T) {
