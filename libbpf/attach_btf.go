@@ -122,15 +122,15 @@ func findVmlinuxAttachBTFID(attachType BpfAttachType, target string) (uint32, er
 }
 
 // attachBTFPrefix returns the kernel BTF type name and kind for an attach
-// target, as btf_get_kernel_prefix_kind does. LSM hooks are functions named
-// bpf_lsm_<hook>; iterator targets are functions named bpf_iter_<target>;
-// tp_btf targets are typedefs named btf_trace_<name>; fentry and fexit use
-// the function name.
+// target, as btf_get_kernel_prefix_kind does. LSM hooks, for lsm and
+// lsm_cgroup programs, are functions named bpf_lsm_<hook>; iterator targets
+// are functions named bpf_iter_<target>; tp_btf targets are typedefs named
+// btf_trace_<name>; fentry, fexit and the others use the function name.
 func attachBTFPrefix(attachType BpfAttachType, target string) (string, btf.Kind) {
 	switch attachType {
 	case BPF_TRACE_RAW_TP:
 		return "btf_trace_" + target, btf.KindTypedef
-	case BPF_LSM_MAC:
+	case BPF_LSM_MAC, BPF_LSM_CGROUP:
 		return "bpf_lsm_" + target, btf.KindFunc
 	case BPF_TRACE_ITER:
 		return "bpf_iter_" + target, btf.KindFunc

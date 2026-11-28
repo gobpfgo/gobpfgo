@@ -39,11 +39,16 @@ type secDef struct {
 	flags      secFlags
 }
 
-// secDefs is the part of libbpf's section table the port supports, in
-// libbpf's order, because the first entry that matches a section wins. The
-// entries libbpf has and the port does not are left out, so a section only
-// they would match has no definition.
+// secDefs is libbpf's section table, every entry in libbpf's order, because
+// the first entry that matches a section wins. libbpf's SEC_SLEEPABLE and
+// SEC_XDP_FRAGS are the BPF_F_SLEEPABLE and BPF_F_XDP_HAS_FRAGS program
+// flags. SEC_ATTACHABLE has no effect on a load and is not kept, and
+// SEC_EXP_ATTACH_OPT, which drops the expected attach type on a kernel
+// older than the 5.10 floor, is not kept either: the type is always sent.
 var secDefs = []secDef{
+	{"socket", BPF_PROG_TYPE_SOCKET_FILTER, BPF_ATTACH_TYPE_UNSPEC, 0, 0},
+	{"sk_reuseport/migrate", BPF_PROG_TYPE_SK_REUSEPORT, BPF_SK_REUSEPORT_SELECT_OR_MIGRATE, 0, 0},
+	{"sk_reuseport", BPF_PROG_TYPE_SK_REUSEPORT, BPF_SK_REUSEPORT_SELECT, 0, 0},
 	{"kprobe+", BPF_PROG_TYPE_KPROBE, BPF_ATTACH_TYPE_UNSPEC, 0, 0},
 	{"uprobe+", BPF_PROG_TYPE_KPROBE, BPF_ATTACH_TYPE_UNSPEC, 0, 0},
 	{"uprobe.s+", BPF_PROG_TYPE_KPROBE, BPF_ATTACH_TYPE_UNSPEC, BPF_F_SLEEPABLE, 0},
@@ -90,6 +95,8 @@ var secDefs = []secDef{
 	{"fentry.s+", BPF_PROG_TYPE_TRACING, BPF_TRACE_FENTRY, BPF_F_SLEEPABLE, secAttachBTF},
 	{"fmod_ret.s+", BPF_PROG_TYPE_TRACING, BPF_MODIFY_RETURN, BPF_F_SLEEPABLE, secAttachBTF},
 	{"fexit.s+", BPF_PROG_TYPE_TRACING, BPF_TRACE_FEXIT, BPF_F_SLEEPABLE, secAttachBTF},
+	{"fsession+", BPF_PROG_TYPE_TRACING, BPF_TRACE_FSESSION, 0, secAttachBTF},
+	{"fsession.s+", BPF_PROG_TYPE_TRACING, BPF_TRACE_FSESSION, BPF_F_SLEEPABLE, secAttachBTF},
 	{"fsession.multi+", BPF_PROG_TYPE_TRACING, BPF_TRACE_FSESSION_MULTI, 0, 0},
 	{"fsession.multi.s+", BPF_PROG_TYPE_TRACING, BPF_TRACE_FSESSION_MULTI, BPF_F_SLEEPABLE, 0},
 	{"fentry.multi+", BPF_PROG_TYPE_TRACING, BPF_TRACE_FENTRY_MULTI, 0, 0},
@@ -99,14 +106,61 @@ var secDefs = []secDef{
 	{"freplace+", BPF_PROG_TYPE_EXT, BPF_ATTACH_TYPE_UNSPEC, 0, secAttachProg},
 	{"lsm+", BPF_PROG_TYPE_LSM, BPF_LSM_MAC, 0, secAttachBTF},
 	{"lsm.s+", BPF_PROG_TYPE_LSM, BPF_LSM_MAC, BPF_F_SLEEPABLE, secAttachBTF},
+	{"lsm_cgroup+", BPF_PROG_TYPE_LSM, BPF_LSM_CGROUP, 0, secAttachBTF},
 	{"iter+", BPF_PROG_TYPE_TRACING, BPF_TRACE_ITER, 0, secAttachBTF},
 	{"iter.s+", BPF_PROG_TYPE_TRACING, BPF_TRACE_ITER, BPF_F_SLEEPABLE, secAttachBTF},
+	{"syscall", BPF_PROG_TYPE_SYSCALL, BPF_ATTACH_TYPE_UNSPEC, BPF_F_SLEEPABLE, 0},
+	{"xdp.frags/devmap", BPF_PROG_TYPE_XDP, BPF_XDP_DEVMAP, BPF_F_XDP_HAS_FRAGS, 0},
+	{"xdp/devmap", BPF_PROG_TYPE_XDP, BPF_XDP_DEVMAP, 0, 0},
+	{"xdp.frags/cpumap", BPF_PROG_TYPE_XDP, BPF_XDP_CPUMAP, BPF_F_XDP_HAS_FRAGS, 0},
+	{"xdp/cpumap", BPF_PROG_TYPE_XDP, BPF_XDP_CPUMAP, 0, 0},
+	{"xdp.frags", BPF_PROG_TYPE_XDP, BPF_XDP, BPF_F_XDP_HAS_FRAGS, 0},
 	{"xdp", BPF_PROG_TYPE_XDP, BPF_XDP, 0, 0},
+	{"perf_event", BPF_PROG_TYPE_PERF_EVENT, BPF_ATTACH_TYPE_UNSPEC, 0, 0},
+	{"lwt_in", BPF_PROG_TYPE_LWT_IN, BPF_ATTACH_TYPE_UNSPEC, 0, 0},
+	{"lwt_out", BPF_PROG_TYPE_LWT_OUT, BPF_ATTACH_TYPE_UNSPEC, 0, 0},
+	{"lwt_xmit", BPF_PROG_TYPE_LWT_XMIT, BPF_ATTACH_TYPE_UNSPEC, 0, 0},
+	{"lwt_seg6local", BPF_PROG_TYPE_LWT_SEG6LOCAL, BPF_ATTACH_TYPE_UNSPEC, 0, 0},
+	{"sockops", BPF_PROG_TYPE_SOCK_OPS, BPF_CGROUP_SOCK_OPS, 0, 0},
+	{"sk_skb/stream_parser", BPF_PROG_TYPE_SK_SKB, BPF_SK_SKB_STREAM_PARSER, 0, 0},
+	{"sk_skb/stream_verdict", BPF_PROG_TYPE_SK_SKB, BPF_SK_SKB_STREAM_VERDICT, 0, 0},
+	{"sk_skb/verdict", BPF_PROG_TYPE_SK_SKB, BPF_SK_SKB_VERDICT, 0, 0},
+	{"sk_skb", BPF_PROG_TYPE_SK_SKB, BPF_ATTACH_TYPE_UNSPEC, 0, 0},
 	{"sk_msg", BPF_PROG_TYPE_SK_MSG, BPF_SK_MSG_VERDICT, 0, 0},
+	{"lirc_mode2", BPF_PROG_TYPE_LIRC_MODE2, BPF_LIRC_MODE2, 0, 0},
 	{"flow_dissector", BPF_PROG_TYPE_FLOW_DISSECTOR, BPF_FLOW_DISSECTOR, 0, 0},
 	{"cgroup_skb/ingress", BPF_PROG_TYPE_CGROUP_SKB, BPF_CGROUP_INET_INGRESS, 0, 0},
 	{"cgroup_skb/egress", BPF_PROG_TYPE_CGROUP_SKB, BPF_CGROUP_INET_EGRESS, 0, 0},
 	{"cgroup/skb", BPF_PROG_TYPE_CGROUP_SKB, BPF_ATTACH_TYPE_UNSPEC, 0, 0},
+	{"cgroup/sock_create", BPF_PROG_TYPE_CGROUP_SOCK, BPF_CGROUP_INET_SOCK_CREATE, 0, 0},
+	{"cgroup/sock_release", BPF_PROG_TYPE_CGROUP_SOCK, BPF_CGROUP_INET_SOCK_RELEASE, 0, 0},
+	{"cgroup/sock", BPF_PROG_TYPE_CGROUP_SOCK, BPF_CGROUP_INET_SOCK_CREATE, 0, 0},
+	{"cgroup/post_bind4", BPF_PROG_TYPE_CGROUP_SOCK, BPF_CGROUP_INET4_POST_BIND, 0, 0},
+	{"cgroup/post_bind6", BPF_PROG_TYPE_CGROUP_SOCK, BPF_CGROUP_INET6_POST_BIND, 0, 0},
+	{"cgroup/bind4", BPF_PROG_TYPE_CGROUP_SOCK_ADDR, BPF_CGROUP_INET4_BIND, 0, 0},
+	{"cgroup/bind6", BPF_PROG_TYPE_CGROUP_SOCK_ADDR, BPF_CGROUP_INET6_BIND, 0, 0},
+	{"cgroup/connect4", BPF_PROG_TYPE_CGROUP_SOCK_ADDR, BPF_CGROUP_INET4_CONNECT, 0, 0},
+	{"cgroup/connect6", BPF_PROG_TYPE_CGROUP_SOCK_ADDR, BPF_CGROUP_INET6_CONNECT, 0, 0},
+	{"cgroup/connect_unix", BPF_PROG_TYPE_CGROUP_SOCK_ADDR, BPF_CGROUP_UNIX_CONNECT, 0, 0},
+	{"cgroup/sendmsg4", BPF_PROG_TYPE_CGROUP_SOCK_ADDR, BPF_CGROUP_UDP4_SENDMSG, 0, 0},
+	{"cgroup/sendmsg6", BPF_PROG_TYPE_CGROUP_SOCK_ADDR, BPF_CGROUP_UDP6_SENDMSG, 0, 0},
+	{"cgroup/sendmsg_unix", BPF_PROG_TYPE_CGROUP_SOCK_ADDR, BPF_CGROUP_UNIX_SENDMSG, 0, 0},
+	{"cgroup/recvmsg4", BPF_PROG_TYPE_CGROUP_SOCK_ADDR, BPF_CGROUP_UDP4_RECVMSG, 0, 0},
+	{"cgroup/recvmsg6", BPF_PROG_TYPE_CGROUP_SOCK_ADDR, BPF_CGROUP_UDP6_RECVMSG, 0, 0},
+	{"cgroup/recvmsg_unix", BPF_PROG_TYPE_CGROUP_SOCK_ADDR, BPF_CGROUP_UNIX_RECVMSG, 0, 0},
+	{"cgroup/getpeername4", BPF_PROG_TYPE_CGROUP_SOCK_ADDR, BPF_CGROUP_INET4_GETPEERNAME, 0, 0},
+	{"cgroup/getpeername6", BPF_PROG_TYPE_CGROUP_SOCK_ADDR, BPF_CGROUP_INET6_GETPEERNAME, 0, 0},
+	{"cgroup/getpeername_unix", BPF_PROG_TYPE_CGROUP_SOCK_ADDR, BPF_CGROUP_UNIX_GETPEERNAME, 0, 0},
+	{"cgroup/getsockname4", BPF_PROG_TYPE_CGROUP_SOCK_ADDR, BPF_CGROUP_INET4_GETSOCKNAME, 0, 0},
+	{"cgroup/getsockname6", BPF_PROG_TYPE_CGROUP_SOCK_ADDR, BPF_CGROUP_INET6_GETSOCKNAME, 0, 0},
+	{"cgroup/getsockname_unix", BPF_PROG_TYPE_CGROUP_SOCK_ADDR, BPF_CGROUP_UNIX_GETSOCKNAME, 0, 0},
+	{"cgroup/sysctl", BPF_PROG_TYPE_CGROUP_SYSCTL, BPF_CGROUP_SYSCTL, 0, 0},
+	{"cgroup/getsockopt", BPF_PROG_TYPE_CGROUP_SOCKOPT, BPF_CGROUP_GETSOCKOPT, 0, 0},
+	{"cgroup/setsockopt", BPF_PROG_TYPE_CGROUP_SOCKOPT, BPF_CGROUP_SETSOCKOPT, 0, 0},
+	{"cgroup/dev", BPF_PROG_TYPE_CGROUP_DEVICE, BPF_CGROUP_DEVICE, 0, 0},
+	{"struct_ops+", BPF_PROG_TYPE_STRUCT_OPS, BPF_ATTACH_TYPE_UNSPEC, 0, 0},
+	{"struct_ops.s+", BPF_PROG_TYPE_STRUCT_OPS, BPF_ATTACH_TYPE_UNSPEC, BPF_F_SLEEPABLE, 0},
+	{"sk_lookup", BPF_PROG_TYPE_SK_LOOKUP, BPF_SK_LOOKUP, 0, 0},
 	{"netfilter", BPF_PROG_TYPE_NETFILTER, BPF_NETFILTER, 0, 0},
 }
 

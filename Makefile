@@ -44,7 +44,7 @@ C_SRCS := bench/bench.c oracle/main.c oracle/json.c oracle/oracle.c oracle/layou
 	testdata/progs/freplace.bpf.c testdata/progs/iter_bare.bpf.c \
 	testdata/progs/freplace_bare.bpf.c testdata/progs/ksyscall.bpf.c \
 	testdata/progs/uprobe_multi.bpf.c testdata/progs/uprobe_session.bpf.c \
-	testdata/progs/sec_def.bpf.c
+	testdata/progs/sec_def.bpf.c testdata/progs/xdp_frags.bpf.c
 C_HDRS := oracle/json.h oracle/oracle.h oracle/usdt_notes.h
 
 .PHONY: format format-check

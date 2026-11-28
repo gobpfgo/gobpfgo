@@ -556,11 +556,11 @@ func BpfProgramAttachLsm(prog *BpfProgram) (*BpfLink, error) {
 // decides the attach: kprobe, kretprobe, kprobe.multi, kretprobe.multi,
 // kprobe.session, ksyscall, kretsyscall, uprobe, uretprobe, uprobe.multi,
 // uretprobe.multi, uprobe.session, tracepoint, tp, raw_tracepoint, raw_tp,
-// fentry, fexit, fmod_ret, tp_btf, lsm, iter, which gets the default
-// iterator, and freplace, which attaches to the function it was loaded
-// against, as libbpf's attach_trace does. The fentry, fexit, fmod_ret,
-// tp_btf, lsm, iter and freplace attaches use the target resolved at load,
-// so their bare sections attach too.
+// fentry, fexit, fmod_ret, fsession, tp_btf, lsm, iter, which gets the
+// default iterator, and freplace, which attaches to the function it was
+// loaded against, as libbpf's attach_trace does. The fentry, fexit,
+// fmod_ret, fsession, tp_btf, lsm, iter and freplace attaches use the target
+// resolved at load, so their bare sections attach too.
 //
 // The text after kprobe.multi/, kretprobe.multi/ and kprobe.session/ is a
 // BpfKprobeMultiOpts Pattern, so "kprobe.multi/do_sys_open*" attaches to
@@ -579,14 +579,16 @@ func BpfProgramAttachLsm(prog *BpfProgram) (*BpfLink, error) {
 //
 // A section without a definition, such as "ksyscallx" or
 // "uprobe.multix/bin:func", returns EOPNOTSUPP, and so do the sections
-// without an automatic attach: tc, tcx, netkit, netfilter, classifier,
-// action, cgroup, xdp, sk_msg, flow_dissector, usdt and, for now, the
-// fentry.multi, fexit.multi and fsession.multi families. So do the other
-// bare sections, such as "kprobe", "kprobe.multi", "ksyscall", "tp" or
-// "raw_tp", and a uprobe multi section without a binary, such as
-// "uprobe.multi/:func": libbpf's section attach returns success without a
-// link for them, and bpf_program__attach reports a missing link as
-// EOPNOTSUPP.
+// without an automatic attach: socket, sk_reuseport, tc, tcx, netkit,
+// netfilter, classifier, action, lsm_cgroup, syscall, the xdp and
+// xdp.frags forms, perf_event, the lwt forms, sockops, sk_skb, sk_msg,
+// lirc_mode2, flow_dissector, the cgroup_skb and cgroup forms, struct_ops,
+// sk_lookup, usdt and, for now, the fentry.multi, fexit.multi and
+// fsession.multi families. So do the other bare sections, such as "kprobe",
+// "kprobe.multi", "ksyscall", "tp" or "raw_tp", and a uprobe multi section
+// without a binary, such as "uprobe.multi/:func": libbpf's section attach
+// returns success without a link for them, and bpf_program__attach reports
+// a missing link as EOPNOTSUPP.
 func BpfProgramAttach(prog *BpfProgram) (*BpfLink, error) {
 	const op = "bpf_program__attach"
 	if err := checkAttachProgram(prog, op); err != nil {
@@ -599,7 +601,8 @@ func BpfProgramAttach(prog *BpfProgram) (*BpfLink, error) {
 	}
 	switch def.sec {
 	case "tp_btf+", "tp_btf.s+", "fentry+", "fmod_ret+", "fexit+",
-		"fentry.s+", "fmod_ret.s+", "fexit.s+", "freplace+":
+		"fentry.s+", "fmod_ret.s+", "fexit.s+", "fsession+", "fsession.s+",
+		"freplace+":
 		return BpfProgramAttachTrace(prog)
 	case "lsm+", "lsm.s+":
 		return BpfProgramAttachLsm(prog)
