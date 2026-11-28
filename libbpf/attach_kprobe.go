@@ -2,7 +2,7 @@
 // libbpf-source: src/libbpf.h
 // libbpf-source: src/libbpf.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: struct bpf_kprobe_opts, bpf_program__attach_kprobe, bpf_program__attach_kprobe_opts, add_kprobe_event_legacy, arch_specific_syscall_pfx, probe_kern_syscall_wrapper
+// libbpf-symbols: struct bpf_kprobe_opts, struct bpf_ksyscall_opts, bpf_program__attach_kprobe, bpf_program__attach_kprobe_opts, bpf_program__attach_ksyscall, add_kprobe_event_legacy, arch_specific_syscall_pfx, probe_kern_syscall_wrapper
 
 //go:build linux && (amd64 || arm64)
 
@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"strings"
 
 	"golang.org/x/sys/unix"
 )
@@ -109,6 +110,75 @@ func BpfProgramAttachKprobeOpts(prog *BpfProgram, funcName string, opts *BpfKpro
 		return nil, attachErr(op, err)
 	}
 	return link, nil
+}
+
+// BpfKsyscallOpts are the optional settings of BpfProgramAttachKsyscall.
+// BpfCookie is the value the program reads with bpf_get_attach_cookie; it
+// needs a BPF perf link. Retprobe attaches to the system call's return
+// instead of its entry.
+type BpfKsyscallOpts struct {
+	BpfCookie uint64
+	Retprobe  bool
+}
+
+// ksyscallFuncNameSize is the size of the buffer libbpf formats the kernel
+// function of a system call into, terminating NUL included.
+const ksyscallFuncNameSize = 128
+
+// BpfProgramAttachKsyscall attaches a loaded kprobe program to the kernel
+// entry of the system call syscallName, such as "getpid", or to its return
+// with opts.Retprobe, and returns a link the caller releases with
+// BpfLinkDestroy. opts may be nil.
+//
+// The probed function is __<arch>_sys_<name>, as in __x64_sys_getpid or
+// __arm64_sys_getpid, when the kernel enters system calls through
+// architecture wrappers, and __se_sys_<name> otherwise. Whether it does is
+// probed once per process by creating a kprobe on the bpf system call's
+// wrapper, which needs root or CAP_PERFMON; without them the kernel is taken
+// to have no wrappers. The function name is cut at a NUL in syscallName and
+// to 127 bytes.
+//
+// The kprobe is created as BpfProgramAttachKprobeOpts does in
+// ProbeAttachModeDefault, with opts.Retprobe and opts.BpfCookie, and fails
+// the same ways: a nonzero BpfCookie needs a BPF perf link, and a system
+// call the kernel does not have fails like a kprobe on a missing function,
+// with ENOENT through the kprobe PMU.
+func BpfProgramAttachKsyscall(prog *BpfProgram, syscallName string, opts *BpfKsyscallOpts) (*BpfLink, error) {
+	const op = "bpf_program__attach_ksyscall"
+	if err := checkAttachProgram(prog, op); err != nil {
+		return nil, err
+	}
+	if opts == nil {
+		opts = &BpfKsyscallOpts{}
+	}
+
+	funcName := ksyscallFuncName(syscallName, featSyscallWrapper.supported())
+	link, err := BpfProgramAttachKprobeOpts(prog, funcName, &BpfKprobeOpts{
+		Retprobe:  opts.Retprobe,
+		BpfCookie: opts.BpfCookie,
+	})
+	if err != nil {
+		return nil, attachErr(op, err)
+	}
+	return link, nil
+}
+
+// ksyscallFuncName returns the kernel function that implements the system
+// call name: __<arch>_sys_<name> when the kernel has syscall wrappers and
+// __se_sys_<name> otherwise. Like libbpf's snprintf into a 128-byte buffer,
+// it reads name as a C string and keeps at most 127 bytes.
+func ksyscallFuncName(name string, wrapped bool) string {
+	if i := strings.IndexByte(name, 0); i >= 0 {
+		name = name[:i]
+	}
+	funcName := "__se_sys_" + name
+	if wrapped {
+		funcName = "__" + archSyscallPrefix() + "_sys_" + name
+	}
+	if len(funcName) >= ksyscallFuncNameSize {
+		funcName = funcName[:ksyscallFuncNameSize-1]
+	}
+	return funcName
 }
 
 // openLegacyKprobe adds a tracefs kprobe or kretprobe event at offset into

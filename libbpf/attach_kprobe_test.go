@@ -496,3 +496,115 @@ func kallsymsHas(t *testing.T, name string) bool {
 	}
 	return found
 }
+
+// TestKsyscallFuncName checks the kernel function of a system call: the
+// architecture wrapper when the kernel has wrappers and __se_sys_ otherwise,
+// with the name read as a C string and the result cut to 127 bytes, as
+// libbpf's 128-byte buffer leaves it.
+func TestKsyscallFuncName(t *testing.T) {
+	wrapped := "__" + archSyscallPrefix() + "_sys_"
+	long := strings.Repeat("a", 200)
+	tests := []struct {
+		name    string
+		wrapped bool
+		want    string
+	}{
+		{"getpid", true, wrapped + "getpid"},
+		{"getpid", false, "__se_sys_getpid"},
+		{"", true, wrapped},
+		{"get\x00pid", true, wrapped + "get"},
+		{"\x00getpid", false, "__se_sys_"},
+		{long, true, (wrapped + long)[:127]},
+		{long, false, ("__se_sys_" + long)[:127]},
+		{long[:127-len("__se_sys_")], false, "__se_sys_" + long[:127-len("__se_sys_")]},
+	}
+	for _, tt := range tests {
+		if got := ksyscallFuncName(tt.name, tt.wrapped); got != tt.want {
+			t.Errorf("ksyscallFuncName(%q, %v) = %q, want %q", tt.name, tt.wrapped, got, tt.want)
+		}
+	}
+}
+
+// TestSecDefKsyscall checks that the ksyscall and kretsyscall sections, bare
+// or with a system call name, are kprobe programs with attach type 0.
+func TestSecDefKsyscall(t *testing.T) {
+	for _, section := range []string{"ksyscall/getpid", "kretsyscall/openat", "ksyscall", "kretsyscall"} {
+		def, ok := secDefFor(section)
+		if !ok || def.progType != BPF_PROG_TYPE_KPROBE || def.attachType != BPF_ATTACH_TYPE_UNSPEC || def.progFlags != 0 {
+			t.Errorf("secDefFor(%q) = %+v, %v, want a kprobe program with attach type 0", section, def, ok)
+		}
+	}
+}
+
+// TestBpfProgramAttachKsyscallErrors checks the errors that come before the
+// kprobe: a nil or unloaded program is EINVAL, and the bare ksyscall and
+// kretsyscall sections, which name no system call, have no automatic attach
+// and return EOPNOTSUPP.
+func TestBpfProgramAttachKsyscallErrors(t *testing.T) {
+	for _, prog := range []*BpfProgram{nil, {fd: -1}} {
+		link, err := BpfProgramAttachKsyscall(prog, "getpid", nil)
+		checkAttachError(t, link, err, "bpf_program__attach_ksyscall", unix.EINVAL)
+	}
+	for _, section := range []string{"ksyscall", "kretsyscall"} {
+		prog := fakeLoadedProgram()
+		prog.sectionName = section
+		link, err := BpfProgramAttach(prog)
+		checkAttachError(t, link, err, "bpf_program__attach", unix.EOPNOTSUPP)
+	}
+}
+
+// ksyscallCalls is how many getpid calls TestBpfProgramAttachKsyscall makes
+// per attach.
+const ksyscallCalls = 3
+
+// TestBpfProgramAttachKsyscall loads ksyscall.bpf.o, limits its counter to
+// this process, and attaches its ksyscall/getpid and kretsyscall/getpid
+// programs with BpfProgramAttachKsyscall and through their sections. Every
+// getpid call the test makes must run the attached program, and none after
+// the link is destroyed. A system call the kernel does not have fails with
+// the kprobe's ENOENT. It needs root and skips when bpf() is not permitted.
+func TestBpfProgramAttachKsyscall(t *testing.T) {
+	obj := loadTestObject(t, progsDir+"/ksyscall.bpf.o")
+	defer BpfObjectClose(obj)
+	setMapU32(t, obj, "target_tgid", uint32(os.Getpid()))
+	entry := findProgram(t, obj, "handle_ksyscall")
+	exit := findProgram(t, obj, "handle_kretsyscall")
+
+	attaches := []struct {
+		name   string
+		attach func() (*BpfLink, error)
+	}{
+		{"entry", func() (*BpfLink, error) { return BpfProgramAttachKsyscall(entry, "getpid", nil) }},
+		{"return", func() (*BpfLink, error) {
+			return BpfProgramAttachKsyscall(exit, "getpid", &BpfKsyscallOpts{Retprobe: true})
+		}},
+		{"entry section", func() (*BpfLink, error) { return BpfProgramAttach(entry) }},
+		{"return section", func() (*BpfLink, error) { return BpfProgramAttach(exit) }},
+	}
+	for _, a := range attaches {
+		t.Run(a.name, func(t *testing.T) {
+			link, err := a.attach()
+			if err != nil {
+				skipIfNotPermitted(t, err)
+				t.Fatalf("attach: %v", err)
+			}
+			start := mapValue(t, obj, "counts")
+			for range ksyscallCalls {
+				unix.Getpid()
+			}
+			if runs := mapValue(t, obj, "counts") - start; runs < ksyscallCalls {
+				t.Errorf("%d getpid calls ran the program %d times", ksyscallCalls, runs)
+			}
+			destroyLink(t, link)
+
+			start = mapValue(t, obj, "counts")
+			unix.Getpid()
+			if runs := mapValue(t, obj, "counts") - start; runs != 0 {
+				t.Errorf("a getpid call after destroy ran the program %d times", runs)
+			}
+		})
+	}
+
+	link, err := BpfProgramAttachKsyscall(entry, "gobpfgo_no_such_syscall", nil)
+	checkAttachError(t, link, err, "bpf_program__attach_ksyscall", unix.ENOENT)
+}

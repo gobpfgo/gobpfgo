@@ -6,9 +6,12 @@
 package libbpf
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
+	"syscall"
 	"testing"
 
 	"github.com/gobpfgo/gobpfgo/internal/btf"
@@ -31,12 +34,14 @@ var (
 // TestBpfProgramAttachIter loads iter.bpf.o, whose iter/bpf_map program the
 // load resolves to the kernel's bpf_iter_bpf_map function, attaches it with
 // nil options, with nil and empty link info and through the section name,
-// and checks the iter link, whose fdinfo must name the bpf_map target. It
-// skips with the load error when the kernel BTF has no bpf_iter_bpf_map.
+// and checks the iter link, whose fdinfo must name the bpf_map target, and
+// the iterators BpfIterCreate makes from it, see checkIterRecords. It skips
+// with the load error when the kernel BTF has no bpf_iter_bpf_map.
 func TestBpfProgramAttachIter(t *testing.T) {
 	obj := loadIterObject(t, "iter.bpf.o", "dump_bpf_map", "")
 	defer BpfObjectClose(obj)
 	prog := findProgram(t, obj, "dump_bpf_map")
+	readRecords := func(link *BpfLink) { checkIterRecords(t, obj, link) }
 
 	attaches := []struct {
 		name   string
@@ -49,8 +54,122 @@ func TestBpfProgramAttachIter(t *testing.T) {
 	}
 	for _, a := range attaches {
 		t.Run(a.name, func(t *testing.T) {
-			checkIterAttach(t, prog, a.attach)
+			checkIterAttach(t, prog, a.attach, readRecords)
 		})
+	}
+}
+
+// checkIterRecords creates two iterators from link, an iter.bpf.o link, and
+// reads each to the end. Each read must return one native-endian 32-bit map
+// id per map the program visited, the id of the object's counts map among
+// them, and the program must have counted at least that many visits: the
+// kernel runs it again for a map whose record did not fit the read buffer.
+func checkIterRecords(t *testing.T, obj *BpfObject, link *BpfLink) {
+	t.Helper()
+
+	countsID := objectMapID(t, obj, "counts")
+	for i := range 2 {
+		before := mapValue(t, obj, "counts")
+		data := readIter(t, BpfLinkFD(link))
+		if len(data) == 0 || len(data)%4 != 0 {
+			t.Fatalf("iterator %d read %d bytes, want whole 32-bit map ids", i, len(data))
+		}
+		ids := make([]uint32, len(data)/4)
+		for j := range ids {
+			ids[j] = binary.NativeEndian.Uint32(data[j*4:])
+		}
+		if !slices.Contains(ids, countsID) {
+			t.Errorf("iterator %d map ids %v lack the counts map id %d", i, ids, countsID)
+		}
+		if runs := mapValue(t, obj, "counts") - before; runs < uint64(len(ids)) {
+			t.Errorf("iterator %d counted %d runs for %d records", i, runs, len(ids))
+		}
+	}
+}
+
+// readIter creates an iterator from the iter link linkFD with BpfIterCreate,
+// reads it to the end, closes it and returns what it read.
+func readIter(t *testing.T, linkFD int) []byte {
+	t.Helper()
+
+	fd, err := BpfIterCreate(linkFD)
+	if err != nil {
+		t.Fatalf("BpfIterCreate: %v", err)
+	}
+	var data []byte
+	buf := make([]byte, 4096)
+	for {
+		n, err := unix.Read(fd, buf)
+		if err != nil {
+			unix.Close(fd)
+			t.Fatalf("read iterator: %v", err)
+		}
+		if n == 0 {
+			break
+		}
+		data = append(data, buf[:n]...)
+	}
+	if err := unix.Close(fd); err != nil {
+		t.Fatalf("close iterator: %v", err)
+	}
+	return data
+}
+
+// objectMapID returns the kernel id of the object's loaded map name.
+func objectMapID(t *testing.T, obj *BpfObject, name string) uint32 {
+	t.Helper()
+
+	m := BpfObjectFindMapByName(obj, name)
+	if m == nil {
+		t.Fatalf("map %q not found", name)
+	}
+	info, err := sys.MapInfoByFD(BpfMapFD(m))
+	if err != nil {
+		t.Fatalf("map %s info: %v", name, err)
+	}
+	return info.ID
+}
+
+// TestBpfIterCreateErrors checks the kernel errno BpfIterCreate passes on
+// for descriptors that are not iterator links: EINVAL for the descriptor of
+// a program and of a link of another type, a tracepoint program's perf link
+// or, on a kernel without them, its perf event. libbpf adds no check of its
+// own. It needs root and skips when bpf() is not permitted.
+func TestBpfIterCreateErrors(t *testing.T) {
+	obj := loadTestObject(t, progsDir+"/tracepoint.bpf.o")
+	defer BpfObjectClose(obj)
+	prog := findProgram(t, obj, "handle_tracepoint")
+	link, err := BpfProgramAttachTracepoint(prog, "syscalls", "sys_enter_openat")
+	if err != nil {
+		t.Fatalf("attach tracepoint: %v", err)
+	}
+	defer BpfLinkDestroy(link)
+
+	tests := []struct {
+		name string
+		fd   int
+		want syscall.Errno
+	}{
+		{"program", BpfProgramFD(prog), unix.EINVAL},
+		{"tracepoint link", BpfLinkFD(link), unix.EINVAL},
+	}
+	for _, tt := range tests {
+		fd, err := BpfIterCreate(tt.fd)
+		if fd != -1 {
+			unix.Close(fd)
+		}
+		checkIterCreateError(t, tt.name, fd, err, tt.want)
+	}
+}
+
+// checkIterCreateError requires a failed BpfIterCreate: descriptor -1 and a
+// bpf_iter_create error with errno want.
+func checkIterCreateError(t *testing.T, name string, fd int, err error, want syscall.Errno) {
+	t.Helper()
+
+	var libErr *Error
+	if fd != -1 || !errors.As(err, &libErr) || libErr.Op != "bpf_iter_create" || !errors.Is(err, want) {
+		t.Errorf("%s: BpfIterCreate = %d, %v, want -1 and a bpf_iter_create %v error", name, fd, err, want)
 	}
 }
 
@@ -66,12 +185,13 @@ func TestBpfProgramAttachIterBare(t *testing.T) {
 	obj := loadIterObject(t, "iter_bare.bpf.o", "dump_bare", "bpf_map")
 	defer BpfObjectClose(obj)
 	prog := findProgram(t, obj, "dump_bare")
-	checkIterAttach(t, prog, func() (*BpfLink, error) { return BpfProgramAttach(prog) })
+	checkIterAttach(t, prog, func() (*BpfLink, error) { return BpfProgramAttach(prog) }, nil)
 }
 
 // checkIterAttach attaches prog with attach and checks the iter link: its
-// type, program and the bpf_map target name.
-func checkIterAttach(t *testing.T, prog *BpfProgram, attach func() (*BpfLink, error)) {
+// type, program and the bpf_map target name. use, when not nil, runs on the
+// link before it is destroyed.
+func checkIterAttach(t *testing.T, prog *BpfProgram, attach func() (*BpfLink, error), use func(*BpfLink)) {
 	t.Helper()
 
 	link, err := attach()
@@ -81,6 +201,9 @@ func checkIterAttach(t *testing.T, prog *BpfProgram, attach func() (*BpfLink, er
 	}
 	checkLinkFdinfo(t, link, prog, "iter", nil)
 	info := fdinfo(t, BpfLinkFD(link))
+	if use != nil {
+		use(link)
+	}
 	destroyLink(t, link)
 	if target := linkFdinfoField(t, info, "target_name", iterTargetNameSince); target != "bpf_map" {
 		t.Errorf("target_name = %q, want bpf_map", target)

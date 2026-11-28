@@ -12,10 +12,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"reflect"
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -23,7 +25,9 @@ import (
 
 // attachCase is one case of the attach fixture. Mode is the attach mode
 // name of a kprobe or uprobe case and "default" for the other kinds; see
-// attachModes.
+// attachModes. An Auto case attaches through BpfProgramAttach and the
+// program's section, of which Target is a copy. UniqueMatch is the kprobe
+// multi option. A nonzero Errno is the errno libbpf refused the attach with.
 type attachCase struct {
 	Kind        string `json:"kind"`
 	Object      string `json:"object"`
@@ -33,6 +37,9 @@ type attachCase struct {
 	Mode        string `json:"mode"`
 	Retprobe    bool   `json:"retprobe"`
 	Cookie      bool   `json:"cookie"`
+	Auto        bool   `json:"auto"`
+	UniqueMatch bool   `json:"unique_match"`
+	Errno       int    `json:"errno"`
 	CookieValue uint64 `json:"cookie_value"`
 	Supported   bool   `json:"supported"`
 	Triggered   bool   `json:"triggered"`
@@ -51,19 +58,27 @@ var attachModes = map[string]ProbeAttachMode{
 	"link":    ProbeAttachModeLink,
 }
 
-// name returns the subtest name of the case: the kind, followed for a probe
-// case by a mode other than the default and by "cookie" when it reads a
-// cookie.
+// name returns the subtest name of the case. An auto case is named for its
+// program. Otherwise it is the kind, followed for a probe case by a mode
+// other than the default, by "cookie" when a kind other than cookie reads a
+// cookie, by "unique" for UniqueMatch, and by the errno name of a refused
+// attach.
 func (c attachCase) name() string {
-	if !c.probe() {
-		return c.Kind
+	if c.Auto {
+		return "auto_" + c.Program
 	}
 	name := c.Kind
-	if c.Mode != "default" {
+	if c.probe() && c.Mode != "default" {
 		name += "_" + c.Mode
 	}
-	if c.Cookie {
+	if c.Cookie && c.Kind != "cookie" {
 		name += "_cookie"
+	}
+	if c.UniqueMatch {
+		name += "_unique"
+	}
+	if c.Errno != 0 {
+		name += "_" + strings.ToLower(unix.ErrnoName(syscall.Errno(c.Errno)))
 	}
 	return name
 }
@@ -72,6 +87,42 @@ func (c attachCase) name() string {
 // an attach mode.
 func (c attachCase) probe() bool {
 	return c.kprobe() || c.uprobe()
+}
+
+func (c attachCase) ksyscall() bool {
+	return c.Kind == "ksyscall" || c.Kind == "kretsyscall"
+}
+
+func (c attachCase) uprobeMulti() bool {
+	return c.Kind == "uprobe_multi" || c.Kind == "uretprobe_multi" || c.Kind == "uprobe_session"
+}
+
+// gated reports whether the case's kernel needs are checked before the
+// attach, by attachCaseSkip, so that any attach error fails the case
+// instead of being taken for a kernel without the attach type.
+func (c attachCase) gated() bool {
+	return c.ksyscall() || c.uprobeMulti() || c.Kind == "iter"
+}
+
+// attachCaseSkip returns why the running system cannot run a ksyscall,
+// uprobe multi or iter case, or "" when it can. A ksyscall cookie needs BPF
+// cookies. The uprobe multi cases probe the x86-64 loop target and need the
+// link type, from Linux 6.6 and for sessions 6.13. The iter case needs the
+// kernel's bpf_map iterator.
+func attachCaseSkip(t *testing.T, c attachCase) string {
+	switch {
+	case c.ksyscall() && c.Cookie && !featBpfCookie.supported():
+		return "BPF cookies are not supported by this kernel"
+	case c.uprobeMulti() && runtime.GOARCH != "amd64":
+		return "the uprobe multi sections probe usdt_loop_target, an x86-64 binary"
+	case c.uprobeMulti() && getKernelVersion() < uprobeMultiKernel:
+		return fmt.Sprintf("kernel version %#x predates uprobe multi links (%#x)", getKernelVersion(), uprobeMultiKernel)
+	case c.Kind == "uprobe_session" && getKernelVersion() < uprobeSessionKernel:
+		return fmt.Sprintf("kernel version %#x predates uprobe sessions (%#x)", getKernelVersion(), uprobeSessionKernel)
+	case c.Kind == "iter" && !kernelFuncHas(t, "bpf_iter_bpf_map"):
+		return "kernel BTF has no bpf_iter_bpf_map"
+	}
+	return ""
 }
 
 func (c attachCase) kprobe() bool {
@@ -128,10 +179,13 @@ func TestPerfEventAttrSize(t *testing.T) {
 }
 
 // TestBpfProgramAttachTypes replays the attach fixture: every case libbpf
-// attached and fired, the port attaches, fires and detaches the same way. A
+// attached and fired, the port attaches, fires and detaches the same way, and
+// every attach libbpf refused, the port refuses with the same errno. A
 // kprobe or uprobe case attaches in the case's mode, with the cookie when it
 // reads one; it is skipped only on a kernel without what its mode needs, see
-// probeModeSkip, and otherwise must attach. A probe case that reads a cookie
+// probeModeSkip, and otherwise must attach. The ksyscall, uprobe multi and
+// iter cases are skipped only for what attachCaseSkip finds missing and
+// otherwise must attach. A probe or ksyscall case that reads a cookie
 // retypes cookie.bpf.o's tracepoint program as a kprobe program, as the
 // oracle does. A fentry, fexit or fmod_ret case skips before the load when
 // the kernel BTF has no FUNC of its target. A case without a known mode, as
@@ -142,8 +196,11 @@ func TestBpfProgramAttachTypes(t *testing.T) {
 
 	for _, c := range f.Cases {
 		t.Run(c.name(), func(t *testing.T) {
-			if !c.Supported {
+			if !c.Supported && c.Errno == 0 {
 				t.Skip("libbpf reported the attach type as unsupported")
+			}
+			if reason := attachCaseSkip(t, c); reason != "" {
+				t.Skip(reason)
 			}
 			if c.Kind == "lsm" && !bpfLsmActive() {
 				t.Skip("BPF LSM is not active in this kernel")
@@ -163,7 +220,7 @@ func TestBpfProgramAttachTypes(t *testing.T) {
 
 			var obj *BpfObject
 			var prog *BpfProgram
-			if c.Cookie && c.probe() {
+			if c.Cookie && (c.probe() || c.ksyscall()) {
 				obj, prog = loadKprobeRetypedObject(t, "../testdata/progs/"+c.Object, c.Program, BPF_ATTACH_TYPE_UNSPEC)
 			} else {
 				obj = loadTestObject(t, "../testdata/progs/"+c.Object)
@@ -177,9 +234,17 @@ func TestBpfProgramAttachTypes(t *testing.T) {
 			if prog == nil {
 				t.Fatalf("program %q not found", c.Program)
 			}
+			var loopTarget string
+			if c.uprobeMulti() {
+				loopTarget = loopTargetOnPath(t)
+			}
 			link, err := attachCaseProgram(t, prog, c, mode)
+			if c.Errno != 0 {
+				checkAttachErrno(t, link, err, syscall.Errno(c.Errno))
+				return
+			}
 			if err != nil {
-				if !c.probe() && isAttachUnsupported(err) {
+				if !c.probe() && !c.gated() && isAttachUnsupported(err) {
 					t.Skipf("attach type is not supported by this kernel: %v", err)
 				}
 				t.Fatalf("attach: %v", err)
@@ -188,7 +253,7 @@ func TestBpfProgramAttachTypes(t *testing.T) {
 				t.Fatalf("link fd = %d", fd)
 			}
 
-			triggerAttachCase(t, c)
+			triggerAttachCase(t, c, link, loopTarget)
 
 			mapName := "counts"
 			if c.Cookie {
@@ -478,6 +543,9 @@ func attachCaseProgram(t *testing.T, prog *BpfProgram, c attachCase, mode ProbeA
 	if c.Cookie {
 		cookie = c.CookieValue
 	}
+	if c.Auto {
+		return BpfProgramAttach(prog)
+	}
 	switch c.Kind {
 	case "kprobe", "kretprobe":
 		return BpfProgramAttachKprobeOpts(prog, c.Target, &BpfKprobeOpts{
@@ -501,9 +569,17 @@ func attachCaseProgram(t *testing.T, prog *BpfProgram, c attachCase, mode ProbeA
 		return BpfProgramAttachRawTracepoint(prog, c.Target)
 	case "kprobe_multi", "kretprobe_multi":
 		return BpfProgramAttachKprobeMulti(prog, &BpfKprobeMultiOpts{
-			Symbols:  []string{c.Target},
-			Retprobe: c.Retprobe,
+			Pattern:     c.Target,
+			Retprobe:    c.Retprobe,
+			UniqueMatch: c.UniqueMatch,
 		})
+	case "ksyscall", "kretsyscall":
+		return BpfProgramAttachKsyscall(prog, c.Target, &BpfKsyscallOpts{
+			BpfCookie: cookie,
+			Retprobe:  c.Retprobe,
+		})
+	case "iter":
+		return BpfProgramAttachIter(prog, nil)
 	case "cookie":
 		return BpfProgramAttachTracepointOpts(prog, c.Category, c.Target, &BpfTracepointOpts{
 			BpfCookie: c.CookieValue,
@@ -513,14 +589,54 @@ func attachCaseProgram(t *testing.T, prog *BpfProgram, c attachCase, mode ProbeA
 	}
 }
 
-func triggerAttachCase(t *testing.T, c attachCase) {
+// triggerAttachCase makes the event of case c happen once: a call of
+// uprobeTarget, a getpid system call, a round of the loop target at
+// loopTarget, a read of the iterator link through BpfIterCreate, or an open.
+func triggerAttachCase(t *testing.T, c attachCase, link *BpfLink, loopTarget string) {
 	t.Helper()
 
-	if c.uprobe() {
+	switch {
+	case c.uprobe():
 		uprobeTarget()
-		return
+	case c.ksyscall():
+		unix.Getpid()
+	case c.uprobeMulti():
+		target := startUsdtTarget(t, loopTarget)
+		target.trigger(t)
+		target.stop(t)
+	case c.Kind == "iter":
+		if data := readIter(t, BpfLinkFD(link)); len(data) == 0 {
+			t.Fatal("the iterator read no records")
+		}
+	default:
+		triggerOpen(t)
 	}
-	triggerOpen(t)
+}
+
+// loopTargetOnPath copies the loop target into the test's temporary
+// directory, makes that directory the only PATH entry, where the uprobe
+// multi sections' bare usdt_loop_target name is searched, and returns the
+// copy's path. Without a PID filter a uprobe traps every process that maps
+// its file, so the test probes its own copy.
+func loopTargetOnPath(t *testing.T) string {
+	t.Helper()
+
+	path := privateUsdtTarget(t, usdtTargetPath)
+	t.Setenv("PATH", filepath.Dir(path))
+	return path
+}
+
+// checkAttachErrno requires an attach to have failed with errno and no link.
+func checkAttachErrno(t *testing.T, link *BpfLink, err error, errno syscall.Errno) {
+	t.Helper()
+
+	if link != nil {
+		BpfLinkDestroy(link)
+		t.Fatalf("attach returned a link, want %v", errno)
+	}
+	if !errors.Is(err, errno) {
+		t.Fatalf("attach error = %v, want %v", err, errno)
+	}
 }
 
 func triggerOpen(t *testing.T) {

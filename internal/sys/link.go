@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/bpf.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: bpf_link_create, bpf_link_update, bpf_link_detach, bpf_raw_tracepoint_open_opts, bpf_obj_get
+// libbpf-symbols: bpf_link_create, bpf_link_update, bpf_link_detach, bpf_iter_create, bpf_raw_tracepoint_open_opts, bpf_obj_get
 
 //go:build linux && (amd64 || arm64)
 
@@ -518,6 +518,46 @@ func LinkDetach(linkFD int) error {
 	buf := make([]byte, LinkDetachAttrSize)
 	binary.NativeEndian.PutUint32(buf, uint32(linkFD))
 	return BPF(BPF_LINK_DETACH, buf)
+}
+
+// IterCreateAttrSize is offsetofend(union bpf_attr, iter_create), the size
+// libbpf passes to BPF_ITER_CREATE.
+const IterCreateAttrSize = 8
+
+// Offsets inside union bpf_attr for the BPF_ITER_CREATE command.
+const (
+	iterCreateOffLinkFD = 0
+	iterCreateOffFlags  = 4
+)
+
+// IterCreateAttr is the BPF_ITER_CREATE view of union bpf_attr. The kernel
+// accepts no Flags yet and returns EINVAL for any.
+type IterCreateAttr struct {
+	LinkFD uint32
+	Flags  uint32
+}
+
+// Marshal returns the bytes passed to bpf(BPF_ITER_CREATE, ...).
+func (a *IterCreateAttr) Marshal() []byte {
+	buf := make([]byte, IterCreateAttrSize)
+
+	binary.NativeEndian.PutUint32(buf[iterCreateOffLinkFD:], a.LinkFD)
+	binary.NativeEndian.PutUint32(buf[iterCreateOffFlags:], a.Flags)
+
+	return buf
+}
+
+// IterCreate calls BPF_ITER_CREATE on an iterator link descriptor and returns
+// a new descriptor whose reads run the iterator program. linkFD is passed to
+// the kernel as given, so a negative or closed descriptor returns the
+// kernel's EBADF and a descriptor that is not an iterator link its EINVAL.
+func IterCreate(linkFD int) (int, error) {
+	attr := &IterCreateAttr{LinkFD: uint32(linkFD)}
+	fd, err := bpf(BPF_ITER_CREATE, attr.Marshal())
+	if err != nil {
+		return -1, err
+	}
+	return int(fd), nil
 }
 
 // RawTracepointAttrSize is offsetofend(union bpf_attr, raw_tracepoint).

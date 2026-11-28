@@ -7,6 +7,7 @@ package sys
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"testing"
 
@@ -433,6 +434,38 @@ func TestLinkCreateIterInvalid(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestIterCreateAttrMarshal checks the BPF_ITER_CREATE attribute bytes: the
+// eight bytes of offsetofend(union bpf_attr, iter_create), the link
+// descriptor at offset 0 and the flags at offset 4. A negative descriptor is
+// sent as its unsigned 32-bit value, as the C int to __u32 assignment does.
+func TestIterCreateAttrMarshal(t *testing.T) {
+	tests := []struct {
+		name string
+		attr IterCreateAttr
+		want []byte
+	}{
+		{"link fd", IterCreateAttr{LinkFD: 7}, nativeU32Pair(7, 0)},
+		{"flags", IterCreateAttr{LinkFD: 0x01020304, Flags: 0x0a0b0c0d}, nativeU32Pair(0x01020304, 0x0a0b0c0d)},
+		{"fd -1", IterCreateAttr{LinkFD: ^uint32(0)}, nativeU32Pair(0xffffffff, 0)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.attr.Marshal(); !bytes.Equal(got, tt.want) {
+				t.Fatalf("Marshal = %x, want %x", got, tt.want)
+			}
+		})
+	}
+}
+
+// nativeU32Pair returns a and b as two consecutive native-endian 32-bit
+// values.
+func nativeU32Pair(a, b uint32) []byte {
+	buf := make([]byte, 8)
+	binary.NativeEndian.PutUint32(buf, a)
+	binary.NativeEndian.PutUint32(buf[4:], b)
+	return buf
 }
 
 // checkKeptBuffer finds the kept buffer whose address is ptr and compares its
