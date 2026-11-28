@@ -445,10 +445,12 @@ func TestUprobeMultiSectionOpts(t *testing.T) {
 
 // TestBpfProgramAttachUprobeMultiSectionErrors attaches a program whose
 // descriptor no process has open through uprobe multi sections that fail
-// before the kernel is called: a section without a binary has no automatic
-// attach and returns EOPNOTSUPP, one with a binary and no pattern EINVAL, and
-// the rest the errors of BpfProgramAttachUprobeMulti for the binary and the
-// pattern.
+// before the kernel is called: a section without a binary, or whose type
+// has more after it, has no automatic attach and returns EOPNOTSUPP, one with
+// a binary and no pattern EINVAL, and the rest the errors of
+// BpfProgramAttachUprobeMulti for the binary and the pattern. The
+// "uprobe.multix" case names a binary with loop_site_? functions, so a wrong
+// match would reach the kernel and fail with EBADF instead.
 func TestBpfProgramAttachUprobeMultiSectionErrors(t *testing.T) {
 	notELF := writeTestFile(t, "not-elf", "#!/bin/sh\n")
 	const attach, attachMulti = "bpf_program__attach", "bpf_program__attach_uprobe_multi"
@@ -462,6 +464,10 @@ func TestBpfProgramAttachUprobeMultiSectionErrors(t *testing.T) {
 		{"uprobe.session", attach, unix.EOPNOTSUPP},
 		{"uprobe.multi/", attach, unix.EOPNOTSUPP},
 		{"uretprobe.multi/:loop_*", attach, unix.EOPNOTSUPP},
+		{"uprobe.multix", attach, unix.EOPNOTSUPP},
+		{"uprobe.multix/" + usdtTargetPath + ":loop_site_?", attach, unix.EOPNOTSUPP},
+		{"uprobe.sessionfoo/bin:main", attach, unix.EOPNOTSUPP},
+		{"uprobe.multi.sx/bin:main", attach, unix.EOPNOTSUPP},
 		{"uprobe.multi/bin", attach, unix.EINVAL},
 		{"uprobe.session.s/bin:", attach, unix.EINVAL},
 		{"uprobe.multi/gobpfgo-no-such-binary:main", attachMulti, unix.ENOENT},

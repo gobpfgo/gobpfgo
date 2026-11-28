@@ -142,7 +142,8 @@ const ksyscallFuncNameSize = 128
 // ProbeAttachModeDefault, with opts.Retprobe and opts.BpfCookie, and fails
 // the same ways: a nonzero BpfCookie needs a BPF perf link, and a system
 // call the kernel does not have fails like a kprobe on a missing function,
-// with ENOENT through the kprobe PMU.
+// with ENOENT through the kprobe PMU. A nil or unloaded program is EINVAL
+// before any kprobe is created.
 func BpfProgramAttachKsyscall(prog *BpfProgram, syscallName string, opts *BpfKsyscallOpts) (*BpfLink, error) {
 	const op = "bpf_program__attach_ksyscall"
 	if err := checkAttachProgram(prog, op); err != nil {
