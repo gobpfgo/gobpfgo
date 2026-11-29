@@ -117,6 +117,7 @@ func initInternalMap(spec *btf.Spec, objName string, typ libbpfMapType, realName
 		maxEntries: 1,
 		autocreate: true,
 		fd:         -1,
+		innerMapFD: -1,
 	}
 	if typ == libbpfMapPercpu {
 		m.mapType = BPF_MAP_TYPE_PERCPU_ARRAY

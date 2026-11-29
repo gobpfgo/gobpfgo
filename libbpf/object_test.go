@@ -384,7 +384,12 @@ func TestOpenMapsPointAtObject(t *testing.T) {
 		// program, which the open refuses too; TestStructOpsOpenOracle
 		// covers it. The open refuses arena_no_map.bpf.o,
 		// arena_two_maps.bpf.o and arena_bad_reloc.bpf.o for their ARENA
-		// maps; TestArenaOpenErrors covers them.
+		// maps; TestArenaOpenErrors covers them. The open refuses each
+		// map_in_map_err_*.bpf.o for its map definition;
+		// TestMapInMapOpenErrors covers them.
+		if strings.HasPrefix(name, "map_in_map_err_") {
+			continue
+		}
 		switch name {
 		case "link_extern_a.bpf.o", "link_extern_weak.bpf.o", "link_map_extern.bpf.o",
 			"sec_manual_struct_ops.bpf.o", "struct_ops_bad_prog.bpf.o",

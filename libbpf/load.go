@@ -2,7 +2,7 @@
 // libbpf-source: src/libbpf.c
 // libbpf-source: src/bpf.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: bpf_object__load, bpf_object_load, bpf_object_prepare, bpf_object__load_progs, bpf_object_load_prog, bpf_object__create_maps, bpf_object__create_map, bpf_object__populate_internal_map, bpf_map_create, bpf_prog_load, adjust_prog_btf_ext_info, bpf_program__record_reloc, bpf_object__relocate_data, poison_map_ldimm64, poison_kfunc_call
+// libbpf-symbols: bpf_object__load, bpf_object_load, bpf_object_prepare, bpf_object__load_progs, bpf_object_load_prog, bpf_object__create_maps, bpf_object__create_map, map_set_def_max_entries, bpf_object__populate_internal_map, bpf_map_create, bpf_prog_load, adjust_prog_btf_ext_info, bpf_program__record_reloc, bpf_object__relocate_data, poison_map_ldimm64, poison_kfunc_call
 
 //go:build linux && (amd64 || arm64)
 
@@ -142,6 +142,14 @@ func mapTakesBTF(mapType BpfMapType) bool {
 // fd_array_cnt every program is loaded with the arena bound through the fd
 // array, whether its instructions refer to the map or not.
 //
+// An array or hash of maps whose definition gives an inner map is created
+// with that inner map as its template: the load creates the inner map right
+// before the outer map, passes its descriptor in BPF_MAP_CREATE and
+// destroys it once the kernel has answered, so BpfMapInnerMap reports none
+// afterwards. A descriptor BpfMapSetInnerMapFD set is passed instead. A
+// perf event array whose definition leaves max_entries 0 gets one entry per
+// possible CPU.
+//
 // A subprogram is loaded only as part of the programs that
 // call it and has no descriptor. The .rodata and .kconfig maps are frozen
 // after their contents are written, so user space can read but not change
@@ -189,7 +197,9 @@ func mapTakesBTF(mapType BpfMapType) bool {
 // log, whether the first one succeeded or failed. On failure the object is
 // left unloaded, with every map and program descriptor closed, including the
 // map placeholders and the maps BpfMapReuseFD put in place, so BpfMapFD
-// returns -1, and the error carries the verifier log when
+// returns -1; an inner map the load did not create, or failed to create,
+// keeps its placeholder until BpfObjectClose, as in libbpf. The error
+// carries the verifier log when
 // the kernel produced one; the BTF fixups already applied stay in the object
 // BTF. Its maps still count as created, so BpfMapSetInitialValue returns
 // EBUSY and the element operations return EINVAL. The failed object can
@@ -438,10 +448,32 @@ func createMaps(obj *BpfObject, btfFD int, percpuData func() bool) error {
 		if !m.autocreate {
 			continue
 		}
+		if err := mapSetDefMaxEntries(m); err != nil {
+			return err
+		}
 		if err := createMap(m, btfFD); err != nil {
 			return err
 		}
 	}
+	return nil
+}
+
+// mapSetDefMaxEntries gives a perf event array whose definition left
+// max_entries 0 one entry per possible CPU, and fails when the possible
+// CPUs cannot be read.
+func mapSetDefMaxEntries(m *BpfMap) error {
+	if m.mapType != BPF_MAP_TYPE_PERF_EVENT_ARRAY || m.maxEntries != 0 {
+		return nil
+	}
+	nrCPUs := libbpfNumPossibleCPUs()
+	if nrCPUs < 0 {
+		return &Error{
+			Op:    "bpf_object__create_maps",
+			Errno: unix.Errno(-nrCPUs),
+			Log:   fmt.Sprintf("map '%s': failed to determine number of system CPUs: %d", m.name, nrCPUs),
+		}
+	}
+	m.maxEntries = uint32(nrCPUs)
 	return nil
 }
 
@@ -454,47 +486,16 @@ func gateMapAutocreate(m *BpfMap, percpuData func() bool) {
 	}
 }
 
-// createMap creates m with the object BTF and records its id. The new map
-// takes the number of m's placeholder descriptor, which the open created,
-// and the descriptor the kernel returned is closed, so the number does not
-// change. When the kernel rejects a map created with BTF type ids, the map
-// is created once more without BTF and its ids are cleared. A reused map
-// keeps its descriptor and only gets the id. A global data map gets its
-// initial contents after creation, and an ARENA map is mapped and gets the
-// global __arena variables, as mmapArena describes.
+// createMap creates m with the object BTF, as createKernelMap describes,
+// and records its id. A reused map keeps its descriptor and only gets the
+// id. A global data map gets its initial contents after creation, and an
+// ARENA map is mapped and gets the global __arena variables, as mmapArena
+// describes.
 func createMap(m *BpfMap, btfFD int) error {
 	if !m.reused {
-		attr := &sys.MapCreateAttr{
-			MapType:        uint32(m.mapType),
-			KeySize:        m.keySize,
-			ValueSize:      m.valueSize,
-			MaxEntries:     m.maxEntries,
-			MapFlags:       m.mapFlags,
-			BtfFD:          uint32(btfFD),
-			BtfKeyTypeID:   m.btfKeyTypeID,
-			BtfValueTypeID: m.btfValueTypeID,
+		if err := createKernelMap(m, btfFD); err != nil {
+			return err
 		}
-		if !mapTakesBTF(m.mapType) {
-			clearMapBTF(attr, m)
-		}
-		if bpfMapIsStructOps(m) {
-			setStructOpsCreateAttr(attr, m)
-		}
-		attr.SetMapName(m.name)
-
-		fd, err := sys.MapCreate(attr, nil)
-		if err != nil && mapCreateSendsBTF(attr) {
-			prWarn("Error in bpf_create_map_xattr(%s): %s. Retrying without BTF.\n", m.name, libbpfErrstr(errnoFromError(err)))
-			clearMapBTF(attr, m)
-			fd, err = sys.MapCreate(attr, nil)
-		}
-		if err != nil {
-			return &Error{Op: "bpf_map_create", Errno: errnoFromError(err), Log: m.name}
-		}
-		if err := sys.ReuseFD(m.fd, fd); err != nil {
-			return &Error{Op: "bpf_map_create", Errno: errnoFromError(err), Log: m.name}
-		}
-
 		if m.libbpfType != libbpfMapUnspec {
 			if err := populateInternalMap(m); err != nil {
 				return err
@@ -512,6 +513,87 @@ func createMap(m *BpfMap, btfFD int) error {
 	}
 	m.id = info.ID
 	return nil
+}
+
+// createKernelMap creates m in the kernel with the object BTF. The new map
+// takes the number of m's placeholder descriptor, which the open created,
+// and the descriptor the kernel returned is closed, so the number does not
+// change. When the kernel rejects a map created with BTF type ids, the map
+// is created once more without BTF and its ids are cleared.
+//
+// A map-in-map is created with its inner map descriptor, as
+// innerMapCreateFD describes; once the kernel has answered, whether it
+// created the map or not, the inner map is destroyed.
+func createKernelMap(m *BpfMap, btfFD int) error {
+	attr := &sys.MapCreateAttr{
+		MapType:        uint32(m.mapType),
+		KeySize:        m.keySize,
+		ValueSize:      m.valueSize,
+		MaxEntries:     m.maxEntries,
+		MapFlags:       m.mapFlags,
+		BtfFD:          uint32(btfFD),
+		BtfKeyTypeID:   m.btfKeyTypeID,
+		BtfValueTypeID: m.btfValueTypeID,
+	}
+	if bpfMapIsStructOps(m) {
+		setStructOpsCreateAttr(attr, m)
+	}
+	if bpfMapTypeIsMapInMap(m.mapType) {
+		innerFD, err := innerMapCreateFD(m, btfFD)
+		if err != nil {
+			return err
+		}
+		attr.InnerMapFD = innerFD
+	}
+	if !mapTakesBTF(m.mapType) {
+		clearMapBTF(attr, m)
+	}
+	attr.SetMapName(m.name)
+
+	fd, err := sys.MapCreate(attr, nil)
+	if err != nil && mapCreateSendsBTF(attr) {
+		prWarn("Error in bpf_create_map_xattr(%s): %s. Retrying without BTF.\n", m.name, libbpfErrstr(errnoFromError(err)))
+		clearMapBTF(attr, m)
+		fd, err = sys.MapCreate(attr, nil)
+	}
+	if bpfMapTypeIsMapInMap(m.mapType) {
+		destroyInnerMap(m)
+	}
+	if err != nil {
+		return &Error{Op: "bpf_map_create", Errno: errnoFromError(err), Log: m.name}
+	}
+	if err := sys.ReuseFD(m.fd, fd); err != nil {
+		return &Error{Op: "bpf_map_create", Errno: errnoFromError(err), Log: m.name}
+	}
+	return nil
+}
+
+// innerMapCreateFD returns the inner map descriptor BPF_MAP_CREATE takes
+// for the map-in-map m. When m has an inner map from its definition, it
+// creates that map first, on the inner map's placeholder number, which
+// becomes m's inner map descriptor; a failed creation leaves the inner map
+// with its placeholder and fails with libbpf's message. The descriptor
+// BpfMapSetInnerMapFD set is used as it is. Without either, or with a
+// negative descriptor, the field stays 0 and the kernel refuses m.
+func innerMapCreateFD(m *BpfMap, btfFD int) (uint32, error) {
+	if inner := m.innerMap; inner != nil {
+		if err := mapSetDefMaxEntries(inner); err != nil {
+			return 0, err
+		}
+		if err := createKernelMap(inner, btfFD); err != nil {
+			errno := errnoFromError(err)
+			return 0, &Error{
+				Op:    "bpf_map_create",
+				Errno: errno,
+				Log:   fmt.Sprintf("map '%s': failed to create inner map: %s", m.name, libbpfErrstr(errno)),
+			}
+		}
+		m.innerMapFD = inner.fd
+	}
+	if m.innerMapFD < 0 {
+		return 0, nil
+	}
+	return uint32(m.innerMapFD), nil
 }
 
 // setStructOpsCreateAttr gives the creation of the struct_ops map m the

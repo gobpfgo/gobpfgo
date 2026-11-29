@@ -170,16 +170,22 @@ func NewBpfObjectOpenOpts() *BpfObjectOpenOpts {
 // maps and programs described. It parses the ELF sections, the BTF types and
 // the BTF-defined map definitions; it does not load anything into the kernel.
 // Each map holds one placeholder descriptor from the open on, a memfd that
-// BpfObjectLoad later replaces with the kernel map on the same number, so
-// the open fails with memfd_create's errno, such as EMFILE, when the process
-// runs out of descriptors.
+// BpfObjectLoad later replaces with the kernel map on the same number, and
+// so does the inner map of an array or hash of maps, which BpfMapInnerMap
+// returns, so the open fails with memfd_create's errno, such as EMFILE,
+// when the process runs out of descriptors.
 //
 // The object name is the file basename up to the first dot, unless
 // opts.ObjectName overrides it. opts may be nil. The caller must call
 // BpfObjectClose when done.
 //
 // The current parser requires a 64-bit BPF ELF object with a .BTF section and
-// BTF-defined maps. A malformed object returns an *Error with EINVAL.
+// BTF-defined maps. A malformed object returns an *Error with EINVAL. A
+// map definition without a type is EINVAL; a values member, which only an
+// array or hash of maps or a program array may have, as its last member,
+// is EINVAL in the wrong place or of the wrong type and EOPNOTSUPP in
+// another type of map or in an inner map's definition; these refusals
+// carry libbpf's message.
 //
 // Global __arena variables, which clang puts in the .addr_space.1 section,
 // become the initial value of the object's ARENA map. The .maps section may
@@ -277,7 +283,7 @@ func openBytes(path string, data []byte, name string, opts *BpfObjectOpenOpts) (
 	}
 	maps, err := parseMaps(spec)
 	if err != nil {
-		return nil, openError(path, err)
+		return nil, withPath(err, path)
 	}
 	arenaMap, arenaShndx, arenaData, err := initArena(e, maps)
 	if err != nil {
@@ -317,6 +323,7 @@ func openBytes(path string, data []byte, name string, opts *BpfObjectOpenOpts) (
 	}
 	if err := initObjectPrograms(obj, stOpsMaps); err != nil {
 		closeMapFDs(maps)
+		destroyInnerMaps(maps)
 		return nil, withPath(err, path)
 	}
 	setOpenOpts(obj, opts)
@@ -458,8 +465,9 @@ func variableOffsets(syms map[string]elf.Symbol) map[string]uint32 {
 
 // parseMaps turns the .maps BTF data section into map specs. Each variable's
 // struct members encode the map type, sizes and key and value types. A ring
-// buffer or user ring buffer map gets its max_entries rounded as
-// adjustRingbufSz describes.
+// buffer or user ring buffer map, and such an inner map of a map-in-map,
+// gets its max_entries rounded as adjustRingbufSz describes. Each map
+// starts without an inner map descriptor, which BpfMapSetInnerMapFD sets.
 func parseMaps(spec *btf.Spec) ([]*BpfMap, error) {
 	ds := spec.Find(".maps", btf.KindDatasec)
 	if ds == nil {
@@ -484,44 +492,98 @@ func parseMaps(spec *btf.Spec) ([]*BpfMap, error) {
 			return nil, fmt.Errorf("map %s has kind %v, want struct", v.Name, st.Kind)
 		}
 
-		m := &BpfMap{name: v.Name, symbolName: v.Name, autocreate: true, fd: -1}
+		m := &BpfMap{name: v.Name, symbolName: v.Name, autocreate: true, fd: -1, innerMapFD: -1}
 		if err := fillMapDef(spec, st, m); err != nil {
 			return nil, fmt.Errorf("map %s: %w", v.Name, err)
 		}
 		// The open rounds a ring buffer's size; the linker compares the
 		// sizes as declared, so fillMapDef, which it shares, does not.
-		if mapIsRingbuf(m.mapType) {
-			m.maxEntries = adjustRingbufSz(m.maxEntries, uint32(unix.Getpagesize()))
+		adjustMapRingbufSz(m)
+		if m.innerMap != nil {
+			adjustMapRingbufSz(m.innerMap)
 		}
 		maps = append(maps, m)
 	}
 	return maps, nil
 }
 
-// fillMapDef reads the type, max_entries, key, value and optional map_flags
-// members from a BTF map definition.
+// adjustMapRingbufSz rounds the max_entries of a ring buffer or user ring
+// buffer map m as adjustRingbufSz describes, and leaves other maps alone.
+func adjustMapRingbufSz(m *BpfMap) {
+	if mapIsRingbuf(m.mapType) {
+		m.maxEntries = adjustRingbufSz(m.maxEntries, uint32(unix.Getpagesize()))
+	}
+}
+
+// fillMapDef reads the BTF map definition st of m, whose name its errors
+// carry: the type, max_entries, key, value, key_size, value_size and
+// map_flags members, and the values member of a map-in-map or program
+// array, which parseMapValues reads. A map-in-map's inner map definition
+// becomes m.innerMap. A member the definition leaves out stays 0, and a
+// definition without a type, or with type 0, is EINVAL. A refusal with
+// libbpf's message is an *Error with libbpf's errno; the other refusals
+// are plain errors.
 func fillMapDef(spec *btf.Spec, st *btf.Type, m *BpfMap) error {
-	typeMember := spec.Member(st, "type")
-	if typeMember == nil {
-		return fmt.Errorf("missing type member")
-	}
-	v, err := mapUintValue(spec, typeMember.Type)
-	if err != nil {
-		return fmt.Errorf("type: %w", err)
-	}
-	m.mapType = BpfMapType(v)
+	return parseBtfMapDef(spec, st, m, false)
+}
 
-	maxMember := spec.Member(st, "max_entries")
-	if maxMember == nil {
-		return fmt.Errorf("missing max_entries member")
+// parseBtfMapDef reads the map definition st into m, as fillMapDef
+// describes. isInner is set for the definition of a map-in-map's inner
+// map, which may not have a values member of its own or be pinned.
+func parseBtfMapDef(spec *btf.Spec, st *btf.Type, m *BpfMap, isInner bool) error {
+	if typeMember := spec.Member(st, "type"); typeMember != nil {
+		v, err := mapUintValue(spec, typeMember.Type)
+		if err != nil {
+			return fmt.Errorf("type: %w", err)
+		}
+		m.mapType = BpfMapType(v)
 	}
-	if v, err = mapUintValue(spec, maxMember.Type); err != nil {
-		return fmt.Errorf("max_entries: %w", err)
-	}
-	m.maxEntries = v
 
-	// Map types such as ringbuf and queue have no key or value. The kernel
-	// rejects a missing key or value where the type requires one.
+	if maxMember := spec.Member(st, "max_entries"); maxMember != nil {
+		v, err := mapUintValue(spec, maxMember.Type)
+		if err != nil {
+			return fmt.Errorf("max_entries: %w", err)
+		}
+		m.maxEntries = v
+	}
+
+	if err := fillMapKeyValue(spec, st, m); err != nil {
+		return err
+	}
+
+	if flags := spec.Member(st, "map_flags"); flags != nil {
+		v, err := mapUintValue(spec, flags.Type)
+		if err != nil {
+			return fmt.Errorf("map_flags: %w", err)
+		}
+		m.mapFlags = v
+	}
+
+	for i, member := range st.Members {
+		switch {
+		case member.Name == "pinning" && isInner:
+			return mapDefError(unix.EINVAL, "map '%s': inner def can't be pinned.", m.name)
+		case member.Name == "values":
+			if err := parseMapValues(spec, st, i, m, isInner); err != nil {
+				return err
+			}
+		}
+	}
+
+	if m.mapType == BPF_MAP_TYPE_UNSPEC {
+		return mapDefError(unix.EINVAL, "map '%s': map type isn't specified.", m.name)
+	}
+	return nil
+}
+
+// fillMapKeyValue reads the key and value types and the key_size and
+// value_size members of the map definition st into m. A size member must
+// agree with the size of the type it goes with. Map types such as ringbuf
+// and queue have no key or value; maps that store descriptors or raw values
+// declare sizes instead of types, and the kernel rejects a missing key or
+// value where the type requires one.
+func fillMapKeyValue(spec *btf.Spec, st *btf.Type, m *BpfMap) error {
+	var err error
 	if keyMember := spec.Member(st, "key"); keyMember != nil {
 		if m.btfKeyTypeID, err = mapTypeID(spec, keyMember.Type); err != nil {
 			return fmt.Errorf("key: %w", err)
@@ -540,10 +602,9 @@ func fillMapDef(spec *btf.Spec, st *btf.Type, m *BpfMap) error {
 		}
 	}
 
-	// Maps that store descriptors or raw values declare key_size and
-	// value_size instead of BTF key and value types.
 	if keySize := spec.Member(st, "key_size"); keySize != nil {
-		if v, err = mapUintValue(spec, keySize.Type); err != nil {
+		v, err := mapUintValue(spec, keySize.Type)
+		if err != nil {
 			return fmt.Errorf("key_size: %w", err)
 		}
 		if m.keySize != 0 && m.keySize != v {
@@ -552,7 +613,8 @@ func fillMapDef(spec *btf.Spec, st *btf.Type, m *BpfMap) error {
 		m.keySize = v
 	}
 	if valueSize := spec.Member(st, "value_size"); valueSize != nil {
-		if v, err = mapUintValue(spec, valueSize.Type); err != nil {
+		v, err := mapUintValue(spec, valueSize.Type)
+		if err != nil {
 			return fmt.Errorf("value_size: %w", err)
 		}
 		if m.valueSize != 0 && m.valueSize != v {
@@ -560,19 +622,6 @@ func fillMapDef(spec *btf.Spec, st *btf.Type, m *BpfMap) error {
 		}
 		m.valueSize = v
 	}
-
-	if !mapTakesBTF(m.mapType) {
-		m.btfKeyTypeID = 0
-		m.btfValueTypeID = 0
-	}
-
-	if flags := spec.Member(st, "map_flags"); flags != nil {
-		if v, err = mapUintValue(spec, flags.Type); err != nil {
-			return fmt.Errorf("map_flags: %w", err)
-		}
-		m.mapFlags = v
-	}
-
 	return nil
 }
 
@@ -627,7 +676,8 @@ func errnoFromError(err error) syscall.Errno {
 // BpfObjectClose releases the object, closes any loaded descriptors and
 // invalidates its maps and programs. A map's initial value is released too,
 // so BpfMapInitialValue returns nil for it afterwards, and so is a
-// struct_ops map's local and kernel value. The arena an ARENA map's load
+// struct_ops map's local and kernel value. The inner maps of maps of maps
+// are destroyed, their placeholders closed. The arena an ARENA map's load
 // mapped is unmapped, so slices BpfMapInitialValue returned for it must not
 // be used afterwards. It is safe to call more than once
 // and on a nil object.
@@ -636,6 +686,7 @@ func BpfObjectClose(obj *BpfObject) {
 		return
 	}
 	obj.closeLoadFDs()
+	destroyInnerMaps(obj.maps)
 	unmapArena(obj.maps)
 	for _, m := range obj.maps {
 		m.initialValue = nil
@@ -658,8 +709,9 @@ func BpfObjectClose(obj *BpfObject) {
 // BpfObjectLoad and BpfProgramLoad, including the programs' copies of the
 // maps with function pointers and the placeholders of the maps the load did
 // not create, and drops the code kept for BpfProgramLoad and the kernel
-// values of the struct_ops maps, which name those descriptors. It is
-// idempotent and ignores close errors.
+// values of the struct_ops maps, which name those descriptors. It leaves
+// the inner maps a load did not create or destroy, which BpfObjectClose
+// destroys. It is idempotent and ignores close errors.
 func (obj *BpfObject) closeLoadFDs() {
 	obj.closeModuleBTFs()
 	obj.closeFuncPtrMaps()

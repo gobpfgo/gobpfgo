@@ -74,6 +74,17 @@ type BpfMap struct {
 	// creates the map and BpfObjectClose unmaps. Before that the map's
 	// initial value is the object's copy of the global __arena variables.
 	mmaped []byte
+
+	// innerMap is a map-in-map's inner map, which the open makes from the
+	// definition's values member with its own placeholder descriptor. It
+	// is not one of the object's maps and has no object. The load creates
+	// it right before the map, passes its descriptor as innerMapFD and
+	// destroys it once the map is created; BpfMapSetInnerMapFD destroys it
+	// and sets the caller's descriptor instead, which the map does not
+	// own. innerMapFD is -1 until either happens, and keeps the number of
+	// the destroyed inner map afterwards.
+	innerMap   *BpfMap
+	innerMapFD int
 }
 
 // BpfMapName returns the name declared in the map definition, or an empty

@@ -39,24 +39,39 @@ func placeholderFD(memfdCreate func(name string, flags int) (int, error)) (int, 
 }
 
 // createMapPlaceholders gives each of maps, in order, a placeholder
-// descriptor as its descriptor. The load later duplicates the kernel map
-// onto that number, so the number a map has from the open stays its
-// descriptor; a map the load does not create keeps the placeholder. On
-// failure the placeholders already created are closed, and the error names
-// the map.
+// descriptor as its descriptor, and then one to its inner map, if it has
+// one. The load later duplicates the kernel map onto that number, so the
+// number a map has from the open stays its descriptor; a map the load does
+// not create keeps the placeholder. On failure the placeholders already
+// created are closed, the inner maps' among them, and the error names the
+// map.
 func createMapPlaceholders(maps []*BpfMap) error {
 	for _, m := range maps {
-		fd, err := createPlaceholderFD()
+		err := createMapPlaceholder(m)
+		if err == nil && m.innerMap != nil {
+			err = createMapPlaceholder(m.innerMap)
+		}
 		if err != nil {
 			closeMapFDs(maps)
-			return &Error{
-				Op:    "bpf_object__open",
-				Errno: errnoFromError(err),
-				Log:   fmt.Sprintf("map '%s': failed to create a placeholder descriptor", BpfMapName(m)),
-			}
+			destroyInnerMaps(maps)
+			return err
 		}
-		m.fd = fd
 	}
+	return nil
+}
+
+// createMapPlaceholder gives m a placeholder descriptor, or returns the
+// open error that names m.
+func createMapPlaceholder(m *BpfMap) error {
+	fd, err := createPlaceholderFD()
+	if err != nil {
+		return &Error{
+			Op:    "bpf_object__open",
+			Errno: errnoFromError(err),
+			Log:   fmt.Sprintf("map '%s': failed to create a placeholder descriptor", BpfMapName(m)),
+		}
+	}
+	m.fd = fd
 	return nil
 }
 
