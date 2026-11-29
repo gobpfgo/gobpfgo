@@ -44,7 +44,7 @@ C_BENCHES := open load map btf linker attach dump
 GO_TEST := $(BUILD)/libbpf.test
 GO_BENCHES := ObjectOpen:2000 ObjectLoad:200 MapLookupElem:200000 \
 	MapUpdateElem:200000 BtfParse:20 BtfDedup:3 Linker:200 \
-	KprobeAttach:200 BtfDump:200
+	KprobeAttach:50 BtfDump:200
 
 .PHONY: all run run-go run-all info clean $(GO_TEST)
 

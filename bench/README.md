@@ -4,7 +4,7 @@ A benchmark suite that times the Go port against C libbpf on the same host and k
 
 ## Requirements
 
-- Linux on x86-64 or arm64, with kernel BTF at `/sys/kernel/btf/vmlinux`. The attach benchmark also needs the kprobe PMU and BPF perf links (5.15 or newer).
+- Linux on x86-64 or arm64, with kernel BTF at `/sys/kernel/btf/vmlinux`. The attach benchmark also needs the kprobe PMU and BPF perf links (5.15 or newer), and its target, `bpf_fentry_test1`, which every kernel since 5.5 has.
 - Root for `load`, `map` and `attach`. Without it they print a skip line with the errno on both sides. `open`, `btf`, `linker` and `dump` need no privileges.
 - A C compiler, `make`, `pkg-config` and the libelf and zlib development files, as for the oracle.
 - A libbpf source checkout at the commit the port pins, `4f05fb0`. The default `LIBBPF=../libbpf` is the Go package when make runs in `bench/`, the same as for the oracle, so always pass the checkout. The build stops with a message if `LIBBPF` is not a libbpf tree.
@@ -20,7 +20,7 @@ make -C bench LIBBPF=/path/to/libbpf
 make -C bench run-all LIBBPF=/path/to/libbpf CPU=2 RUNS=3
 ```
 
-`run-all` prints the kernel, CPU, governor, compiler, Go and libbpf versions first. It then alternates the two halves so that drift in CPU frequency or host load reaches both alike. `make -C bench run` runs only the C half and `make -C bench run-go` only the Go half, each `RUNS` times. Every benchmark runs in its own process, as root through `SUDO` (default `sudo -n`), pinned to `CPU` with `taskset`. The Go half also runs with `GOMAXPROCS=1` and `GOGC` (default 100; set `GOGC=off` for a control run). `SUDO=` runs unprivileged.
+`run-all` prints the kernel, CPU, governor, compiler, Go and libbpf versions first. It then alternates the two halves so that drift in CPU frequency or host load reaches both alike. `make -C bench run` runs only the C half and `make -C bench run-go` only the Go half, each `RUNS` times. Every benchmark runs in its own process, as root through `SUDO` (default `sudo -n`), pinned to `CPU` with `taskset`. `run-go` rebuilds the Go test binary each time it runs, once per round under `run-all`, so leave the tree unchanged until the run ends; a separate `git worktree` keeps a baseline from picking up edits. The Go half also runs with `GOMAXPROCS=1` and `GOGC` (default 100; set `GOGC=off` for a control run). `SUDO=` runs unprivileged.
 
 By hand, for the C half from `bench/`:
 
@@ -51,17 +51,17 @@ Compare the two halves only when they run on the same host and kernel, as root f
 | `btf-parse` | `BenchmarkBtfParse` | 20 | `btf__parse` and `btf__free` of `/sys/kernel/btf/vmlinux` |
 | `btf-dedup` | `BenchmarkBtfDedup` | 3 | `btf__dedup` of the parsed vmlinux BTF; Go calls `Spec.Dedup`, the core of `btf__dedup` |
 | `linker` | `BenchmarkLinker` | 200 | `bpf_linker__new`, `add_file` of `link_a.bpf.o` and `link_b.bpf.o`, `finalize`, `free`, then unlink of the temporary output |
-| `attach` | `BenchmarkKprobeAttach` | 200 | `bpf_program__attach_kprobe` of `handle_open` to `do_sys_openat2` in the default mode and `bpf_link__destroy` (root) |
+| `attach` | `BenchmarkKprobeAttach` | 50 | `bpf_program__attach_kprobe` of `handle_open` to `bpf_fentry_test1` in the default mode and `bpf_link__destroy` (root); `attach-create` and `attach-destroy` are the two halves |
 | `btf-dump` | `BenchmarkBtfDump` | 200 | `btf_dump__new`, `btf_dump__dump_type` of `task_struct` from vmlinux, `btf_dump__free` |
 
-The C binary prints `<name> ns/op <mean>` on stdout, or `<name> skip errno <n> (<text>)`. It prints details on stderr: the type count after dedup and the size of the dump. The Go benchmarks report the same values as the `types` and `dump-bytes` metrics, so a reader can check that both sides did the same work.
+The C binary prints `<name> ns/op <mean>` on stdout, or `<name> skip errno <n> (<text>)`. `attach` prints two more lines, `attach-create` and `attach-destroy`, which the Go benchmark reports as the `create-ns/op` and `destroy-ns/op` metrics. The C binary prints details on stderr: the type count after dedup and the size of the dump. The Go benchmarks report the same values as the `types` and `dump-bytes` metrics, so a reader can check that both sides did the same work.
 
 Each operation first runs a tenth of its iteration count, at least one, untimed. Then it runs the full count timed. The C half times with `clock_gettime(CLOCK_MONOTONIC)`. The Go half calls `b.ResetTimer` after the warmup and takes its count from `-test.benchtime <n>x`. The Go benchmarks call `b.ReportAllocs`, and `b.SetBytes` where a size means something: the object, BTF or input size, or the map value size.
 
 Some operations time only part of the work:
 
 - `btf-dedup` parses the BTF untimed in every iteration and times only the dedup. The Go side stops the timer around `BtfParse`, so its allocation figures are the dedup's alone.
-- `attach` loads the object once, outside the loop. The kernel's kprobe teardown dominates this operation.
+- `attach` opens and loads the object and finds the program once, untimed. Its warmup also runs each library's one-time perf link probe. Every iteration then attaches and destroys the link, as one timed span and as two halves: `attach-create` is `bpf_program__attach_kprobe`, two reads of the kprobe PMU type, `perf_event_open`, `BPF_LINK_CREATE` and `PERF_EVENT_IOC_ENABLE`; `attach-destroy` is `bpf_link__destroy`, `PERF_EVENT_IOC_DISABLE` and the two closes. Both sides make the same system calls in the same order. The kernel dominates both halves: creating the kprobe patches the function's entry, and the last close waits for RCU grace periods, which vary from run to run. The target is called only by `BPF_PROG_TEST_RUN` of a tracing program, so the attached program never runs during the benchmark.
 - `btf-dump` creates a new dumper per iteration. The printf callback formats into a reused, growing buffer on both sides: `vsnprintf` in C and `fmt.Appendf` in Go. If the BTF has no `task_struct`, both sides dump every type.
 
 ## Other BTF
