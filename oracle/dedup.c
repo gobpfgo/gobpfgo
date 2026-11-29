@@ -457,3 +457,85 @@ int oracle_dedup(const char *const *paths, int count) {
 	fputc('\n', stdout);
 	return ret;
 }
+
+/*
+ * concat_btf returns the .BTF of the objects at paths, the second and later
+ * ones appended to the first's with btf__add_btf, so the types the objects
+ * share are there once per object, or NULL with errno set.
+ */
+static struct btf *concat_btf(const char *const *paths, int count) {
+	struct btf *btf, *src;
+	int i, err;
+
+	btf = btf__parse_elf(paths[0], NULL);
+	if (!btf)
+		return NULL;
+
+	for (i = 1; i < count; i++) {
+		src = btf__parse_elf(paths[i], NULL);
+		if (!src) {
+			err = -errno;
+			btf__free(btf);
+			errno = -err;
+			return NULL;
+		}
+
+		err = btf__add_btf(btf, src);
+		btf__free(src);
+		if (err < 0) {
+			btf__free(btf);
+			errno = -err;
+			return NULL;
+		}
+	}
+	return btf;
+}
+
+/*
+ * oracle_dedup_concat concatenates the .BTF of the objects at paths with
+ * concat_btf, parses the blob again with btf__new, as a caller that reads
+ * BTF bytes has it, and prints the objects, the blob and its type count,
+ * the errno of btf__dedup and, after it, the type count and the blob.
+ */
+int oracle_dedup_concat(const char *const *paths, int count) {
+	struct oracle_meta meta = {.case_name = "dedup-concat", .version = true};
+	struct btf *concat, *btf;
+	const void *raw;
+	struct json j;
+	__u32 size = 0;
+	int i, err;
+
+	concat = concat_btf(paths, count);
+	if (!concat) {
+		fprintf(stderr, "dedup-concat: %s\n", strerror(errno));
+		return 1;
+	}
+	raw = btf__raw_data(concat, &size);
+	btf = raw ? btf__new(raw, size) : NULL;
+	btf__free(concat);
+	if (!btf) {
+		fprintf(stderr, "dedup-concat: btf__new: %s\n", strerror(errno));
+		return 1;
+	}
+
+	json_init(&j, stdout);
+	json_obj_begin(&j, NULL);
+	oracle_meta(&j, &meta);
+	json_arr_begin_compact(&j, "objects");
+	for (i = 0; i < count; i++)
+		json_str(&j, NULL, oracle_basename(paths[i]));
+	json_arr_end(&j);
+	raw_btf_json(&j, "input", btf);
+	json_u32(&j, "input_type_cnt", btf__type_cnt(btf));
+	err = btf__dedup(btf, NULL);
+	json_s32(&j, "errno", err ? -err : 0);
+	if (!err) {
+		json_u32(&j, "output_type_cnt", btf__type_cnt(btf));
+		raw_btf_json(&j, "output", btf);
+	}
+	json_obj_end(&j);
+	fputc('\n', stdout);
+
+	btf__free(btf);
+	return 0;
+}

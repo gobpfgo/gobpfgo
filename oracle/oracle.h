@@ -44,6 +44,7 @@ int oracle_probe(void);
 int oracle_linker(const char *const *paths, int count);
 int oracle_linker_kconfig(const char *kconfig, const char *const *paths, int count);
 int oracle_dedup(const char *const *paths, int count);
+int oracle_dedup_concat(const char *const *paths, int count);
 int oracle_core(const char *path);
 int oracle_core_reloc(const char *path, const char *target_path);
 int oracle_core_match(const char *path, const char *target_path);
@@ -65,6 +66,7 @@ int oracle_live_data(const char *dir);
 int oracle_map_attrs(const char *dir);
 int oracle_prepare(const char *dir);
 int oracle_clone(const char *dir);
+int oracle_map_calls(const char *dir);
 
 void oracle_meta(struct json *j, const struct oracle_meta *meta);
 void oracle_field_block(struct json *j, const char *name, const struct oracle_field *fields, size_t count, size_t size);

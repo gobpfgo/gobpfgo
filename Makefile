@@ -9,6 +9,7 @@ C_SRCS := bench/bench.c oracle/main.c oracle/json.c oracle/oracle.c oracle/layou
 	oracle/sec.c oracle/struct_ops.c oracle/placeholder.c oracle/btf_custom.c \
 	oracle/arena.c oracle/user_ringbuf.c oracle/btf_parse.c oracle/map_in_map.c \
 	oracle/live_data.c oracle/map_attrs.c oracle/prepare.c oracle/clone.c \
+	oracle/map_calls.c \
 	testdata/progs/kprobe.bpf.c testdata/progs/core.bpf.c \
 	testdata/progs/core_kernel.bpf.c testdata/progs/core_missing.bpf.c \
 	testdata/progs/core_module.bpf.c testdata/progs/core_module_target.bpf.c \
@@ -64,7 +65,7 @@ C_SRCS := bench/bench.c oracle/main.c oracle/json.c oracle/oracle.c oracle/layou
 	testdata/progs/map_in_map_errors.bpf.c testdata/progs/live_data.bpf.c \
 	testdata/progs/map_pin.bpf.c testdata/progs/map_pin_mismatch.bpf.c \
 	testdata/progs/map_attrs.bpf.c testdata/progs/map_attrs_errors.bpf.c \
-	testdata/progs/set_insns.bpf.c
+	testdata/progs/set_insns.bpf.c testdata/progs/map_calls.bpf.c
 C_HDRS := oracle/json.h oracle/oracle.h oracle/usdt_notes.h \
 	testdata/progs/module_target.h testdata/progs/tcp_cc.h
 

@@ -2,7 +2,7 @@
 // libbpf-source: src/libbpf.c
 // libbpf-source: src/bpf.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: bpf_object_load_prog, bpf_object__create_maps, bpf_object__create_map, map_set_def_max_entries, bpf_object__populate_internal_map, bpf_map_create, bpf_prog_load, adjust_prog_btf_ext_info, bpf_program__record_reloc, bpf_object__relocate_data, poison_map_ldimm64, poison_kfunc_call
+// libbpf-symbols: bpf_object_load_prog, bpf_object__create_maps, bpf_object__create_map, map_set_def_max_entries, bpf_object__populate_internal_map, bpf_map_create, bpf_prog_load, bpf_prog_bind_map, adjust_prog_btf_ext_info, bpf_program__record_reloc, bpf_object__relocate_data, poison_map_ldimm64, poison_kfunc_call
 
 //go:build linux && (amd64 || arm64)
 
@@ -81,7 +81,9 @@ func mapTakesBTF(mapType BpfMapType) bool {
 // BpfProgramSetAttachTarget set the id, and a program BpfProgramSetInsns
 // left without instructions. A program with a section definition is then
 // prepared as prepareProgLoad describes. The load asks for the verifier log
-// as BpfProgramSetLogLevel describes, as progLoadRetry sends it.
+// as BpfProgramSetLogLevel describes, as progLoadRetry sends it. A program
+// the kernel takes gets the object's .rodata maps bound, as bindRodataMaps
+// describes.
 func loadProgram(obj *BpfObject, code *progCode, license []byte) error {
 	p := code.prog
 	switch {
@@ -119,6 +121,7 @@ func loadProgram(obj *BpfObject, code *progCode, license []byte) error {
 			Log:   p.name + ": " + verifierLogString(logBuf),
 		}
 	}
+	bindRodataMaps(obj, p, fd)
 	info, err := sys.ProgInfoByFD(fd)
 	if err != nil {
 		unix.Close(fd)
@@ -133,6 +136,26 @@ func loadProgram(obj *BpfObject, code *progCode, license []byte) error {
 	p.xlatedInsnCnt = int(info.XlatedProgLen / bpfInsnLength)
 	p.jitedLen = info.JitedProgLen
 	return nil
+}
+
+// bindRodataMaps binds every .rodata map of obj to the program p the kernel
+// just loaded as fd, with BPF_PROG_BIND_MAP. The kernel then lists each
+// such map among the program's maps, also when the program's code does not
+// use it, so the map lives as long as the program after BpfObjectClose
+// and a tool that reads a program's maps, such as bpftool showing the
+// bpf_metadata_ variables of .rodata, finds it. A bind the kernel refuses,
+// for a .rodata map the prepare did not create among others, prints
+// libbpf's warning and the load goes on. The kernel has the command from
+// Linux 5.10, the port's floor, so it is not probed first.
+func bindRodataMaps(obj *BpfObject, p *BpfProgram, fd int) {
+	for _, m := range obj.maps {
+		if m.libbpfType != libbpfMapRodata {
+			continue
+		}
+		if err := sys.ProgBindMap(fd, m.fd, 0); err != nil {
+			prWarn("prog '%s': failed to bind map '%s': %s\n", p.name, m.realName, libbpfErrstr(errnoFromError(err)))
+		}
+	}
 }
 
 // progLoadRetry sends code with attr and returns the descriptor and the log

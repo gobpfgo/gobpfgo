@@ -449,9 +449,15 @@ func parseFileBTF(t *testing.T, path string) *btf.Spec {
 // equal. shift moves the instruction offsets of the named sections.
 func extRecords(t *testing.T, path string, shift map[string]uint32) []string {
 	t.Helper()
+	return describeExtRecords(t, path, parseFileBTF(t, path), readELFSection(t, path, ".BTF.ext"), shift)
+}
 
-	spec := parseFileBTF(t, path)
-	ext, err := btf.ParseExtRaw(readELFSection(t, path, ".BTF.ext"), spec, binary.LittleEndian)
+// describeExtRecords describes every record of the .BTF.ext section data,
+// which goes with spec, as extRecords does; path names the BTF in errors.
+func describeExtRecords(t *testing.T, path string, spec *btf.Spec, data []byte, shift map[string]uint32) []string {
+	t.Helper()
+
+	ext, err := btf.ParseExtRaw(data, spec, binary.LittleEndian)
 	if err != nil {
 		t.Fatalf("parse %s .BTF.ext: %v", path, err)
 	}

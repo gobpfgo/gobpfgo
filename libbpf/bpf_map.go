@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: bpf_map__name, bpf_map__is_internal, bpf_map__type, bpf_map__key_size, bpf_map__value_size, bpf_map__max_entries, bpf_map__map_flags, bpf_map__btf_key_type_id, bpf_map__btf_value_type_id, bpf_map__pin_path, bpf_map__fd, bpf_map__autocreate, bpf_map__set_autocreate, bpf_map__lookup_elem, bpf_map__update_elem, bpf_map__delete_elem, bpf_map__lookup_and_delete_elem, bpf_map__get_next_key, bpf_map__initial_value, bpf_map__set_initial_value, validate_map_op, map_is_created, map_is_ringbuf, adjust_ringbuf_sz
+// libbpf-symbols: bpf_map__name, bpf_map__is_internal, bpf_map__type, bpf_map__key_size, bpf_map__value_size, bpf_map__max_entries, bpf_map__map_flags, bpf_map__btf_key_type_id, bpf_map__btf_value_type_id, bpf_map__pin_path, bpf_map__fd, bpf_map__autocreate, bpf_map__set_autocreate, bpf_map__autoattach, bpf_map__set_autoattach, bpf_map__lookup_elem, bpf_map__update_elem, bpf_map__delete_elem, bpf_map__lookup_and_delete_elem, bpf_map__get_next_key, bpf_map__initial_value, bpf_map__set_initial_value, validate_map_op, map_is_created, map_is_ringbuf, adjust_ringbuf_sz
 
 package libbpf
 
@@ -61,6 +61,10 @@ type BpfMap struct {
 	autocreate bool
 	fd         int
 	id         uint32
+
+	// autoattach is the flag of BpfMapSetAutoattach, set by the open for
+	// the struct_ops maps of struct_ops sections. Nothing reads it.
+	autoattach bool
 
 	// funcPtrs are the pointers to .text functions in a read-only data
 	// map's section, a slice of the object's, sorted by offset. A program
@@ -159,9 +163,12 @@ func BpfMapValueSize(m *BpfMap) uint32 {
 	return m.valueSize
 }
 
-// BpfMapMaxEntries returns the maximum number of entries. For a ring buffer
-// or user ring buffer map it is the size the open rounded the declared one
-// up to: the smallest power-of-2 multiple of the page size that holds it.
+// BpfMapMaxEntries returns the maximum number of entries: the declared one,
+// the one BpfMapSetMaxEntries set or the one of the kernel map
+// BpfMapReuseFD gave the map. For a ring buffer or user ring buffer map the
+// open and BpfMapSetMaxEntries round the size up to the smallest
+// power-of-2 multiple of the page size that holds it. A perf event array
+// with 0 gets an entry per possible CPU when the prepare creates it.
 func BpfMapMaxEntries(m *BpfMap) uint32 {
 	if m == nil {
 		return 0
@@ -281,6 +288,38 @@ func BpfMapSetAutocreate(m *BpfMap, autocreate bool) error {
 		return &Error{Op: op, Errno: unix.EBUSY}
 	}
 	m.autocreate = autocreate
+	return nil
+}
+
+// BpfMapAutoattach reports whether the map is marked to be registered by an
+// attach of the whole object. The open marks every struct_ops map of a
+// .struct_ops or .struct_ops.link section, those of a section whose name
+// starts with '?' included, even the first one, which the load does not
+// create, and no other map; BpfMapSetAutoattach changes the mark. Nothing in this package reads
+// it: in libbpf only the skeleton's attach registers the maps it marks,
+// and the port has no skeleton. BpfMapAttachStructOps registers a map
+// whatever its mark. A nil map reports false.
+func BpfMapAutoattach(m *BpfMap) bool {
+	if m == nil {
+		return false
+	}
+	return m.autoattach
+}
+
+// BpfMapSetAutoattach marks or unmarks a struct_ops map for registration by
+// an attach of the whole object, as BpfMapAutoattach describes; nothing in
+// this package reads the mark. It works in every state of the object,
+// after BpfObjectPrepare and BpfObjectLoad too.
+//
+// It fails with EINVAL for a map that is not a struct_ops map, a nil map
+// and a map of a closed object.
+func BpfMapSetAutoattach(m *BpfMap, autoattach bool) error {
+	const op = "bpf_map__set_autoattach"
+
+	if m == nil || (m.obj != nil && m.obj.closed) || !bpfMapIsStructOps(m) {
+		return &Error{Op: op, Errno: unix.EINVAL}
+	}
+	m.autoattach = autoattach
 	return nil
 }
 

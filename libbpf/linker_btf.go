@@ -366,13 +366,33 @@ func (out *linkerOutput) moveExtString(in *linkerInput, rec []byte, off int) {
 }
 
 // finalizeBTF returns the .BTF and .BTF.ext sections, 8-byte aligned, or none
-// when no input had BTF types. It works on a copy of the output BTF: it adds
-// one DATASEC per output section that had one, in section order, and the
-// .BTF.ext section names, then deduplicates the types, which rewrites the
-// type IDs of the .BTF.ext records. The string table is kept as built.
+// when no input had BTF types. It deduplicates the types of mergedBTF with
+// BtfDedup, which rewrites the type IDs of the .BTF.ext records. The string
+// table is kept as built.
 func (out *linkerOutput) finalizeBTF() ([]objelf.OutputSection, error) {
+	b, ext, err := out.mergedBTF()
+	if b == nil || err != nil {
+		return nil, err
+	}
+	if err := BtfDedup(b, &BtfDedupOpts{Ext: ext}); err != nil {
+		return nil, linkerErrorf(errnoFromError(err), "BTF dedup failed: %v", err)
+	}
+
+	secs := []objelf.OutputSection{{Name: btfSecName, Type: elf.SHT_PROGBITS, Addralign: 8, Data: b.spec.Raw()}}
+	if ext != nil {
+		secs = append(secs, objelf.OutputSection{Name: btfExtSecName, Type: elf.SHT_PROGBITS, Addralign: 8, Data: ext})
+	}
+	return secs, nil
+}
+
+// mergedBTF returns the output BTF before deduplication and its .BTF.ext
+// section, or nil when no input had BTF types. It works on a copy of the
+// output BTF: it adds one DATASEC per output section that had one, in
+// section order, and the .BTF.ext section names. The strings are unique, so
+// BtfDedup keeps the table as built.
+func (out *linkerOutput) mergedBTF() (*Btf, []byte, error) {
 	if out.btf.typeCnt() == 1 {
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	b := out.btf.clone()
@@ -384,22 +404,14 @@ func (out *linkerOutput) finalizeBTF() ([]objelf.OutputSection, error) {
 
 	ext, err := out.finalizeBTFExt(b)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	spec, err := btf.NewSpec(binary.LittleEndian, b.spec.AllTypes(), b.strs)
 	if err != nil {
-		return nil, linkerErrorf(unix.EINVAL, "%v", err)
+		return nil, nil, linkerErrorf(unix.EINVAL, "%v", err)
 	}
-	if _, err := spec.Dedup(&btf.DedupOpts{Ext: ext}); err != nil {
-		return nil, linkerErrorf(errnoFromError(err), "BTF dedup failed: %v", err)
-	}
-
-	secs := []objelf.OutputSection{{Name: btfSecName, Type: elf.SHT_PROGBITS, Addralign: 8, Data: spec.Raw()}}
-	if ext != nil {
-		secs = append(secs, objelf.OutputSection{Name: btfExtSecName, Type: elf.SHT_PROGBITS, Addralign: 8, Data: ext})
-	}
-	return secs, nil
+	return &Btf{spec: spec}, ext, nil
 }
 
 // finalizeBTFExt builds the .BTF.ext section from the records of every output

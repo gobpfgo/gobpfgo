@@ -6,6 +6,7 @@
 package sys
 
 import (
+	"bytes"
 	"errors"
 	"testing"
 
@@ -63,5 +64,17 @@ func TestProgLoadAttachFDsExclusive(t *testing.T) {
 			unix.Close(fd)
 		}
 		t.Fatalf("ProgLoad with both attach descriptors = %d, %v, want EINVAL", fd, err)
+	}
+}
+
+// TestProgBindMapAttr checks the BPF_PROG_BIND_MAP bytes: the program and
+// map descriptors and the flags at their offsets and nothing else.
+func TestProgBindMapAttr(t *testing.T) {
+	attr := &ProgBindMapAttr{ProgFD: 7, MapFD: 9, Flags: 0x11}
+
+	got := attr.Marshal()
+	want := []byte{7, 0, 0, 0, 9, 0, 0, 0, 0x11, 0, 0, 0}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("Marshal = % x, want % x", got, want)
 	}
 }

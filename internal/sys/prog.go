@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/bpf.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: bpf_prog_load
+// libbpf-symbols: bpf_prog_load, bpf_prog_bind_map
 
 //go:build linux && (amd64 || arm64)
 
@@ -237,4 +237,55 @@ func ProgLoad(attr *ProgLoadAttr, insns, license, logBuf, funcInfo, lineInfo, fd
 		return -1, err
 	}
 	return fd, nil
+}
+
+// ProgBindMapAttrSize is offsetofend(union bpf_attr, prog_bind_map) on
+// 64-bit Linux. It is the size libbpf passes to BPF_PROG_BIND_MAP.
+const ProgBindMapAttrSize = 12
+
+// Offsets inside union bpf_attr for the BPF_PROG_BIND_MAP command.
+const (
+	progBindMapOffProgFD = 0
+	progBindMapOffMapFD  = 4
+	progBindMapOffFlags  = 8
+)
+
+// ProgBindMapAttr is the BPF_PROG_BIND_MAP view of union bpf_attr.
+type ProgBindMapAttr struct {
+	ProgFD uint32
+	MapFD  uint32
+	Flags  uint32
+}
+
+// Marshal returns the bytes passed to bpf(BPF_PROG_BIND_MAP, ...).
+func (a *ProgBindMapAttr) Marshal() []byte {
+	buf := make([]byte, ProgBindMapAttrSize)
+
+	binary.NativeEndian.PutUint32(buf[progBindMapOffProgFD:], a.ProgFD)
+	binary.NativeEndian.PutUint32(buf[progBindMapOffMapFD:], a.MapFD)
+	binary.NativeEndian.PutUint32(buf[progBindMapOffFlags:], a.Flags)
+
+	return buf
+}
+
+// progBindMapFieldLayout is the Go claim about the C layout of the
+// BPF_PROG_BIND_MAP fields.
+func progBindMapFieldLayout() []fieldLayout {
+	return []fieldLayout{
+		{"prog_fd", progBindMapOffProgFD, 4},
+		{"map_fd", progBindMapOffMapFD, 4},
+		{"flags", progBindMapOffFlags, 4},
+	}
+}
+
+// ProgBindMap calls BPF_PROG_BIND_MAP, which makes the loaded program progFD
+// hold a reference to the map mapFD, as if its code used the map, so the
+// map lives as long as the program even when no descriptor of it is left.
+// Binding a map the program already uses changes nothing. flags must be 0.
+// The descriptors are passed to the kernel unchecked: a descriptor that is
+// not a program or a map is the kernel's EINVAL, a closed one its EBADF.
+// The command needs Linux 5.10.
+func ProgBindMap(progFD, mapFD int, flags uint32) error {
+	attr := &ProgBindMapAttr{ProgFD: uint32(progFD), MapFD: uint32(mapFD), Flags: flags}
+	return BPF(BPF_PROG_BIND_MAP, attr.Marshal())
 }

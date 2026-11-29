@@ -12,6 +12,7 @@
 #define F(name) {#name, offsetof(union bpf_attr, name), sizeof(((union bpf_attr *)0)->name)}
 #define FC(name) {#name, offsetof(union bpf_attr, link_create.name), sizeof(((union bpf_attr *)0)->link_create.name)}
 #define FU(name) {#name, offsetof(union bpf_attr, link_update.name), sizeof(((union bpf_attr *)0)->link_update.name)}
+#define FB(name) {#name, offsetof(union bpf_attr, prog_bind_map.name), sizeof(((union bpf_attr *)0)->prog_bind_map.name)}
 #define FR(name) {#name, offsetof(union bpf_attr, raw_tracepoint.name), sizeof(((union bpf_attr *)0)->raw_tracepoint.name)}
 #define FMAP(name) {#name, offsetof(struct bpf_map_info, name), sizeof(((struct bpf_map_info *)0)->name)}
 #define FPROG(name) {#name, offsetof(struct bpf_prog_info, name), sizeof(((struct bpf_prog_info *)0)->name)}
@@ -138,6 +139,11 @@ int oracle_layout(void) {
 		FU(flags),
 		FU(old_prog_fd),
 	};
+	static const struct oracle_field prog_bind_map_fields[] = {
+		FB(prog_fd),
+		FB(map_fd),
+		FB(flags),
+	};
 	static const struct oracle_field raw_tracepoint_fields[] = {
 		FR(name),
 		FR(prog_fd),
@@ -247,6 +253,7 @@ int oracle_layout(void) {
 	oracle_field_block(&j, "prog_load", prog_load_fields, ORACLE_ARRAY_SIZE(prog_load_fields), ORACLE_OFFSETOFEND(union bpf_attr, keyring_id));
 	oracle_field_block(&j, "link_create", link_create_fields, ORACLE_ARRAY_SIZE(link_create_fields), ORACLE_OFFSETOFEND(union bpf_attr, link_create));
 	oracle_field_block(&j, "link_update", link_update_fields, ORACLE_ARRAY_SIZE(link_update_fields), ORACLE_OFFSETOFEND(union bpf_attr, link_update));
+	oracle_field_block(&j, "prog_bind_map", prog_bind_map_fields, ORACLE_ARRAY_SIZE(prog_bind_map_fields), ORACLE_OFFSETOFEND(union bpf_attr, prog_bind_map));
 	oracle_field_block(&j, "raw_tracepoint", raw_tracepoint_fields, ORACLE_ARRAY_SIZE(raw_tracepoint_fields), ORACLE_OFFSETOFEND(union bpf_attr, raw_tracepoint));
 	oracle_field_block(&j, "map_elem", map_elem_fields, ORACLE_ARRAY_SIZE(map_elem_fields), ORACLE_OFFSETOFEND(union bpf_attr, flags));
 	oracle_field_block(&j, "map_next_key", map_next_key_fields, ORACLE_ARRAY_SIZE(map_next_key_fields), ORACLE_OFFSETOFEND(union bpf_attr, next_key));

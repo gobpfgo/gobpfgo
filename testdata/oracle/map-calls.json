@@ -1,0 +1,72 @@
+{
+  "case": "map-calls",
+  "libbpf_commit": "4f05fb027a08a8a66d03916cf6a68a91e2c720ea",
+  "libbpf_version": "1.9.0",
+  "arch": "x86_64",
+  "kernel": "6.18.63-3-lts",
+  "max_entries": {
+    "object": "map_calls.bpf.o",
+    "page_size": 4096,
+    "open": {"counts": 4, "events": 8192, "map_call.rodata": 1, ".rodata.custom": 1, "map_call.data": 1},
+    "sets": [
+      {"map": "counts", "value": 16, "errno": 0, "max_entries": 16},
+      {"map": "events", "value": 16384, "errno": 0, "max_entries": 16384},
+      {"map": "events", "value": 0, "errno": 0, "max_entries": 0},
+      {"map": "events", "value": 12288, "errno": 0, "max_entries": 16384},
+      {"map": "events", "value": 3, "errno": 0, "max_entries": 4096},
+      {"map": "events", "value": 4294967295, "errno": 0, "max_entries": 4294967295},
+      {"map": "events", "value": 5000, "errno": 0, "max_entries": 8192}
+    ],
+    "prepare_errno": 0,
+    "prepared_array": {"map": "counts", "value": 32, "errno": 16, "max_entries": 16},
+    "prepared_ringbuf": {"map": "events", "value": 4096, "errno": 16, "max_entries": 8192},
+    "kernel": {"counts": 16, "events": 8192},
+    "load_errno": 0,
+    "loaded_array": {"map": "counts", "value": 64, "errno": 16, "max_entries": 16}
+  },
+  "reuse": {
+    "reuse_errno": 0,
+    "name": "mc_reuse",
+    "max_entries": 8,
+    "set": {"map": "mc_reuse", "value": 16, "errno": 16, "max_entries": 8}
+  },
+  "autoattach": {
+    "object": "map_calls.bpf.o",
+    "maps": [
+      {"name": "counts", "autoattach": false, "set_errno": 22, "after_set": false},
+      {"name": "events", "autoattach": false, "set_errno": 22, "after_set": false},
+      {"name": "map_call.rodata", "autoattach": false, "set_errno": 22, "after_set": false},
+      {"name": ".rodata.custom", "autoattach": false, "set_errno": 22, "after_set": false},
+      {"name": "map_call.data", "autoattach": false, "set_errno": 22, "after_set": false}
+    ]
+  },
+  "autoattach_struct_ops": {
+    "object": "struct_ops.bpf.o",
+    "maps": [
+      {"name": "struct_o.bss", "autoattach": false, "set_errno": 22, "after_set": false},
+      {"name": "gobpfgo_cc", "autoattach": true, "set_errno": 0, "after_set": false},
+      {"name": "gobpfgo_cc_fl", "autoattach": true, "set_errno": 0, "after_set": false},
+      {"name": "gobpfgo_cc_off", "autoattach": true, "set_errno": 0, "after_set": false}
+    ]
+  },
+  "bind": {
+    "load_errno": 0,
+    "load_warning": "",
+    "xdp_rodata": ["map_call.data", "map_call.rodata", ".rodata.custom"],
+    "xdp_plain": ["map_call.rodata", ".rodata.custom"],
+    "manual_load_errno": 0,
+    "manual_load_warning": "",
+    "xdp_manual": ["map_call.rodata", ".rodata.custom"]
+  },
+  "bind_refused": {
+    "autocreate_errno": 0,
+    "autoload_errno": 0,
+    "load_errno": 0,
+    "load_warning": "prog 'xdp_plain': failed to bind map '.rodata': -EINVAL",
+    "xdp_rodata": [],
+    "xdp_plain": [".rodata.custom"],
+    "manual_load_errno": 0,
+    "manual_load_warning": "prog 'xdp_manual': failed to bind map '.rodata': -EINVAL",
+    "xdp_manual": [".rodata.custom"]
+  }
+}

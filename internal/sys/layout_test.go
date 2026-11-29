@@ -35,6 +35,7 @@ type layoutFixture struct {
 	ProgLoad        fixtureBlock `json:"prog_load"`
 	LinkCreate      fixtureBlock `json:"link_create"`
 	LinkUpdate      fixtureBlock `json:"link_update"`
+	ProgBindMap     fixtureBlock `json:"prog_bind_map"`
 	RawTracepoint   fixtureBlock `json:"raw_tracepoint"`
 	GetNextID       fixtureBlock `json:"get_next_id"`
 	BtfGetFDByID    fixtureBlock `json:"btf_get_fd_by_id"`
@@ -129,6 +130,11 @@ func TestLinkCreateLayout(t *testing.T) {
 func TestLinkUpdateLayout(t *testing.T) {
 	f := loadLayoutFixture(t)
 	checkLayout(t, "link_update", f.LinkUpdate, LinkUpdateAttrSize, linkUpdateFieldLayout())
+}
+
+func TestProgBindMapLayout(t *testing.T) {
+	f := loadLayoutFixture(t)
+	checkLayout(t, "prog_bind_map", f.ProgBindMap, ProgBindMapAttrSize, progBindMapFieldLayout())
 }
 
 func TestRawTracepointLayout(t *testing.T) {

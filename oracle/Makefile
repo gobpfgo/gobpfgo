@@ -7,7 +7,7 @@ CPPFLAGS += -I$(LIBBPF)/include/uapi -I$(LIBBPF)/include
 
 BUILD := build
 ORACLE := $(BUILD)/oracle
-ORACLE_SRCS := main.c json.c oracle.c layout.c attr.c open.c load.c attach.c dump.c dump_data.c ringbuf.c perfbuf.c probe.c linker.c dedup.c core.c linfo.c zip.c usdt.c usdt_notes.c kconfig.c subprog.c sanitize.c sec.c struct_ops.c placeholder.c btf_custom.c arena.c user_ringbuf.c btf_parse.c map_in_map.c live_data.c map_attrs.c prepare.c clone.c
+ORACLE_SRCS := main.c json.c oracle.c layout.c attr.c open.c load.c attach.c dump.c dump_data.c ringbuf.c perfbuf.c probe.c linker.c dedup.c core.c linfo.c zip.c usdt.c usdt_notes.c kconfig.c subprog.c sanitize.c sec.c struct_ops.c placeholder.c btf_custom.c arena.c user_ringbuf.c btf_parse.c map_in_map.c live_data.c map_attrs.c prepare.c clone.c map_calls.c
 ORACLE_HDRS := json.h oracle.h usdt_notes.h
 LIBBPF_SRC := $(BUILD)/libbpf/src
 LIBBPF_OBJ := $(BUILD)/libbpf-obj
@@ -15,6 +15,10 @@ LIBBPF_A := $(LIBBPF_OBJ)/libbpf.a
 
 # The objects whose .BTF and .BTF.ext the dedup scenario deduplicates.
 DEDUP_OBJECTS := $(addprefix ../testdata/progs/,kprobe.bpf.o dump.bpf.o core.bpf.o core_kernel.bpf.o global_data.bpf.o kconfig_types.bpf.o link_a.bpf.o link_b.bpf.o link_text_a.bpf.o link_text_b.bpf.o ringbuf.bpf.o usdt_attach.bpf.o)
+
+# The objects whose .BTF the dedup-concat scenario appends to each other
+# and deduplicates: the types they share are there once per object.
+DEDUP_CONCAT_OBJECTS := $(addprefix ../testdata/progs/,link_a.bpf.o link_b.bpf.o)
 
 # The objects whose BTF after open the sanitize scenario sanitizes.
 SANITIZE_OBJECTS := $(addprefix ../testdata/progs/,kprobe.bpf.o global_data.bpf.o kconfig_types.bpf.o link_ksyms.bpf.o subprog_arg_ctx.bpf.o sanitize_type_tag.bpf.o sanitize_enum64.bpf.o sanitize_float.bpf.o dump.bpf.o percpu.bpf.o)
@@ -24,7 +28,7 @@ SANITIZE_OBJECTS := $(addprefix ../testdata/progs/,kprobe.bpf.o global_data.bpf.
 # the \n escapes into lines.
 LINKER_KCONFIG := CONFIG_TEST=42\nCONFIG_GOBPFGO_LINKED=1234567890123\n
 
-.PHONY: all fixtures sec-fixture struct-ops-fixture placeholder-fixture btf-custom-fixture arena-fixture user-ringbuf-fixture map-in-map-fixture live-data-fixture map-attrs-fixture prepare-fixture clone-fixture load-fixture attach-fixture ringbuf-fixture perfbuf-fixture probe-fixture linker-fixture usdt-fixture subprog-fixture clean
+.PHONY: all fixtures sec-fixture struct-ops-fixture placeholder-fixture btf-custom-fixture arena-fixture user-ringbuf-fixture map-in-map-fixture live-data-fixture map-attrs-fixture prepare-fixture clone-fixture map-calls-fixture load-fixture attach-fixture ringbuf-fixture perfbuf-fixture probe-fixture linker-fixture usdt-fixture subprog-fixture clean
 
 all: $(ORACLE)
 
@@ -78,6 +82,7 @@ fixtures: $(ORACLE)
 	$(ORACLE) linfo > ../testdata/oracle/linfo.json
 	$(ORACLE) zip > ../testdata/oracle/zip.json
 	$(ORACLE) dedup $(DEDUP_OBJECTS) > ../testdata/oracle/dedup.json
+	$(ORACLE) dedup-concat $(DEDUP_CONCAT_OBJECTS) > ../testdata/oracle/dedup-concat.json
 	$(ORACLE) sanitize $(SANITIZE_OBJECTS) > ../testdata/oracle/sanitize.json
 	$(ORACLE) btf-parse > ../testdata/oracle/btf-parse.json
 
@@ -163,6 +168,12 @@ prepare-fixture: $(ORACLE)
 clone-fixture: $(ORACLE)
 	mkdir -p ../testdata/oracle
 	sudo -n $(ORACLE) clone ../testdata/progs > ../testdata/oracle/clone.json
+
+# The map-calls scenario prepares and loads map_calls.bpf.o, creates an
+# array for bpf_map__reuse_fd and loads XDP programs, so it runs as root.
+map-calls-fixture: $(ORACLE)
+	mkdir -p ../testdata/oracle
+	sudo -n $(ORACLE) map-calls ../testdata/progs > ../testdata/oracle/map-calls.json
 
 load-fixture: $(ORACLE)
 	mkdir -p ../testdata/oracle
