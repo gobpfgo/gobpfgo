@@ -27,6 +27,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"sort"
+	"syscall"
 )
 
 // Names of the DATASECs that back extern variables. The loader computes their
@@ -42,17 +43,22 @@ func isExternDatasec(name string) bool {
 	return name == KconfigSec || name == KsymsSec
 }
 
-// Header is the BTF header. The type and string offsets are relative to the
-// end of the header, not to the start of the blob.
+// Header is the BTF header. The type, layout and string offsets are
+// relative to the end of the header, not to the start of the blob.
+// LayoutOff and LayoutLen place the optional kind layout section, which
+// sits between the types and the strings; a header shorter than 32 bytes
+// has neither field, and both are 0.
 type Header struct {
-	Magic   uint16
-	Version uint8
-	Flags   uint8
-	HdrLen  uint32
-	TypeOff uint32
-	TypeLen uint32
-	StrOff  uint32
-	StrLen  uint32
+	Magic     uint16
+	Version   uint8
+	Flags     uint8
+	HdrLen    uint32
+	TypeOff   uint32
+	TypeLen   uint32
+	StrOff    uint32
+	StrLen    uint32
+	LayoutOff uint32
+	LayoutLen uint32
 }
 
 // Spec is a parsed BTF object. Types[0] is the void placeholder, so a type ID
@@ -67,6 +73,10 @@ type Spec struct {
 
 	raw       []byte
 	typeStart int
+
+	// layout is the kind layout section, kept byte for byte as parsed, or
+	// nil. Each encode writes it back between the types and the strings.
+	layout []byte
 
 	// stringsDeduped is set when every string in Strings is unique, so
 	// Dedup keeps the string table.
@@ -125,11 +135,13 @@ func NewSpec(order binary.ByteOrder, types []Type, strings []byte) (*Spec, error
 	return s, nil
 }
 
-// encode rebuilds the raw blob from the header, the types and the strings:
-// the types right after the header and the strings right after the types.
-// It refreshes each type's ID, info and offset and the header lengths, so the
-// Set methods patch the new blob. Header bytes past the string section fields
-// are kept from the old blob.
+// encode rebuilds the raw blob from the header, the types, the layout
+// section and the strings: the types right after the header, the layout
+// section, if any, unchanged right after the types, and the strings after
+// it. It refreshes each type's ID, info and offset and the header offsets
+// and lengths, so the Set methods patch the new blob. Header bytes past the
+// string section fields are kept from the old blob, which keeps a
+// layout_off without a layout section as it was, as libbpf does.
 func (s *Spec) encode() error {
 	order, ok := s.ByteOrder.(binary.AppendByteOrder)
 	if !ok {
@@ -147,14 +159,18 @@ func (s *Spec) encode() error {
 	}
 
 	hdrLen := max(int(s.Header.HdrLen), minHdrLen)
-	raw := make([]byte, hdrLen, hdrLen+len(types)+len(s.Strings))
+	raw := make([]byte, hdrLen, hdrLen+len(types)+len(s.layout)+len(s.Strings))
 	if len(s.raw) >= hdrLen {
 		copy(raw[minHdrLen:], s.raw[minHdrLen:hdrLen])
 	}
 	s.Header.HdrLen = uint32(hdrLen)
 	s.Header.TypeOff = 0
 	s.Header.TypeLen = uint32(len(types))
-	s.Header.StrOff = uint32(len(types))
+	if s.layout != nil {
+		s.Header.LayoutOff = uint32(len(types))
+		s.Header.LayoutLen = uint32(len(s.layout))
+	}
+	s.Header.StrOff = uint32(len(types) + len(s.layout))
 	s.Header.StrLen = uint32(len(s.Strings))
 
 	h, put := s.Header, s.ByteOrder
@@ -165,19 +181,33 @@ func (s *Spec) encode() error {
 	put.PutUint32(raw[12:], h.TypeLen)
 	put.PutUint32(raw[16:], h.StrOff)
 	put.PutUint32(raw[20:], h.StrLen)
+	if hdrLen >= builtHdrLen {
+		put.PutUint32(raw[hdrLayoutOff:], h.LayoutOff)
+		put.PutUint32(raw[hdrLayoutLen:], h.LayoutLen)
+	}
 
-	raw = append(append(raw, types...), s.Strings...)
+	raw = append(append(append(raw, types...), s.layout...), s.Strings...)
 	s.raw = raw
 	s.typeStart = hdrLen
-	s.Strings = raw[hdrLen+len(types):]
+	if s.layout != nil {
+		s.layout = raw[hdrLen+len(types) : hdrLen+len(types)+len(s.layout)]
+	}
+	s.Strings = raw[hdrLen+len(types)+len(s.layout):]
 	return nil
 }
 
 // Parse validates and decodes a BTF blob. order is the byte order of the ELF
-// object that contains the blob.
+// object that contains the blob. A kind layout section is kept as it is,
+// and Raw and every rebuilt blob carry it.
 //
-// Parse returns an error for a bad magic, an unsupported version, sections
-// outside the blob, truncated type records or an unknown type kind.
+// Parse returns an error for a bad magic, an unsupported version, truncated
+// type records or an unknown type kind, and an error wrapping EINVAL for
+// what libbpf refuses when it creates a BTF: sections outside the blob,
+// types that overlap the strings or are not 4-byte aligned, a layout section
+// that is not 4-byte aligned, overlaps the types or the strings or holds a
+// partial entry, a name offset outside the string table, a type that refers
+// to a type ID past the table and a FUNC that does not refer to a
+// FUNC_PROTO. The errors for names and references carry libbpf's message.
 func Parse(data []byte, order binary.ByteOrder) (*Spec, error) {
 	data = append([]byte(nil), data...)
 	hdr, sec, err := parseHeader(data, order)
@@ -192,9 +222,13 @@ func Parse(data []byte, order binary.ByteOrder) (*Spec, error) {
 		Types:          []Type{{Kind: KindVoid}},
 		raw:            data,
 		typeStart:      sec.typeStart,
+		layout:         sec.layout(data),
 		stringsDeduped: hdr.StrLen <= 1,
 	}
 	if err := s.parseTypes(data[sec.typeStart:sec.typeEnd], 1); err != nil {
+		return nil, err
+	}
+	if err := s.sanityCheck(); err != nil {
 		return nil, err
 	}
 	for i := range s.Types {
@@ -205,18 +239,28 @@ func Parse(data []byte, order binary.ByteOrder) (*Spec, error) {
 	return s, nil
 }
 
-// btfSections are the byte ranges of the type and string sections in a BTF
-// blob.
+// btfSections are the byte ranges of the type, layout and string sections
+// in a BTF blob. The layout range is empty without a layout section.
 type btfSections struct {
-	typeStart, typeEnd int
-	strStart, strEnd   int
+	typeStart, typeEnd     int
+	layoutStart, layoutEnd int
+	strStart, strEnd       int
+}
+
+// layout returns the layout section of data, or nil.
+func (sec btfSections) layout(data []byte) []byte {
+	if sec.layoutStart == sec.layoutEnd {
+		return nil
+	}
+	return data[sec.layoutStart:sec.layoutEnd]
 }
 
 // parseHeader decodes and checks the BTF header of data and returns it with
-// the bounds of the type and string sections.
+// the bounds of the type, layout and string sections. The layout fields are
+// read from a header of 32 bytes or more.
 func parseHeader(data []byte, order binary.ByteOrder) (Header, btfSections, error) {
-	if len(data) < 24 {
-		return Header{}, btfSections{}, fmt.Errorf("btf: header too short: %d bytes", len(data))
+	if len(data) < minHdrLen {
+		return Header{}, btfSections{}, fmt.Errorf("btf: header too short: %d bytes: %w", len(data), syscall.EINVAL)
 	}
 	hdr := Header{
 		Magic:   order.Uint16(data[0:]),
@@ -234,24 +278,29 @@ func parseHeader(data []byte, order binary.ByteOrder) (Header, btfSections, erro
 	if hdr.Version != 1 {
 		return Header{}, btfSections{}, fmt.Errorf("btf: unsupported version %d", hdr.Version)
 	}
-	if hdr.HdrLen < 24 || uint64(hdr.HdrLen) > uint64(len(data)) {
-		return Header{}, btfSections{}, fmt.Errorf("btf: bad header length %d", hdr.HdrLen)
+	if hdr.HdrLen < minHdrLen || uint64(hdr.HdrLen) > uint64(len(data)) {
+		return Header{}, btfSections{}, fmt.Errorf("btf: bad header length %d: %w", hdr.HdrLen, syscall.EINVAL)
 	}
-	if hdr.TypeOff%4 != 0 {
-		return Header{}, btfSections{}, fmt.Errorf("btf: type section is not aligned to 4 bytes")
+	if hdr.HdrLen >= builtHdrLen {
+		hdr.LayoutOff = order.Uint32(data[hdrLayoutOff:])
+		hdr.LayoutLen = order.Uint32(data[hdrLayoutLen:])
+	}
+	if err := checkSections(hdr, len(data)); err != nil {
+		return Header{}, btfSections{}, err
 	}
 
-	typeStart := uint64(hdr.HdrLen) + uint64(hdr.TypeOff)
-	typeEnd := typeStart + uint64(hdr.TypeLen)
-	strStart := uint64(hdr.HdrLen) + uint64(hdr.StrOff)
-	strEnd := strStart + uint64(hdr.StrLen)
-	if typeEnd > uint64(len(data)) {
-		return Header{}, btfSections{}, fmt.Errorf("btf: type section out of bounds")
+	start := int(hdr.HdrLen)
+	sec := btfSections{
+		typeStart: start + int(hdr.TypeOff),
+		typeEnd:   start + int(hdr.TypeOff) + int(hdr.TypeLen),
+		strStart:  start + int(hdr.StrOff),
+		strEnd:    start + int(hdr.StrOff) + int(hdr.StrLen),
 	}
-	if strEnd > uint64(len(data)) {
-		return Header{}, btfSections{}, fmt.Errorf("btf: string section out of bounds")
+	if hdr.LayoutLen != 0 {
+		sec.layoutStart = start + int(hdr.LayoutOff)
+		sec.layoutEnd = sec.layoutStart + int(hdr.LayoutLen)
 	}
-	return hdr, btfSections{int(typeStart), int(typeEnd), int(strStart), int(strEnd)}, nil
+	return hdr, sec, nil
 }
 
 // parseTypes decodes the type records of typeData and appends them to

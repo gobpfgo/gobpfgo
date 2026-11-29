@@ -34,13 +34,15 @@ type RingBufferSampleFunc func(ctx any, data []byte) int
 type RingBufferOpts struct{}
 
 // RingBuffer reads one or more BPF ring buffer maps through their shared
-// pages. Each ring has its own callback, like the C library.
+// pages. Each ring has its own callback, like the C library. Only
+// RingBufferNew makes a usable one: every call on a zero value, as on a
+// freed one, returns EINVAL.
 type RingBuffer struct {
 	epollFD  int
 	pageSize int
 	rings    []*ringBufferRing
 	events   []unix.EpollEvent
-	freed    bool
+	live     bool // made by RingBufferNew and not freed
 }
 
 type ringBufferRing struct {
@@ -71,13 +73,16 @@ func RingBufferNew(mapFD int, sampleFn RingBufferSampleFunc, ctx any, opts *Ring
 		unix.Close(epollFD)
 		return nil, &Error{Op: op, Errno: errnoFromError(err), Log: err.Error()}
 	}
+	rb.live = true
 	return rb, nil
 }
 
 // RingBufferFree unmaps every ring and closes the epoll descriptor. The map
-// descriptors stay owned by the caller. It is nil-safe and idempotent.
+// descriptors stay owned by the caller. It is nil-safe and idempotent, and
+// does nothing to a RingBuffer that RingBufferNew did not return, so it
+// never closes the descriptor 0 of a zero value's epoll field.
 func RingBufferFree(rb *RingBuffer) {
-	if rb == nil || rb.freed {
+	if rb == nil || !rb.live {
 		return
 	}
 	for _, ring := range rb.rings {
@@ -93,13 +98,14 @@ func RingBufferFree(rb *RingBuffer) {
 	}
 	rb.rings = nil
 	rb.events = nil
-	rb.freed = true
+	rb.live = false
 }
 
-// RingBufferAdd adds another ring buffer map to the reader.
+// RingBufferAdd adds another ring buffer map to the reader. A nil, freed
+// or zero-value reader returns EINVAL.
 func RingBufferAdd(rb *RingBuffer, mapFD int, sampleFn RingBufferSampleFunc, ctx any) error {
 	const op = "ring_buffer__add"
-	if rb == nil || rb.freed || mapFD < 0 || sampleFn == nil || rb.epollFD < 0 {
+	if rb == nil || !rb.live || mapFD < 0 || sampleFn == nil {
 		return &Error{Op: op, Errno: unix.EINVAL}
 	}
 	if err := rb.add(mapFD, sampleFn, ctx); err != nil {
@@ -156,14 +162,18 @@ func (rb *RingBuffer) add(mapFD int, sampleFn RingBufferSampleFunc, ctx any) err
 }
 
 // RingBufferPoll waits up to timeoutMS milliseconds for records and consumes
-// them. A negative timeout blocks. It returns the number of records consumed.
+// them. A negative timeout blocks. The kernel's timeout is a 32-bit int, as
+// the C library's is, so a timeout past 32 bits keeps only its low 32 bits:
+// 1<<32 does not wait and 1<<32 - 1 is -1, which blocks. It returns the
+// number of records consumed; a nil, freed or zero-value reader returns
+// EINVAL.
 func RingBufferPoll(rb *RingBuffer, timeoutMS int) (int, error) {
 	const op = "ring_buffer__poll"
-	if rb == nil || rb.freed || rb.epollFD < 0 {
+	if rb == nil || !rb.live {
 		return 0, &Error{Op: op, Errno: unix.EINVAL}
 	}
 
-	ready, err := unix.EpollWait(rb.epollFD, rb.events, timeoutMS)
+	ready, err := unix.EpollWait(rb.epollFD, rb.events, epollTimeout(timeoutMS))
 	if err != nil {
 		return 0, &Error{Op: op, Errno: errnoFromError(err)}
 	}
@@ -186,10 +196,11 @@ func RingBufferPoll(rb *RingBuffer, timeoutMS int) (int, error) {
 	return total, nil
 }
 
-// RingBufferConsume consumes every available record without waiting.
+// RingBufferConsume consumes every available record without waiting. A
+// nil, freed or zero-value reader returns EINVAL.
 func RingBufferConsume(rb *RingBuffer) (int, error) {
 	const op = "ring_buffer__consume"
-	if rb == nil || rb.freed {
+	if rb == nil || !rb.live {
 		return 0, &Error{Op: op, Errno: unix.EINVAL}
 	}
 
@@ -208,9 +219,10 @@ func RingBufferConsume(rb *RingBuffer) (int, error) {
 }
 
 // RingBufferConsumeN consumes at most n records across the registered rings.
+// A negative n and a nil, freed or zero-value reader return EINVAL.
 func RingBufferConsumeN(rb *RingBuffer, n int) (int, error) {
 	const op = "ring_buffer__consume_n"
-	if rb == nil || rb.freed || n < 0 {
+	if rb == nil || !rb.live || n < 0 {
 		return 0, &Error{Op: op, Errno: unix.EINVAL}
 	}
 	if n == 0 {
@@ -231,12 +243,20 @@ func RingBufferConsumeN(rb *RingBuffer, n int) (int, error) {
 	return total, nil
 }
 
-// RingBufferEpollFD returns the epoll descriptor, or -1 after free.
+// RingBufferEpollFD returns the epoll descriptor, or -1 after free and for
+// a nil or zero-value reader.
 func RingBufferEpollFD(rb *RingBuffer) int {
-	if rb == nil || rb.freed {
+	if rb == nil || !rb.live {
 		return -1
 	}
 	return rb.epollFD
+}
+
+// epollTimeout returns timeoutMS as the C int timeout the kernel's
+// epoll_wait takes: a value past 32 bits keeps its low 32 bits, as a C
+// caller's value does when it becomes libbpf's int timeout_ms.
+func epollTimeout(timeoutMS int) int {
+	return int(int32(timeoutMS))
 }
 
 // process consumes records from one ring up to limit.

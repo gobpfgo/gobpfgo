@@ -7,7 +7,7 @@ CPPFLAGS += -I$(LIBBPF)/include/uapi -I$(LIBBPF)/include
 
 BUILD := build
 ORACLE := $(BUILD)/oracle
-ORACLE_SRCS := main.c json.c oracle.c layout.c attr.c open.c load.c attach.c dump.c dump_data.c ringbuf.c perfbuf.c probe.c linker.c dedup.c core.c linfo.c zip.c usdt.c usdt_notes.c kconfig.c subprog.c sanitize.c sec.c struct_ops.c placeholder.c btf_custom.c arena.c user_ringbuf.c
+ORACLE_SRCS := main.c json.c oracle.c layout.c attr.c open.c load.c attach.c dump.c dump_data.c ringbuf.c perfbuf.c probe.c linker.c dedup.c core.c linfo.c zip.c usdt.c usdt_notes.c kconfig.c subprog.c sanitize.c sec.c struct_ops.c placeholder.c btf_custom.c arena.c user_ringbuf.c btf_parse.c
 ORACLE_HDRS := json.h oracle.h usdt_notes.h
 LIBBPF_SRC := $(BUILD)/libbpf/src
 LIBBPF_OBJ := $(BUILD)/libbpf-obj
@@ -58,6 +58,7 @@ fixtures: $(ORACLE)
 	$(ORACLE) open ../testdata/progs/subprog_hidden.bpf.o > ../testdata/oracle/open-subprog-hidden.json
 	$(ORACLE) open ../testdata/progs/subprog_arg_ctx.bpf.o > ../testdata/oracle/open-subprog-arg-ctx.json
 	$(ORACLE) open ../testdata/progs/percpu.bpf.o > ../testdata/oracle/open-percpu.json
+	$(ORACLE) open ../testdata/progs/ringbuf_size.bpf.o > ../testdata/oracle/open-ringbuf-size.json
 	$(ORACLE) kconfig ../testdata/progs/kconfig_types.bpf.o > ../testdata/oracle/kconfig.json
 	$(ORACLE) dump ../testdata/progs/dump.bpf.o > ../testdata/oracle/dump.txt
 	$(ORACLE) dump-decl ../testdata/progs/dump.bpf.o > ../testdata/oracle/dump-decl.txt
@@ -76,6 +77,7 @@ fixtures: $(ORACLE)
 	$(ORACLE) zip > ../testdata/oracle/zip.json
 	$(ORACLE) dedup $(DEDUP_OBJECTS) > ../testdata/oracle/dedup.json
 	$(ORACLE) sanitize $(SANITIZE_OBJECTS) > ../testdata/oracle/sanitize.json
+	$(ORACLE) btf-parse > ../testdata/oracle/btf-parse.json
 
 # The section-definition scenario only opens sec_def.bpf.o, and
 # sec_manual_struct_ops.bpf.o, which libbpf refuses to open, and needs no

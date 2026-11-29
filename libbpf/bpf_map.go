@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: bpf_map__name, bpf_map__is_internal, bpf_map__type, bpf_map__key_size, bpf_map__value_size, bpf_map__max_entries, bpf_map__map_flags, bpf_map__btf_key_type_id, bpf_map__btf_value_type_id, bpf_map__pin_path, bpf_map__fd, bpf_map__autocreate, bpf_map__set_autocreate, bpf_map__lookup_elem, bpf_map__update_elem, bpf_map__delete_elem, bpf_map__lookup_and_delete_elem, bpf_map__get_next_key, bpf_map__initial_value, bpf_map__set_initial_value, validate_map_op, map_is_created
+// libbpf-symbols: bpf_map__name, bpf_map__is_internal, bpf_map__type, bpf_map__key_size, bpf_map__value_size, bpf_map__max_entries, bpf_map__map_flags, bpf_map__btf_key_type_id, bpf_map__btf_value_type_id, bpf_map__pin_path, bpf_map__fd, bpf_map__autocreate, bpf_map__set_autocreate, bpf_map__lookup_elem, bpf_map__update_elem, bpf_map__delete_elem, bpf_map__lookup_and_delete_elem, bpf_map__get_next_key, bpf_map__initial_value, bpf_map__set_initial_value, validate_map_op, map_is_created, map_is_ringbuf, adjust_ringbuf_sz
 
 package libbpf
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/gobpfgo/gobpfgo/internal/sys"
 	"golang.org/x/sys/unix"
@@ -131,12 +132,48 @@ func BpfMapValueSize(m *BpfMap) uint32 {
 	return m.valueSize
 }
 
-// BpfMapMaxEntries returns the maximum number of entries.
+// BpfMapMaxEntries returns the maximum number of entries. For a ring buffer
+// or user ring buffer map it is the size the open rounded the declared one
+// up to: the smallest power-of-2 multiple of the page size that holds it.
 func BpfMapMaxEntries(m *BpfMap) uint32 {
 	if m == nil {
 		return 0
 	}
 	return m.maxEntries
+}
+
+// mapIsRingbuf reports whether mapType is a ring buffer or a user ring
+// buffer, whose size the kernel requires to be a power-of-2 multiple of the
+// page size.
+func mapIsRingbuf(mapType BpfMapType) bool {
+	return mapType == BPF_MAP_TYPE_RINGBUF || mapType == BPF_MAP_TYPE_USER_RINGBUF
+}
+
+// adjustRingbufSz returns the max_entries the open gives a ring buffer map
+// declared with sz bytes, on a machine with pages of pageSize bytes, a
+// power of two. A power-of-2 multiple of pageSize stays as it is, and so
+// does 0, so the kernel refuses a map whose size was never set. Any other
+// size becomes the smallest power-of-2 multiple of pageSize larger than
+// it. A size larger than every such multiple that fits in 32 bits stays as
+// it is, for the kernel to refuse.
+func adjustRingbufSz(sz, pageSize uint32) uint32 {
+	if sz == 0 {
+		return 0
+	}
+	if sz%pageSize == 0 && isPowOf2(sz/pageSize) {
+		return sz
+	}
+	for mul := uint32(1); mul <= math.MaxUint32/pageSize; mul <<= 1 {
+		if mul*pageSize > sz {
+			return mul * pageSize
+		}
+	}
+	return sz
+}
+
+// isPowOf2 reports whether x is a power of two.
+func isPowOf2(x uint32) bool {
+	return x != 0 && x&(x-1) == 0
 }
 
 // BpfMapMapFlags returns the BPF_F_* flags from the map definition.

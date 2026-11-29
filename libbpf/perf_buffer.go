@@ -33,7 +33,9 @@ type PerfBufferOpts struct {
 }
 
 // PerfBuffer reads a BPF_MAP_TYPE_PERF_EVENT_ARRAY map through one perf event
-// ring per online CPU. The map descriptor stays owned by the caller.
+// ring per online CPU. The map descriptor stays owned by the caller. Only
+// PerfBufferNew makes a usable one: every call on a zero value, as on a
+// freed one, returns EINVAL.
 type PerfBuffer struct {
 	sampleFn PerfBufferSampleFunc
 	lostFn   PerfBufferLostFunc
@@ -44,7 +46,7 @@ type PerfBuffer struct {
 	epollFD  int
 	cpuBufs  []*perfBufferCPUBuf
 	events   []unix.EpollEvent
-	freed    bool
+	live     bool // made by PerfBufferNew and not freed
 }
 
 // perfBufferCPUBuf is one CPU's perf event descriptor and mapping. base holds
@@ -97,7 +99,7 @@ func PerfBufferNew(mapFD int, pageCnt int, sampleFn PerfBufferSampleFunc, lostFn
 
 	cpuCnt := libbpfNumPossibleCPUs()
 	if cpuCnt < 0 {
-		PerfBufferFree(pb)
+		pb.release()
 		return nil, &Error{Op: op, Errno: syscall.Errno(-cpuCnt)}
 	}
 	if maxEntries > 0 && int(maxEntries) < cpuCnt {
@@ -106,7 +108,7 @@ func PerfBufferNew(mapFD int, pageCnt int, sampleFn PerfBufferSampleFunc, lostFn
 
 	online, err := readCPUMaskFile("/sys/devices/system/cpu/online")
 	if err != nil {
-		PerfBufferFree(pb)
+		pb.release()
 		return nil, &Error{Op: op, Errno: errnoFromError(err)}
 	}
 
@@ -119,10 +121,11 @@ func PerfBufferNew(mapFD int, pageCnt int, sampleFn PerfBufferSampleFunc, lostFn
 	}
 	pb.events = make([]unix.EpollEvent, 0, cpuCnt)
 	if err := pb.openCPUBuffers(mapFD, &attr, cpuCnt, online); err != nil {
-		PerfBufferFree(pb)
+		pb.release()
 		return nil, &Error{Op: op, Errno: errnoFromError(err)}
 	}
 
+	pb.live = true
 	return pb, nil
 }
 
@@ -199,12 +202,20 @@ func (pb *PerfBuffer) openCPUBuf(attr *unix.PerfEventAttr, cpu, mapKey int) (*pe
 
 // PerfBufferFree unmaps every ring, disables and closes the perf events,
 // removes their entries from the map and closes the epoll descriptor. The map
-// descriptor stays owned by the caller. It is nil-safe and idempotent.
+// descriptor stays owned by the caller. It is nil-safe and idempotent, and
+// does nothing to a PerfBuffer that PerfBufferNew did not return, so it
+// never closes the descriptor 0 of a zero value's epoll field.
 func PerfBufferFree(pb *PerfBuffer) {
-	if pb == nil || pb.freed {
+	if pb == nil || !pb.live {
 		return
 	}
+	pb.release()
+	pb.live = false
+}
 
+// release frees whatever CPU buffers are open and closes the epoll
+// descriptor, also for a buffer PerfBufferNew is still building.
+func (pb *PerfBuffer) release() {
 	for _, cpuBuf := range pb.cpuBufs {
 		if cpuBuf == nil {
 			continue
@@ -218,7 +229,6 @@ func PerfBufferFree(pb *PerfBuffer) {
 	}
 	pb.cpuBufs = nil
 	pb.events = nil
-	pb.freed = true
 }
 
 // freePerfBufferCPUBuf disables and closes the perf event and releases its
@@ -233,15 +243,18 @@ func freePerfBufferCPUBuf(cpuBuf *perfBufferCPUBuf) {
 }
 
 // PerfBufferPoll waits up to timeoutMS milliseconds for records and reads
-// them. A negative timeout blocks. It returns the number of CPU buffers that
-// had records, like the C library.
+// them. A negative timeout blocks. The kernel's timeout is a 32-bit int, as
+// the C library's is, so a timeout past 32 bits keeps only its low 32 bits:
+// 1<<32 does not wait and 1<<32 - 1 is -1, which blocks. It returns the
+// number of CPU buffers that had records, like the C library; a nil, freed
+// or zero-value buffer returns EINVAL.
 func PerfBufferPoll(pb *PerfBuffer, timeoutMS int) (int, error) {
 	const op = "perf_buffer__poll"
-	if pb == nil || pb.freed || pb.epollFD < 0 {
+	if pb == nil || !pb.live {
 		return 0, &Error{Op: op, Errno: unix.EINVAL}
 	}
 
-	ready, err := unix.EpollWait(pb.epollFD, pb.events, timeoutMS)
+	ready, err := unix.EpollWait(pb.epollFD, pb.events, epollTimeout(timeoutMS))
 	if err != nil {
 		return 0, &Error{Op: op, Errno: errnoFromError(err)}
 	}
@@ -258,10 +271,11 @@ func PerfBufferPoll(pb *PerfBuffer, timeoutMS int) (int, error) {
 	return ready, nil
 }
 
-// PerfBufferConsume reads every available record without waiting.
+// PerfBufferConsume reads every available record without waiting. A nil,
+// freed or zero-value buffer returns EINVAL.
 func PerfBufferConsume(pb *PerfBuffer) error {
 	const op = "perf_buffer__consume"
-	if pb == nil || pb.freed {
+	if pb == nil || !pb.live {
 		return &Error{Op: op, Errno: unix.EINVAL}
 	}
 
@@ -291,7 +305,7 @@ func PerfBufferConsumeBuffer(pb *PerfBuffer, bufIdx int) error {
 
 // PerfBufferBufferCnt returns the number of CPU buffers the reader opened.
 func PerfBufferBufferCnt(pb *PerfBuffer) int {
-	if pb == nil || pb.freed {
+	if pb == nil || !pb.live {
 		return 0
 	}
 	return len(pb.cpuBufs)
@@ -319,9 +333,10 @@ func PerfBufferBuffer(pb *PerfBuffer, bufIdx int) ([]byte, int, error) {
 	return cpuBuf.base, pb.mmapSize, nil
 }
 
-// PerfBufferEpollFD returns the epoll descriptor, or -1 after free.
+// PerfBufferEpollFD returns the epoll descriptor, or -1 after free and for
+// a nil or zero-value buffer.
 func PerfBufferEpollFD(pb *PerfBuffer) int {
-	if pb == nil || pb.freed {
+	if pb == nil || !pb.live {
 		return -1
 	}
 	return pb.epollFD
@@ -329,7 +344,7 @@ func PerfBufferEpollFD(pb *PerfBuffer) int {
 
 // cpuBuf returns one CPU buffer or the errno the C accessors report.
 func (pb *PerfBuffer) cpuBuf(bufIdx int) (*perfBufferCPUBuf, error) {
-	if pb == nil || pb.freed || bufIdx < 0 || bufIdx >= len(pb.cpuBufs) {
+	if pb == nil || !pb.live || bufIdx < 0 || bufIdx >= len(pb.cpuBufs) {
 		return nil, unix.EINVAL
 	}
 	if pb.cpuBufs[bufIdx] == nil {

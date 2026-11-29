@@ -11,6 +11,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 static void map_json(struct json *j, const struct bpf_map *map) {
 	json_obj_begin_compact(j, NULL);
@@ -34,6 +35,23 @@ static void program_json(struct json *j, const struct bpf_program *prog) {
 	json_str(j, "section", bpf_program__section_name(prog));
 	json_u64(j, "insn_cnt", bpf_program__insn_cnt(prog));
 	json_obj_end(j);
+}
+
+/*
+ * has_ring_map reports whether the object has a ring buffer or user ring
+ * buffer map, whose max_entries the open rounds up to a power-of-2 multiple
+ * of the page size.
+ */
+static bool has_ring_map(const struct bpf_object *obj) {
+	struct bpf_map *map;
+
+	bpf_object__for_each_map(map, obj) {
+		enum bpf_map_type type = bpf_map__type(map);
+
+		if (type == BPF_MAP_TYPE_RINGBUF || type == BPF_MAP_TYPE_USER_RINGBUF)
+			return true;
+	}
+	return false;
 }
 
 /*
@@ -113,6 +131,8 @@ int oracle_open(const char *path) {
 
 	json_str(&j, "object", oracle_basename(path));
 	json_str(&j, "object_name", bpf_object__name(obj));
+	if (has_ring_map(obj))
+		json_u32(&j, "page_size", (uint32_t)sysconf(_SC_PAGE_SIZE));
 
 	json_arr_begin(&j, "maps");
 	for (map = bpf_object__next_map(obj, NULL); map; map = bpf_object__next_map(obj, map))

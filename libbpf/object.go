@@ -457,7 +457,9 @@ func variableOffsets(syms map[string]elf.Symbol) map[string]uint32 {
 }
 
 // parseMaps turns the .maps BTF data section into map specs. Each variable's
-// struct members encode the map type, sizes and key and value types.
+// struct members encode the map type, sizes and key and value types. A ring
+// buffer or user ring buffer map gets its max_entries rounded as
+// adjustRingbufSz describes.
 func parseMaps(spec *btf.Spec) ([]*BpfMap, error) {
 	ds := spec.Find(".maps", btf.KindDatasec)
 	if ds == nil {
@@ -485,6 +487,11 @@ func parseMaps(spec *btf.Spec) ([]*BpfMap, error) {
 		m := &BpfMap{name: v.Name, symbolName: v.Name, autocreate: true, fd: -1}
 		if err := fillMapDef(spec, st, m); err != nil {
 			return nil, fmt.Errorf("map %s: %w", v.Name, err)
+		}
+		// The open rounds a ring buffer's size; the linker compares the
+		// sizes as declared, so fillMapDef, which it shares, does not.
+		if mapIsRingbuf(m.mapType) {
+			m.maxEntries = adjustRingbufSz(m.maxEntries, uint32(unix.Getpagesize()))
 		}
 		maps = append(maps, m)
 	}

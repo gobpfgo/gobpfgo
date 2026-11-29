@@ -49,7 +49,8 @@ func MergeSplit(base, module *Spec) (*Spec, error) {
 // and String resolve the base part through base, while Types holds only the
 // void placeholder and the module's own types, and Find searches only those.
 // StartID returns the ID of the first own type. Raw returns nil, and the
-// spec cannot be deduplicated or modified.
+// spec cannot be deduplicated or modified. data is checked as Parse checks
+// a blob, with type IDs and string offsets that may be the base's.
 func ParseSplit(data []byte, order binary.ByteOrder, base *Spec) (*Spec, error) {
 	if base == nil || len(base.Types) == 0 {
 		return nil, fmt.Errorf("btf: split BTF without a base")
@@ -65,12 +66,16 @@ func ParseSplit(data []byte, order binary.ByteOrder, base *Spec) (*Spec, error) 
 		ByteOrder:   order,
 		Strings:     data[sec.strStart:sec.strEnd],
 		Types:       []Type{{Kind: KindVoid}},
+		layout:      sec.layout(data),
 		mergedSplit: true,
 		base:        base,
 		startID:     uint32(len(base.Types)),
 		startStrOff: uint32(len(base.Strings)),
 	}
 	if err := s.parseTypes(data[sec.typeStart:sec.typeEnd], s.startID); err != nil {
+		return nil, err
+	}
+	if err := s.sanityCheck(); err != nil {
 		return nil, err
 	}
 	for i := 1; i < len(s.Types); i++ {

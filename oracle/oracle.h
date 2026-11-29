@@ -59,6 +59,7 @@ int oracle_placeholder(const char *path);
 int oracle_btf_custom(const char *dir);
 int oracle_arena(const char *dir);
 int oracle_user_ringbuf(const char *path);
+int oracle_btf_parse(void);
 
 void oracle_meta(struct json *j, const struct oracle_meta *meta);
 void oracle_field_block(struct json *j, const char *name, const struct oracle_field *fields, size_t count, size_t size);
