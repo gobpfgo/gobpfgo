@@ -64,11 +64,13 @@ const (
 	mapInfoOffBtfVmlinuxValueTypeID = 44
 	mapInfoOffBtfKeyTypeID          = 68
 	mapInfoOffBtfValueTypeID        = 72
+	mapInfoOffMapExtra              = 80
 )
 
 // MapInfo is the map metadata returned by BPF_OBJ_GET_INFO_BY_FD.
 // BtfVmlinuxValueTypeID is the kernel BTF type of a struct_ops map's value,
-// and 0 for other maps.
+// and 0 for other maps. MapExtra is the map_extra the map was created with,
+// and 0 on a kernel older than 5.16, which does not report it.
 type MapInfo struct {
 	Type                  uint32
 	ID                    uint32
@@ -80,6 +82,7 @@ type MapInfo struct {
 	BtfVmlinuxValueTypeID uint32
 	BtfKeyTypeID          uint32
 	BtfValueTypeID        uint32
+	MapExtra              uint64
 }
 
 func mapInfoFieldLayout() []fieldLayout {
@@ -94,6 +97,7 @@ func mapInfoFieldLayout() []fieldLayout {
 		{"btf_vmlinux_value_type_id", mapInfoOffBtfVmlinuxValueTypeID, 4},
 		{"btf_key_type_id", mapInfoOffBtfKeyTypeID, 4},
 		{"btf_value_type_id", mapInfoOffBtfValueTypeID, 4},
+		{"map_extra", mapInfoOffMapExtra, 8},
 	}
 }
 
@@ -317,6 +321,7 @@ func MapInfoByFD(fd int) (*MapInfo, error) {
 		BtfVmlinuxValueTypeID: binary.NativeEndian.Uint32(buf[mapInfoOffBtfVmlinuxValueTypeID:]),
 		BtfKeyTypeID:          binary.NativeEndian.Uint32(buf[mapInfoOffBtfKeyTypeID:]),
 		BtfValueTypeID:        binary.NativeEndian.Uint32(buf[mapInfoOffBtfValueTypeID:]),
+		MapExtra:              binary.NativeEndian.Uint64(buf[mapInfoOffMapExtra:]),
 	}, nil
 }
 

@@ -190,7 +190,8 @@
       {"name": "name", "offset": 24, "size": 16},
       {"name": "btf_vmlinux_value_type_id", "offset": 44, "size": 4},
       {"name": "btf_key_type_id", "offset": 68, "size": 4},
-      {"name": "btf_value_type_id", "offset": 72, "size": 4}
+      {"name": "btf_value_type_id", "offset": 72, "size": 4},
+      {"name": "map_extra", "offset": 80, "size": 8}
     ]
   },
   "prog_info": {

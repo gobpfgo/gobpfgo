@@ -8,7 +8,7 @@ C_SRCS := bench/bench.c oracle/main.c oracle/json.c oracle/oracle.c oracle/layou
 	oracle/usdt_notes.c oracle/kconfig.c oracle/subprog.c oracle/sanitize.c \
 	oracle/sec.c oracle/struct_ops.c oracle/placeholder.c oracle/btf_custom.c \
 	oracle/arena.c oracle/user_ringbuf.c oracle/btf_parse.c oracle/map_in_map.c \
-	oracle/live_data.c \
+	oracle/live_data.c oracle/map_attrs.c \
 	testdata/progs/kprobe.bpf.c testdata/progs/core.bpf.c \
 	testdata/progs/core_kernel.bpf.c testdata/progs/core_missing.bpf.c \
 	testdata/progs/core_module.bpf.c testdata/progs/core_module_target.bpf.c \
@@ -61,7 +61,9 @@ C_SRCS := bench/bench.c oracle/main.c oracle/json.c oracle/oracle.c oracle/layou
 	testdata/progs/dump_data.bpf.c testdata/progs/xdp_update.bpf.c \
 	testdata/progs/user_ringbuf.bpf.c testdata/progs/ringbuf_size.bpf.c \
 	testdata/progs/map_in_map.bpf.c testdata/progs/map_in_map_bad_inner.bpf.c \
-	testdata/progs/map_in_map_errors.bpf.c testdata/progs/live_data.bpf.c
+	testdata/progs/map_in_map_errors.bpf.c testdata/progs/live_data.bpf.c \
+	testdata/progs/map_pin.bpf.c testdata/progs/map_pin_mismatch.bpf.c \
+	testdata/progs/map_attrs.bpf.c testdata/progs/map_attrs_errors.bpf.c
 C_HDRS := oracle/json.h oracle/oracle.h oracle/usdt_notes.h \
 	testdata/progs/module_target.h testdata/progs/tcp_cc.h
 

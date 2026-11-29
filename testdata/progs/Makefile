@@ -19,6 +19,11 @@ MIM_ERROR_CASES := not_last hash value_size sized not_ptr inner_int \
 	prog_struct nested inner_untyped inner_pinned
 MIM_ERROR_OBJS := $(MIM_ERROR_CASES:%=map_in_map_err_%.bpf.o)
 
+# The pinning, numa_node and map_extra members libbpf refuses at open: one
+# object per case of map_attrs_errors.bpf.c, built with -DMA_CASE_<case>.
+MA_ERROR_CASES := pinning_value numa_ulong extra_int extra_pair extra_ptr
+MA_ERROR_OBJS := $(MA_ERROR_CASES:%=map_attrs_err_%.bpf.o)
+
 # v1 selects the legacy atomic encoding. Newer CPUs emit the BPF_ATOMIC
 # fetch-add form, which the 5.10 floor rejects with reserved fields.
 BPF_OBJS := kprobe.bpf.o core.bpf.o core_kernel.bpf.o core_missing.bpf.o \
@@ -47,7 +52,9 @@ BPF_OBJS := kprobe.bpf.o core.bpf.o core_kernel.bpf.o core_missing.bpf.o \
 	btf_custom.bpf.o arena.bpf.o arena_no_map.bpf.o arena_two_maps.bpf.o \
 	arena_bad_reloc.bpf.o arena_small.bpf.o arena_named.bpf.o dump_data.bpf.o \
 	xdp_update.bpf.o user_ringbuf.bpf.o ringbuf_size.bpf.o map_in_map.bpf.o \
-	map_in_map_bad_inner.bpf.o live_data.bpf.o $(MIM_ERROR_OBJS) $(TARGET_OBJS)
+	map_in_map_bad_inner.bpf.o live_data.bpf.o map_pin.bpf.o \
+	map_pin_mismatch.bpf.o map_attrs.bpf.o $(MIM_ERROR_OBJS) \
+	$(MA_ERROR_OBJS) $(TARGET_OBJS)
 
 # A big-endian build of kprobe.bpf.c, for the linker's refusal of
 # big-endian input: libbpf's linker would write a big-endian object.
@@ -81,6 +88,12 @@ all: $(BPF_OBJS) $(BPFEB_OBJS)
 $(MIM_ERROR_OBJS): map_in_map_err_%.bpf.o: map_in_map_errors.bpf.c
 	$(CLANG) -O2 -g -target bpf -mcpu=v1 -D__TARGET_ARCH_x86 \
 		-DMIM_CASE_$* -fdebug-compilation-dir=$(DEBUG_DIR) \
+		-I$(LIBBPF)/include/uapi -I$(LIBBPF)/src \
+		-c $< -o $@
+
+$(MA_ERROR_OBJS): map_attrs_err_%.bpf.o: map_attrs_errors.bpf.c
+	$(CLANG) -O2 -g -target bpf -mcpu=v1 -D__TARGET_ARCH_x86 \
+		-DMA_CASE_$* -fdebug-compilation-dir=$(DEBUG_DIR) \
 		-I$(LIBBPF)/include/uapi -I$(LIBBPF)/src \
 		-c $< -o $@
 

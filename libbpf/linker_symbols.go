@@ -289,10 +289,10 @@ func linkerMapDef(spec *btf.Spec, id uint32, name string) (*BpfMap, error) {
 }
 
 // mapDefsMatch compares the map type, key and value sizes and BTF types,
-// max_entries and map_flags of two definitions, and whether both have an
-// inner map; when they do, the inner maps' definitions are compared the
-// same way, under the name with ".inner". The parser does not read
-// numa_node or pinning, so they are not compared.
+// max_entries, map_flags, numa_node and pinning of two definitions, and
+// whether both have an inner map; when they do, the inner maps' definitions
+// are compared the same way, under the name with ".inner". map_extra is not
+// compared.
 func mapDefsMatch(name string, mainSpec *btf.Spec, main *BpfMap, extraSpec *btf.Spec, extra *BpfMap) error {
 	reason := ""
 	switch {
@@ -314,6 +314,10 @@ func mapDefsMatch(name string, mainSpec *btf.Spec, main *BpfMap, extraSpec *btf.
 		reason = "max_entries"
 	case main.mapFlags != extra.mapFlags:
 		reason = "map_flags"
+	case main.numaNode != extra.numaNode:
+		reason = "numa_node"
+	case main.pinning != extra.pinning:
+		reason = "pinning"
 	case (main.innerMap != nil) != (extra.innerMap != nil):
 		reason = "inner map"
 	case main.innerMap != nil:

@@ -91,18 +91,7 @@ func checkOpenFixture(t *testing.T, obj *BpfObject, f openFixture) {
 		if m == nil {
 			t.Fatalf("object has %d maps, want %d", i, len(f.Maps))
 		}
-		got := openFixtureMap{
-			Name:           BpfMapName(m),
-			Type:           uint32(BpfMapTypeOf(m)),
-			KeySize:        BpfMapKeySize(m),
-			ValueSize:      BpfMapValueSize(m),
-			MaxEntries:     BpfMapMaxEntries(m),
-			MapFlags:       BpfMapMapFlags(m),
-			BtfKeyTypeID:   BpfMapBtfKeyTypeID(m),
-			BtfValueTypeID: BpfMapBtfValueTypeID(m),
-			PinPath:        BpfMapPinPath(m),
-		}
-		if got != want {
+		if got := openFixtureMapOf(m); got != want {
 			t.Errorf("map %d = %+v, want %+v", i, got, want)
 		}
 		m = BpfObjectNextMap(obj, m)

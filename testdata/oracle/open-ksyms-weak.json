@@ -6,7 +6,7 @@
   "object": "link_ksyms_weak.bpf.o",
   "object_name": "link_ksyms_weak",
   "maps": [
-    {"name": "link_ksy.bss", "type": 2, "key_size": 4, "value_size": 32, "max_entries": 1, "map_flags": 1024, "btf_key_type_id": 0, "btf_value_type_id": 20, "pin_path": ""}
+    {"name": "link_ksy.bss", "type": 2, "key_size": 4, "value_size": 32, "max_entries": 1, "map_flags": 1024, "btf_key_type_id": 0, "btf_value_type_id": 20, "pin_path": "", "numa_node": 0, "map_extra": 0}
   ],
   "programs": [
     {"name": "handle_ksyms_weak", "type": 2, "expected_attach_type": 0, "section": "kprobe/do_sys_openat2", "insn_cnt": 26}

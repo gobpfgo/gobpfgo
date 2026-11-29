@@ -20,11 +20,11 @@ import (
 // The call reads the map info from fd, duplicates fd with O_CLOEXEC to a
 // number from 3 up, moves the duplicate onto the map's descriptor number
 // with dup3 and closes it, and copies the type, key and value sizes, max
-// entries, flags and BTF ids from the reused map. The map's descriptor
-// number does not change: before the load it is the placeholder the open
-// created, which now refers to the reused map. BpfObjectLoad then skips
-// creating this map and uses the reused one. The caller keeps ownership of
-// fd; the map's descriptor is closed with the object.
+// entries, flags, BTF ids and map_extra from the reused map. The map's
+// descriptor number does not change: before the load it is the placeholder
+// the open created, which now refers to the reused map. BpfObjectLoad then
+// skips creating this map and uses the reused one. The caller keeps
+// ownership of fd; the map's descriptor is closed with the object.
 //
 // Call it after BpfObjectOpenFile and before BpfObjectLoad. After a
 // successful load the reused map takes the map's descriptor number in the
@@ -66,6 +66,7 @@ func BpfMapReuseFD(m *BpfMap, fd int) error {
 	m.mapFlags = info.MapFlags
 	m.btfKeyTypeID = info.BtfKeyTypeID
 	m.btfValueTypeID = info.BtfValueTypeID
+	m.mapExtra = info.MapExtra
 
 	return nil
 }

@@ -7,7 +7,7 @@ CPPFLAGS += -I$(LIBBPF)/include/uapi -I$(LIBBPF)/include
 
 BUILD := build
 ORACLE := $(BUILD)/oracle
-ORACLE_SRCS := main.c json.c oracle.c layout.c attr.c open.c load.c attach.c dump.c dump_data.c ringbuf.c perfbuf.c probe.c linker.c dedup.c core.c linfo.c zip.c usdt.c usdt_notes.c kconfig.c subprog.c sanitize.c sec.c struct_ops.c placeholder.c btf_custom.c arena.c user_ringbuf.c btf_parse.c map_in_map.c live_data.c
+ORACLE_SRCS := main.c json.c oracle.c layout.c attr.c open.c load.c attach.c dump.c dump_data.c ringbuf.c perfbuf.c probe.c linker.c dedup.c core.c linfo.c zip.c usdt.c usdt_notes.c kconfig.c subprog.c sanitize.c sec.c struct_ops.c placeholder.c btf_custom.c arena.c user_ringbuf.c btf_parse.c map_in_map.c live_data.c map_attrs.c
 ORACLE_HDRS := json.h oracle.h usdt_notes.h
 LIBBPF_SRC := $(BUILD)/libbpf/src
 LIBBPF_OBJ := $(BUILD)/libbpf-obj
@@ -24,7 +24,7 @@ SANITIZE_OBJECTS := $(addprefix ../testdata/progs/,kprobe.bpf.o global_data.bpf.
 # the \n escapes into lines.
 LINKER_KCONFIG := CONFIG_TEST=42\nCONFIG_GOBPFGO_LINKED=1234567890123\n
 
-.PHONY: all fixtures sec-fixture struct-ops-fixture placeholder-fixture btf-custom-fixture arena-fixture user-ringbuf-fixture map-in-map-fixture live-data-fixture load-fixture attach-fixture ringbuf-fixture perfbuf-fixture probe-fixture linker-fixture usdt-fixture subprog-fixture clean
+.PHONY: all fixtures sec-fixture struct-ops-fixture placeholder-fixture btf-custom-fixture arena-fixture user-ringbuf-fixture map-in-map-fixture live-data-fixture map-attrs-fixture load-fixture attach-fixture ringbuf-fixture perfbuf-fixture probe-fixture linker-fixture usdt-fixture subprog-fixture clean
 
 all: $(ORACLE)
 
@@ -59,6 +59,8 @@ fixtures: $(ORACLE)
 	$(ORACLE) open ../testdata/progs/subprog_arg_ctx.bpf.o > ../testdata/oracle/open-subprog-arg-ctx.json
 	$(ORACLE) open ../testdata/progs/percpu.bpf.o > ../testdata/oracle/open-percpu.json
 	$(ORACLE) open ../testdata/progs/ringbuf_size.bpf.o > ../testdata/oracle/open-ringbuf-size.json
+	$(ORACLE) open ../testdata/progs/map_pin.bpf.o > ../testdata/oracle/open-map-pin.json
+	$(ORACLE) open ../testdata/progs/map_attrs.bpf.o > ../testdata/oracle/open-map-attrs.json
 	$(ORACLE) kconfig ../testdata/progs/kconfig_types.bpf.o > ../testdata/oracle/kconfig.json
 	$(ORACLE) dump ../testdata/progs/dump.bpf.o > ../testdata/oracle/dump.txt
 	$(ORACLE) dump-decl ../testdata/progs/dump.bpf.o > ../testdata/oracle/dump-decl.txt
@@ -139,6 +141,14 @@ map-in-map-fixture: $(ORACLE)
 live-data-fixture: $(ORACLE)
 	mkdir -p ../testdata/oracle
 	sudo -n $(ORACLE) live-data ../testdata/progs > ../testdata/oracle/live-data.json
+
+# The map-attrs scenario pins maps under a new directory on /sys/fs/bpf,
+# which it removes at the end, loads map_pin.bpf.o twice and attaches its
+# program to the getppid tracepoint, and loads bloom filters, so it runs as
+# root on Linux 5.16 or newer.
+map-attrs-fixture: $(ORACLE)
+	mkdir -p ../testdata/oracle
+	sudo -n $(ORACLE) map-attrs ../testdata/progs > ../testdata/oracle/map-attrs.json
 
 load-fixture: $(ORACLE)
 	mkdir -p ../testdata/oracle

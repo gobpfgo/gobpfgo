@@ -193,6 +193,19 @@ func mapTakesBTF(mapType BpfMapType) bool {
 // A local member the kernel lacks fails the load with ENOTSUP unless it is
 // zero, and a kernel without the value type fails it with ESRCH.
 //
+// A map with a pin path, from a LIBBPF_PIN_BY_NAME definition under
+// BpfObjectOpenOpts.PinRootPath or from BpfMapSetPinPath, is not created
+// when a map is pinned at that path: the load takes that map instead, as
+// BpfMapReuseFD would, so the object's name, definition and map_extra
+// become the pinned map's, and the map reports pinned. A pinned map of
+// another type, key or value size, max_entries, flags or map_extra fails
+// the load with EINVAL and libbpf's "parameter mismatch" message. Without
+// a pinned map the load creates the map and pins it at the path, creating
+// a missing parent directory with mode 0700; the path must be on bpffs.
+// Every map is created with its definition's numa_node, which the kernel
+// reads with BPF_F_NUMA_NODE, and map_extra, except an ARENA map, as
+// BpfMapSetMapExtra describes.
+//
 // The descriptors stay in the object and are closed by BpfObjectClose. The
 // caller must have opened the object with BpfObjectOpenFile or
 // BpfObjectOpenMem. An object can be loaded only once: a second
@@ -201,12 +214,14 @@ func mapTakesBTF(mapType BpfMapType) bool {
 // left unloaded, with every map and program descriptor closed, including the
 // map placeholders and the maps BpfMapReuseFD put in place, so BpfMapFD
 // returns -1; an inner map the load did not create, or failed to create,
-// keeps its placeholder until BpfObjectClose, as in libbpf. The error
-// carries the verifier log when
-// the kernel produced one; the BTF fixups already applied stay in the object
-// BTF. Its maps still count as created, so BpfMapSetInitialValue returns
-// EBUSY and the element operations return EINVAL. The failed object can
-// still be closed with BpfObjectClose.
+// keeps its placeholder until BpfObjectClose, as in libbpf. A map the load
+// created and pinned is unpinned, while a reused map stays pinned: one the
+// load took from its pin path, or one BpfMapReuseFD gave a kernel map,
+// even when the load pinned it. The error carries the verifier log when the kernel produced one;
+// the BTF fixups already applied stay in the object BTF. Its maps still
+// count as created, so BpfMapSetInitialValue returns EBUSY and the element
+// operations return EINVAL. The failed object can still be closed with
+// BpfObjectClose.
 func BpfObjectLoad(obj *BpfObject) error {
 	if obj == nil {
 		return &Error{Op: "bpf_object__load", Errno: unix.EINVAL}
@@ -226,6 +241,7 @@ func BpfObjectLoad(obj *BpfObject) error {
 	}
 	obj.attempted = true
 	if err := loadObject(obj); err != nil {
+		unpinLoadPins(obj)
 		obj.closeLoadFDs()
 		return err
 	}
@@ -441,10 +457,10 @@ func progLoadAttr(obj *BpfObject, code *progCode, logLevel uint32) *sys.ProgLoad
 
 // createMaps creates the maps of obj in order with the object BTF btfFD.
 // A map whose autocreate flag is clear is skipped and keeps its placeholder
-// descriptor. A
-// per-CPU data map gets the flag cleared first when percpuData reports that
-// the kernel has no global per-CPU data; percpuData is called only for such
-// a map.
+// descriptor. A per-CPU data map gets the flag cleared first when
+// percpuData reports that the kernel has no global per-CPU data;
+// percpuData is called only for such a map. A map with a pin path takes
+// the map pinned there or is pinned there, as createPinnedMap describes.
 func createMaps(obj *BpfObject, btfFD int, percpuData func() bool) error {
 	for _, m := range obj.maps {
 		gateMapAutocreate(m, percpuData)
@@ -454,7 +470,7 @@ func createMaps(obj *BpfObject, btfFD int, percpuData func() bool) error {
 		if err := mapSetDefMaxEntries(m); err != nil {
 			return err
 		}
-		if err := createMap(m, btfFD); err != nil {
+		if err := createPinnedMap(m, btfFD); err != nil {
 			return err
 		}
 	}
@@ -528,16 +544,7 @@ func createMap(m *BpfMap, btfFD int) error {
 // innerMapCreateFD describes; once the kernel has answered, whether it
 // created the map or not, the inner map is destroyed.
 func createKernelMap(m *BpfMap, btfFD int) error {
-	attr := &sys.MapCreateAttr{
-		MapType:        uint32(m.mapType),
-		KeySize:        m.keySize,
-		ValueSize:      m.valueSize,
-		MaxEntries:     m.maxEntries,
-		MapFlags:       m.mapFlags,
-		BtfFD:          uint32(btfFD),
-		BtfKeyTypeID:   m.btfKeyTypeID,
-		BtfValueTypeID: m.btfValueTypeID,
-	}
+	attr := newMapCreateAttr(m, btfFD)
 	if bpfMapIsStructOps(m) {
 		setStructOpsCreateAttr(attr, m)
 	}
@@ -569,6 +576,24 @@ func createKernelMap(m *BpfMap, btfFD int) error {
 		return &Error{Op: "bpf_map_create", Errno: errnoFromError(err), Log: m.name}
 	}
 	return nil
+}
+
+// newMapCreateAttr returns the BPF_MAP_CREATE attributes of m's definition
+// with the object BTF btfFD: the type, sizes, flags, NUMA node, the
+// map_extra mapCreateExtra gives and the BTF key and value types.
+func newMapCreateAttr(m *BpfMap, btfFD int) *sys.MapCreateAttr {
+	return &sys.MapCreateAttr{
+		MapType:        uint32(m.mapType),
+		KeySize:        m.keySize,
+		ValueSize:      m.valueSize,
+		MaxEntries:     m.maxEntries,
+		MapFlags:       m.mapFlags,
+		NumaNode:       m.numaNode,
+		MapExtra:       mapCreateExtra(m),
+		BtfFD:          uint32(btfFD),
+		BtfKeyTypeID:   m.btfKeyTypeID,
+		BtfValueTypeID: m.btfValueTypeID,
+	}
 }
 
 // innerMapCreateFD returns the inner map descriptor BPF_MAP_CREATE takes
