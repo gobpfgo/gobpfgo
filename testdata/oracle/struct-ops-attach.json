@@ -1,0 +1,35 @@
+{
+  "case": "struct-ops-attach",
+  "libbpf_commit": "4f05fb027a08a8a66d03916cf6a68a91e2c720ea",
+  "libbpf_version": "1.9.0",
+  "arch": "x86_64",
+  "kernel": "6.18.63-3-lts",
+  "update": [
+    {"step": "attach gobpfgo_cc_link", "errno": 0, "warning": "", "link_map": "gobpfgo_cc_link", "in_cgroup": false, "ccs": ["gobpfgo_cc_link"]},
+    {"step": "update to gobpfgo_cc_link2", "errno": 0, "warning": "", "link_map": "gobpfgo_cc_link2", "in_cgroup": false, "ccs": ["gobpfgo_cc_link"]},
+    {"step": "update to gobpfgo_cc_link", "errno": 0, "warning": "", "link_map": "gobpfgo_cc_link", "in_cgroup": false, "ccs": ["gobpfgo_cc_link"]},
+    {"step": "update to a map that is not struct_ops", "errno": 22, "warning": "", "link_map": "gobpfgo_cc_link", "in_cgroup": false, "ccs": ["gobpfgo_cc_link"]},
+    {"step": "update to a map without a descriptor", "errno": 22, "warning": "map 'gobpfgo_cc_bad': can't use BPF map without FD (was it created?)", "link_map": "gobpfgo_cc_link", "in_cgroup": false, "ccs": ["gobpfgo_cc_link"]},
+    {"step": "update to a map without BPF_F_LINK", "errno": 22, "warning": "", "link_map": "gobpfgo_cc_link", "in_cgroup": false, "ccs": ["gobpfgo_cc_fl", "gobpfgo_cc_link"]},
+    {"step": "delete the value of gobpfgo_cc_fl", "errno": 0, "warning": "", "link_map": "gobpfgo_cc_link", "in_cgroup": false, "ccs": ["gobpfgo_cc_link"]},
+    {"step": "attach gobpfgo_cc without a link", "errno": 0, "warning": "", "link_map": "", "in_cgroup": false, "ccs": ["gobpfgo_cc", "gobpfgo_cc_link"]},
+    {"step": "update the link of a map without BPF_F_LINK", "errno": 22, "warning": "", "link_map": "", "in_cgroup": false, "ccs": ["gobpfgo_cc", "gobpfgo_cc_link"]},
+    {"step": "destroy the link of gobpfgo_cc", "errno": 0, "warning": "", "link_map": "", "in_cgroup": false, "ccs": ["gobpfgo_cc_link"]},
+    {"step": "detach the link in the kernel", "errno": 0, "warning": "", "link_map": "", "in_cgroup": false, "ccs": []},
+    {"step": "update the detached link", "errno": 67, "warning": "", "link_map": "", "in_cgroup": false, "ccs": []},
+    {"step": "destroy the link", "errno": 0, "warning": "", "link_map": "", "in_cgroup": false, "ccs": []}
+  ],
+  "cgroup": [
+    {"step": "attach a map that is not struct_ops", "errno": 22, "warning": "map 'struct_o.bss': can't attach non-struct_ops map", "link_map": "", "in_cgroup": false, "ccs": []},
+    {"step": "attach a map without a descriptor", "errno": 22, "warning": "map 'gobpfgo_cc_bad': can't attach BPF map without FD (was it created?)", "link_map": "", "in_cgroup": false, "ccs": []},
+    {"step": "attach a map without BPF_F_LINK", "errno": 22, "warning": "map 'gobpfgo_cc': can't attach to cgroup without BPF_F_LINK", "link_map": "", "in_cgroup": false, "ccs": []},
+    {"step": "attach with relative_fd and relative_id", "errno": 22, "warning": "map 'gobpfgo_cc_link': relative_fd and relative_id cannot be set at the same time", "link_map": "", "in_cgroup": false, "ccs": []},
+    {"step": "attach gobpfgo_cc_link to the cgroup", "errno": 0, "warning": "", "link_map": "gobpfgo_cc_link", "in_cgroup": false, "ccs": ["gobpfgo_cc_link"]},
+    {"step": "destroy the link of gobpfgo_cc_link", "errno": 0, "warning": "", "link_map": "", "in_cgroup": false, "ccs": []},
+    {"step": "attach gobpfgo_cc_link to descriptor -1", "errno": 0, "warning": "", "link_map": "gobpfgo_cc_link", "in_cgroup": false, "ccs": ["gobpfgo_cc_link"]},
+    {"step": "destroy the link of gobpfgo_cc_link", "errno": 0, "warning": "", "link_map": "", "in_cgroup": false, "ccs": []}
+  ],
+  "tcp_ops_load_errno": 3,
+  "tcp_ops": [
+  ]
+}

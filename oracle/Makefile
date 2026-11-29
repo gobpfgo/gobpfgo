@@ -7,7 +7,7 @@ CPPFLAGS += -I$(LIBBPF)/include/uapi -I$(LIBBPF)/include
 
 BUILD := build
 ORACLE := $(BUILD)/oracle
-ORACLE_SRCS := main.c json.c oracle.c layout.c attr.c open.c load.c attach.c dump.c dump_data.c ringbuf.c perfbuf.c probe.c linker.c dedup.c core.c linfo.c zip.c usdt.c usdt_notes.c kconfig.c subprog.c sanitize.c sec.c struct_ops.c placeholder.c btf_custom.c arena.c user_ringbuf.c btf_parse.c map_in_map.c live_data.c map_attrs.c prepare.c clone.c map_calls.c
+ORACLE_SRCS := main.c json.c oracle.c layout.c attr.c open.c load.c attach.c dump.c dump_data.c ringbuf.c perfbuf.c probe.c linker.c dedup.c core.c linfo.c zip.c usdt.c usdt_notes.c kconfig.c subprog.c sanitize.c sec.c struct_ops.c placeholder.c btf_custom.c arena.c user_ringbuf.c btf_parse.c map_in_map.c live_data.c map_attrs.c prepare.c clone.c map_calls.c struct_ops_attach.c
 ORACLE_HDRS := json.h oracle.h usdt_notes.h
 LIBBPF_SRC := $(BUILD)/libbpf/src
 LIBBPF_OBJ := $(BUILD)/libbpf-obj
@@ -28,7 +28,7 @@ SANITIZE_OBJECTS := $(addprefix ../testdata/progs/,kprobe.bpf.o global_data.bpf.
 # the \n escapes into lines.
 LINKER_KCONFIG := CONFIG_TEST=42\nCONFIG_GOBPFGO_LINKED=1234567890123\n
 
-.PHONY: all fixtures sec-fixture struct-ops-fixture placeholder-fixture btf-custom-fixture arena-fixture user-ringbuf-fixture map-in-map-fixture live-data-fixture map-attrs-fixture prepare-fixture clone-fixture map-calls-fixture load-fixture attach-fixture ringbuf-fixture perfbuf-fixture probe-fixture linker-fixture usdt-fixture subprog-fixture clean
+.PHONY: all fixtures sec-fixture struct-ops-fixture placeholder-fixture btf-custom-fixture arena-fixture user-ringbuf-fixture map-in-map-fixture live-data-fixture map-attrs-fixture prepare-fixture clone-fixture map-calls-fixture struct-ops-attach-fixture load-fixture attach-fixture ringbuf-fixture perfbuf-fixture probe-fixture linker-fixture usdt-fixture subprog-fixture clean
 
 all: $(ORACLE)
 
@@ -174,6 +174,18 @@ clone-fixture: $(ORACLE)
 map-calls-fixture: $(ORACLE)
 	mkdir -p ../testdata/oracle
 	sudo -n $(ORACLE) map-calls ../testdata/progs > ../testdata/oracle/map-calls.json
+
+# The struct-ops-attach scenario loads the struct_ops objects, registers
+# TCP congestion controls for a moment and makes a cgroup under the cgroup
+# v2 mount, so it runs as root. Its output depends on whether the kernel
+# attaches struct_ops to cgroups: struct-ops-attach.json comes from a kernel
+# without that, struct-ops-attach-cgroup.json from one with bpf_tcp_ops,
+# with STRUCT_OPS_ATTACH_FIXTURE=struct-ops-attach-cgroup.json.
+STRUCT_OPS_ATTACH_FIXTURE ?= struct-ops-attach.json
+
+struct-ops-attach-fixture: $(ORACLE)
+	mkdir -p ../testdata/oracle
+	sudo -n $(ORACLE) struct-ops-attach ../testdata/progs > ../testdata/oracle/$(STRUCT_OPS_ATTACH_FIXTURE)
 
 load-fixture: $(ORACLE)
 	mkdir -p ../testdata/oracle

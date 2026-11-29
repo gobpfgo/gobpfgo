@@ -48,6 +48,7 @@ BPF_OBJS := kprobe.bpf.o core.bpf.o core_kernel.bpf.o core_missing.bpf.o \
 	tcx.bpf.o netkit.bpf.o netfilter.bpf.o fentry_module.bpf.o \
 	tracing_multi.bpf.o sec_manual_struct_ops.bpf.o load_strategy.bpf.o \
 	struct_ops.bpf.o struct_ops_link.bpf.o struct_ops_missing.bpf.o \
+	struct_ops_tcp_ops.bpf.o \
 	struct_ops_bad_prog.bpf.o struct_ops_cases.bpf.o map_autocreate.bpf.o \
 	btf_custom.bpf.o arena.bpf.o arena_no_map.bpf.o arena_two_maps.bpf.o \
 	arena_bad_reloc.bpf.o arena_small.bpf.o arena_named.bpf.o dump_data.bpf.o \
