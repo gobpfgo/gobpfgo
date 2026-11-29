@@ -403,7 +403,8 @@ func TestBpfProgramAttachKprobeMultiSessionRetprobe(t *testing.T) {
 // EOPNOTSUPP and no link before bpf(), as libbpf's bpf_program__attach does
 // when attach_kprobe_session returns no link.
 func TestBpfProgramAttachBareKprobeSession(t *testing.T) {
-	prog := &BpfProgram{fd: fakeLoadedFD, sectionName: "kprobe.session", expectedAttachType: BPF_TRACE_KPROBE_SESSION}
+	prog := &BpfProgram{fd: fakeLoadedFD, expectedAttachType: BPF_TRACE_KPROBE_SESSION}
+	setSection(prog, "kprobe.session")
 	link, err := BpfProgramAttach(prog)
 	checkAttachError(t, link, err, "bpf_program__attach", unix.EOPNOTSUPP)
 }

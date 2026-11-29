@@ -76,11 +76,13 @@ fixtures: $(ORACLE)
 	$(ORACLE) dedup $(DEDUP_OBJECTS) > ../testdata/oracle/dedup.json
 	$(ORACLE) sanitize $(SANITIZE_OBJECTS) > ../testdata/oracle/sanitize.json
 
-# The section-definition scenario only opens sec_def.bpf.o and needs no
+# The section-definition scenario only opens sec_def.bpf.o, and
+# sec_manual_struct_ops.bpf.o, which libbpf refuses to open, and needs no
 # privileges.
 sec-fixture: $(ORACLE)
 	mkdir -p ../testdata/oracle
 	$(ORACLE) sec ../testdata/progs/sec_def.bpf.o > ../testdata/oracle/sec.json
+	$(ORACLE) sec ../testdata/progs/sec_manual_struct_ops.bpf.o > ../testdata/oracle/sec-manual-struct-ops.json
 
 load-fixture: $(ORACLE)
 	mkdir -p ../testdata/oracle

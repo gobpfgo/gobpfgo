@@ -42,6 +42,11 @@ type BpfObject struct {
 	attempted bool
 	loaded    bool
 
+	// hasManualProgs is set by BpfObjectLoad when a program is MANUAL. The
+	// load then keeps the kernel BTFs and the kfunc descriptor array for
+	// BpfProgramLoad, and BpfObjectClose releases them.
+	hasManualProgs bool
+
 	// kernVersion is the kern_version every BPF_PROG_LOAD of the object
 	// sends: the running kernel's KERNEL_VERSION code at open, or the
 	// object's "version" section when it has one. Kernels since 5.0 ignore
@@ -64,7 +69,8 @@ type BpfObject struct {
 	// btfVmlinux and btfModules are the kernel BTFs the typed .ksyms
 	// externs resolve against, and fdArray the module BTF descriptors that
 	// kfunc calls name by index, slot 0 standing for vmlinux. They live
-	// only during BpfObjectLoad.
+	// only during BpfObjectLoad, or until BpfObjectClose when the object
+	// has a MANUAL program.
 	btfVmlinux       *btf.Spec
 	btfModules       []moduleBTF
 	btfModulesLoaded bool
@@ -539,8 +545,9 @@ func BpfObjectClose(obj *BpfObject) {
 }
 
 // closeLoadFDs closes the BTF, map and program descriptors created by
-// BpfObjectLoad, including the programs' copies of the maps with function
-// pointers. It is idempotent and ignores close errors.
+// BpfObjectLoad and BpfProgramLoad, including the programs' copies of the
+// maps with function pointers, and drops the code kept for BpfProgramLoad.
+// It is idempotent and ignores close errors.
 func (obj *BpfObject) closeLoadFDs() {
 	obj.closeModuleBTFs()
 	obj.closeFuncPtrMaps()
@@ -555,6 +562,7 @@ func (obj *BpfObject) closeLoadFDs() {
 		}
 	}
 	for _, p := range obj.programs {
+		p.loadCode = nil
 		if p.fd >= 0 {
 			unix.Close(p.fd)
 			p.fd = -1

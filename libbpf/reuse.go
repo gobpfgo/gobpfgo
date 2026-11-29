@@ -17,13 +17,16 @@ import (
 // BpfMapReuseFD makes a map use an existing kernel map instead of creating a
 // new one.
 //
-// The call reads the map info from fd, duplicates fd with O_CLOEXEC, replaces
-// the map descriptor and copies the type, key and value sizes, max entries,
-// flags and BTF ids from the reused map. BpfObjectLoad then skips creating
-// this map and uses the duplicate. The caller keeps ownership of fd; the
-// duplicate is closed with the object.
+// The call reads the map info from fd, duplicates fd with O_CLOEXEC, makes
+// the duplicate the map descriptor and copies the type, key and value
+// sizes, max entries, flags and BTF ids from the reused map. BpfObjectLoad
+// then skips creating this map and uses the duplicate. The caller keeps
+// ownership of fd; the duplicate is closed with the object.
 //
-// Call it after BpfObjectOpenFile and before BpfObjectLoad. The kernel
+// Call it after BpfObjectOpenFile and before BpfObjectLoad. After a
+// successful load the duplicate takes the map's descriptor number, so the
+// programs BpfProgramLoad loads afterwards use the reused map, while the
+// programs already loaded keep the map they were loaded with. The kernel
 // checks fd first, so an fd that is not a BPF map, negative or closed
 // included, returns the kernel errno: EBADFD for one that is not open, or
 // EPERM where unprivileged bpf() is refused. After a failed BpfObjectLoad,
@@ -55,10 +58,9 @@ func BpfMapReuseFD(m *BpfMap, fd int) error {
 		return &Error{Op: op, Errno: unix.EBADF}
 	}
 
-	if m.fd >= 0 {
-		unix.Close(m.fd)
+	if err := replaceMapFD(m, newFD); err != nil {
+		return &Error{Op: op, Errno: errnoFromError(err)}
 	}
-	m.fd = newFD
 	m.reused = true
 	m.name = reuseMapName(m.name, info.Name)
 	m.mapType = BpfMapType(info.Type)
@@ -70,6 +72,21 @@ func BpfMapReuseFD(m *BpfMap, fd int) error {
 	m.btfValueTypeID = info.BtfValueTypeID
 
 	return nil
+}
+
+// replaceMapFD makes newFD m's descriptor and takes ownership of it. A map
+// that has a descriptor keeps its number: newFD is duplicated onto it, as
+// libbpf's reuse_fd does, and closed, so code that holds the number, such
+// as the code BpfObjectLoad relocated for a MANUAL program, reaches the new
+// map. A map without one, before the load, takes newFD itself.
+func replaceMapFD(m *BpfMap, newFD int) error {
+	if m.fd < 0 {
+		m.fd = newFD
+		return nil
+	}
+	err := unix.Dup3(newFD, m.fd, unix.O_CLOEXEC)
+	unix.Close(newFD)
+	return err
 }
 
 // reuseMapName keeps the object name when the kernel truncated it to 15

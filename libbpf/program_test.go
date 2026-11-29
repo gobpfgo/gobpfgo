@@ -54,7 +54,7 @@ func TestBpfProgramInsnsFinal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("relocate: %v", err)
 	}
-	setFinalInsns(rel.codes, rel.subprogInsns)
+	setFinalInsns(rel.codes, rel.ownInsns)
 
 	for i, w := range want.Programs {
 		p := BpfObjectFindProgramByName(obj, w.Name)
@@ -112,7 +112,7 @@ func TestSubprogInsnsCore(t *testing.T) {
 	if len(rel.codes) != 1 || len(final.Programs) != 1 {
 		t.Fatalf("%d main programs, fixture %d, want 1", len(rel.codes), len(final.Programs))
 	}
-	setFinalInsns(rel.codes, rel.subprogInsns)
+	setFinalInsns(rel.codes, rel.ownInsns)
 
 	// The own-code index of each subprogram's subprogram address load and
 	// the CO-RE records each holds.

@@ -552,8 +552,11 @@ func BpfProgramAttachLsm(prog *BpfProgram) (*BpfLink, error) {
 }
 
 // BpfProgramAttach attaches a loaded program using the section name, like the
-// library's automatic attach. The section's definition in the SEC table
-// decides the attach: kprobe, kretprobe, kprobe.multi, kretprobe.multi,
+// library's automatic attach. A program without a section definition,
+// because none matched its section or BpfProgramSetType dropped it, returns
+// EOPNOTSUPP whether it is loaded or not, and any other program that is not
+// loaded returns EINVAL. The section's definition in the SEC table decides
+// the attach: kprobe, kretprobe, kprobe.multi, kretprobe.multi,
 // kprobe.session, ksyscall, kretsyscall, uprobe, uretprobe, uprobe.multi,
 // uretprobe.multi, uprobe.session, tracepoint, tp, raw_tracepoint, raw_tp,
 // fentry, fexit, fmod_ret, fsession, tp_btf, lsm, iter, which gets the
@@ -597,14 +600,17 @@ func BpfProgramAttachLsm(prog *BpfProgram) (*BpfLink, error) {
 // bpf_program__attach reports a missing link as EOPNOTSUPP.
 func BpfProgramAttach(prog *BpfProgram) (*BpfLink, error) {
 	const op = "bpf_program__attach"
+	if prog == nil {
+		return nil, &Error{Op: op, Errno: unix.EINVAL}
+	}
+	if prog.secDef == nil {
+		return nil, attachErr(op, unix.EOPNOTSUPP)
+	}
 	if err := checkAttachProgram(prog, op); err != nil {
 		return nil, err
 	}
 
-	def, ok := findSecDef(prog.sectionName)
-	if !ok {
-		return nil, attachErr(op, unix.EOPNOTSUPP)
-	}
+	def := *prog.secDef
 	switch def.sec {
 	case "tp_btf+", "tp_btf.s+", "fentry+", "fmod_ret+", "fexit+",
 		"fentry.s+", "fmod_ret.s+", "fexit.s+", "fsession+", "fsession.s+",

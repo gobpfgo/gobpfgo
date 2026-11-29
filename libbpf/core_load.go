@@ -147,7 +147,8 @@ func (c coreCandCache) cands(local *btf.Spec, localID uint32, kernels []*btf.Spe
 // section, each in record order. Clang records byte offsets from the section
 // start; a record outside every program, such as one of a weak function that
 // another object overrode, is skipped, and so is every record of a section
-// the object does not have, which no program is in. Field, type and enum
+// the object does not have, which no program is in, and every record of a
+// DISABLED program, which will not be loaded. Field, type and enum
 // values are matched against the candidates of the record's local type in
 // the vmlinux and module BTFs, which every record of that type shares and
 // narrows, as coreCandCache describes; a value that cannot be resolved is
@@ -172,7 +173,7 @@ func relocateCore(obj *BpfObject, insns map[*BpfProgram][]byte, ext *btf.ExtSpec
 			}
 			insnIdx := int(relo.InsnOff / bpfInsnLength)
 			p := findProgBySecInsn(obj.programs, secIdx, insnIdx)
-			if p == nil {
+			if p == nil || p.loadStrategy == BPF_PROG_LOAD_STRATEGY_DISABLED {
 				continue
 			}
 
@@ -206,6 +207,14 @@ func elfSecIdxByName(obj *BpfObject, name string) int {
 		}
 	}
 	return 0
+}
+
+// progInSection reports whether p is in the ELF section that name, the
+// section name of a .BTF.ext record section, resolves to: the first section
+// of p's object with that name. The name keeps a '?' or '!' prefix that the
+// open strips from p's section name.
+func progInSection(p *BpfProgram, name string) bool {
+	return p.obj != nil && p.obj.elf != nil && elfSecIdxByName(p.obj, name) == p.secIdx
 }
 
 // coreReloResult computes relo against every candidate of its local type in

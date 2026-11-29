@@ -25,6 +25,13 @@ func fakeLoadedProgram() *BpfProgram {
 	return &BpfProgram{fd: 1 << 30}
 }
 
+// setSection puts p in section, with the SEC table entry the open gives
+// that name or none, as the automatic attach reads it.
+func setSection(p *BpfProgram, section string) {
+	s := progSectionOf(section)
+	p.sectionName, p.secDef = s.name, s.def
+}
+
 // fakeProbePMU points *dir, the sysfs directory of a probe PMU, at a
 // temporary directory holding files, a map from path inside the directory to
 // its contents, for the rest of the test.

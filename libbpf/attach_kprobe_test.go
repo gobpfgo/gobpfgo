@@ -234,7 +234,7 @@ func pipeReadEnd(t *testing.T) int {
 func TestBpfProgramAttachKprobeSectionName(t *testing.T) {
 	for _, section := range []string{"kprobe/", "kretprobe/", "kprobe/+16", "kretprobe/do_sys_openat2+16"} {
 		prog := fakeLoadedProgram()
-		prog.sectionName = section
+		setSection(prog, section)
 		link, err := BpfProgramAttach(prog)
 		if link != nil || !errors.Is(err, unix.EINVAL) {
 			BpfLinkDestroy(link)
@@ -547,7 +547,7 @@ func TestBpfProgramAttachKsyscallErrors(t *testing.T) {
 	}
 	for _, section := range []string{"ksyscall", "kretsyscall"} {
 		prog := fakeLoadedProgram()
-		prog.sectionName = section
+		setSection(prog, section)
 		link, err := BpfProgramAttach(prog)
 		checkAttachError(t, link, err, "bpf_program__attach", unix.EOPNOTSUPP)
 	}

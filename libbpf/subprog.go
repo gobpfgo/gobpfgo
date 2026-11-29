@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: bpf_object__add_programs, bpf_object__init_prog, cmp_progs, prog_is_subprog, sym_is_subprog, prog_contains_insn, find_prog_by_sec_insn, bpf_object__collect_prog_relos
+// libbpf-symbols: bpf_object__add_programs, bpf_object__init_prog, bpf_object_init_progs, cmp_progs, prog_is_subprog, sym_is_subprog, prog_contains_insn, find_prog_by_sec_insn, bpf_object__collect_prog_relos
 
 package libbpf
 
@@ -10,6 +10,7 @@ import (
 	"debug/elf"
 	"fmt"
 	"slices"
+	"strings"
 
 	objelf "github.com/gobpfgo/gobpfgo/internal/elf"
 	"golang.org/x/sys/unix"
@@ -21,11 +22,14 @@ const textSec = ".text"
 
 // parsePrograms creates the programs of the executable sections, one per
 // function symbol, sorted by section index and then by offset in the
-// section. Every function in .text is a subprogram. A program whose section
-// has no definition in the SEC table keeps the zero program type,
-// BPF_PROG_TYPE_UNSPEC, and fails the load. Each program gets the
-// relocations of its own instructions. It also returns the index of the
-// .text section, or 0 when the object has none.
+// section. Every function in .text is a subprogram. A section name that
+// starts with '?' or '!' loses that byte, and its programs start DISABLED or
+// MANUAL; see progSectionOf. A program whose section has no definition in
+// the SEC table keeps the zero program type, BPF_PROG_TYPE_UNSPEC, and fails
+// the load unless it is disabled or retyped. A MANUAL struct_ops program is
+// refused with EINVAL. Each program gets the relocations of its own
+// instructions. It also returns the index of the .text section, or 0 when
+// the object has none.
 func parsePrograms(e *objelf.Object) ([]*BpfProgram, int, error) {
 	var programs []*BpfProgram
 	textShndx := 0
@@ -35,8 +39,7 @@ func parsePrograms(e *objelf.Object) ([]*BpfProgram, int, error) {
 		if sec.Name == textSec {
 			textShndx = sec.SectionIndex
 		}
-		def, _ := findSecDef(sec.Name)
-		progs, err := addPrograms(e, sec, textShndx, def)
+		progs, err := addPrograms(e, sec, textShndx, progSectionOf(sec.Name))
 		if err != nil {
 			return nil, 0, err
 		}
@@ -45,6 +48,9 @@ func parsePrograms(e *objelf.Object) ([]*BpfProgram, int, error) {
 	}
 
 	slices.SortFunc(programs, cmpProgs)
+	if err := checkManualStructOps(programs, textShndx); err != nil {
+		return nil, 0, err
+	}
 	for _, sec := range sections {
 		if err := collectProgRelos(e, programs, sec); err != nil {
 			return nil, 0, err
@@ -53,11 +59,56 @@ func parsePrograms(e *objelf.Object) ([]*BpfProgram, int, error) {
 	return programs, textShndx, nil
 }
 
+// progSection is what a program's ELF section gives it at open: the section
+// name without its prefix, the load strategy of that prefix and the SEC
+// table entry that matches the name, or nil.
+type progSection struct {
+	name     string
+	strategy BpfProgLoadStrategy
+	def      *secDef
+}
+
+// progSectionOf strips the '?' or '!' that may start the ELF section name
+// elfName and looks the rest up in the SEC table. '?' gives the programs of
+// the section the DISABLED load strategy and '!' the MANUAL one; without a
+// prefix they are AUTO. Only the first byte is a prefix, so "??xdp" is the
+// section "?xdp", which no entry matches.
+func progSectionOf(elfName string) progSection {
+	s := progSection{name: elfName, strategy: BPF_PROG_LOAD_STRATEGY_AUTO}
+	if rest, ok := strings.CutPrefix(elfName, "?"); ok {
+		s.name, s.strategy = rest, BPF_PROG_LOAD_STRATEGY_DISABLED
+	} else if rest, ok := strings.CutPrefix(elfName, "!"); ok {
+		s.name, s.strategy = rest, BPF_PROG_LOAD_STRATEGY_MANUAL
+	}
+	if def, ok := findSecDef(s.name); ok {
+		s.def = &def
+	}
+	return s
+}
+
+// checkManualStructOps refuses the first MANUAL struct_ops program, in
+// program order, with EINVAL: the programs of a struct_ops map load and
+// unload together, so none of them can be loaded on its own. Subprograms
+// are not checked.
+func checkManualStructOps(programs []*BpfProgram, textShndx int) error {
+	for _, p := range programs {
+		if p.secIdx == textShndx || p.progType != BPF_PROG_TYPE_STRUCT_OPS || p.loadStrategy != BPF_PROG_LOAD_STRATEGY_MANUAL {
+			continue
+		}
+		return &Error{
+			Op:    "bpf_object__open",
+			Errno: unix.EINVAL,
+			Log:   fmt.Sprintf("prog '%s': struct_ops programs do not support manual loading", p.name),
+		}
+	}
+	return nil
+}
+
 // addPrograms creates one program for each function symbol of the executable
-// section sec, in symbol table order, with def's program type. Outside .text
-// a static function is rejected with ENOTSUP, because a program must be a
-// global function.
-func addPrograms(e *objelf.Object, sec objelf.Program, textShndx int, def secDef) ([]*BpfProgram, error) {
+// section sec, in symbol table order, with what its section s gives it.
+// Outside .text a static function is rejected with ENOTSUP, because a
+// program must be a global function.
+func addPrograms(e *objelf.Object, sec objelf.Program, textShndx int, s progSection) ([]*BpfProgram, error) {
 	var programs []*BpfProgram
 	for _, sym := range e.Symbols {
 		if int(sym.SectionIndex) != sec.SectionIndex || sym.Type != elf.STT_FUNC {
@@ -79,40 +130,45 @@ func addPrograms(e *objelf.Object, sec objelf.Program, textShndx int, def secDef
 			return nil, fmt.Errorf("sec '%s': corrupted program '%s', offset %d, size %d", sec.Name, sym.Name, off, size)
 		}
 
-		programs = append(programs, newProgram(sec, sym, def))
+		programs = append(programs, newProgram(sec, sym, s))
 	}
 	return programs, nil
 }
 
 // newProgram builds the program for the function sym of section sec with
-// the type, attach type and flags of def, the section's definition. A
-// subprogram in .text has no definition and keeps the zero program type. A
-// global or weak function with hidden or internal visibility is marked so
-// the load gives its BTF FUNC static linkage if it is a subprogram.
-func newProgram(sec objelf.Program, sym objelf.Symbol, def secDef) *BpfProgram {
+// the section name and load strategy of s and the type, attach type and
+// flags of its definition. A subprogram in .text, and a program whose
+// section has no definition, keeps the zero program type. A global or weak
+// function with hidden or internal visibility is marked so the load gives
+// its BTF FUNC static linkage if it is a subprogram.
+func newProgram(sec objelf.Program, sym objelf.Symbol, s progSection) *BpfProgram {
 	end := sym.Value + sym.Size
 	global := sym.Bind != elf.STB_LOCAL
 	vis := elf.ST_VISIBILITY(sym.Other)
 	prog := &BpfProgram{
-		name:               sym.Name,
-		progType:           def.progType,
-		expectedAttachType: def.attachType,
-		progFlags:          def.progFlags,
-		usdt:               def.flags&secUSDT != 0,
-		sectionName:        sec.Name,
-		secIdx:             sec.SectionIndex,
-		secInsnOff:         int(sym.Value / bpfInsnSize),
-		secInsnCnt:         int(sym.Size / bpfInsnSize),
-		symGlobal:          global,
-		markBtfStatic:      global && (vis == elf.STV_HIDDEN || vis == elf.STV_INTERNAL),
-		exceptionCbIdx:     -1,
-		insns:              sec.Insns[sym.Value:end:end],
-		fd:                 -1,
+		name:           sym.Name,
+		sectionName:    s.name,
+		loadStrategy:   s.strategy,
+		secDef:         s.def,
+		secIdx:         sec.SectionIndex,
+		secInsnOff:     int(sym.Value / bpfInsnSize),
+		secInsnCnt:     int(sym.Size / bpfInsnSize),
+		symGlobal:      global,
+		markBtfStatic:  global && (vis == elf.STV_HIDDEN || vis == elf.STV_INTERNAL),
+		exceptionCbIdx: -1,
+		insns:          sec.Insns[sym.Value:end:end],
+		fd:             -1,
 	}
-	if def.flags&(secAttachBTF|secAttachProg) != 0 {
-		prog.attachBTF = def.flags&secAttachBTF != 0
-		prog.attachProg = def.flags&secAttachProg != 0
-		prog.attachTarget, _ = def.target(sec.Name)
+	if def := s.def; def != nil {
+		prog.progType = def.progType
+		prog.expectedAttachType = def.attachType
+		prog.progFlags = def.progFlags
+		prog.usdt = def.flags&secUSDT != 0
+		if def.flags&(secAttachBTF|secAttachProg) != 0 {
+			prog.attachBTF = def.flags&secAttachBTF != 0
+			prog.attachProg = def.flags&secAttachProg != 0
+			prog.attachTarget, _ = def.target(s.name)
+		}
 	}
 	return prog
 }

@@ -201,13 +201,13 @@ func relocateWithStandIns(t *testing.T, obj *BpfObject, ext *btf.ExtSpec, argCtx
 }
 
 // standInRelocation is what relocateWithTargets returns: each main
-// program's code, each subprogram's own instructions as the relocation
-// prepared them, and the programs' copies of the maps with function
-// pointers.
+// program's code, the own instructions of each subprogram and DISABLED
+// program as the relocation prepared them, and the programs' copies of the
+// maps with function pointers.
 type standInRelocation struct {
-	codes        []*progCode
-	subprogInsns map[*BpfProgram][]byte
-	copies       []standInCopy
+	codes    []*progCode
+	ownInsns map[*BpfProgram][]byte
+	copies   []standInCopy
 }
 
 // relocateWithTargets relocates obj like relocateWithStandIns, with kernels
@@ -230,7 +230,7 @@ func relocateWithTargets(t *testing.T, obj *BpfObject, ext *btf.ExtSpec, kernels
 		obj.funcPtrMaps = nil
 	}()
 
-	codes, subprogInsns, err := relocateObject(obj, ext, kernels, argCtxTag, declTagSupported)
+	codes, ownInsns, err := relocateObject(obj, ext, kernels, argCtxTag, declTagSupported)
 	if err != nil {
 		return nil, err
 	}
@@ -239,7 +239,7 @@ func relocateWithTargets(t *testing.T, obj *BpfObject, ext *btf.ExtSpec, kernels
 		return nil, err
 	}
 
-	rel := &standInRelocation{codes: codes, subprogInsns: subprogInsns}
+	rel := &standInRelocation{codes: codes, ownInsns: ownInsns}
 	for _, c := range obj.funcPtrMaps {
 		rel.copies = append(rel.copies, standInCopy{prog: c.prog, m: c.m, fd: c.fd, value: standIn.values[c.fd]})
 	}

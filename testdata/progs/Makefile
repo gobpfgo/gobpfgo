@@ -34,7 +34,8 @@ BPF_OBJS := kprobe.bpf.o core.bpf.o core_kernel.bpf.o core_missing.bpf.o \
 	freplace.bpf.o iter_bare.bpf.o freplace_bare.bpf.o ksyscall.bpf.o \
 	uprobe_multi.bpf.o uprobe_session.bpf.o sec_def.bpf.o xdp_frags.bpf.o \
 	tcx.bpf.o netkit.bpf.o netfilter.bpf.o fentry_module.bpf.o \
-	tracing_multi.bpf.o $(TARGET_OBJS)
+	tracing_multi.bpf.o sec_manual_struct_ops.bpf.o load_strategy.bpf.o \
+	$(TARGET_OBJS)
 
 # A host program with SystemTap SDT probes for the USDT parser. It is built
 # with the host compiler, kept unstripped so .note.stapsdt and the symbols

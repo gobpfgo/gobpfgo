@@ -1,0 +1,8 @@
+{
+  "case": "sec",
+  "libbpf_commit": "4f05fb027a08a8a66d03916cf6a68a91e2c720ea",
+  "arch": "x86_64",
+  "kernel": "6.18.63-3-lts",
+  "object": "sec_manual_struct_ops.bpf.o",
+  "open_errno": 22
+}

@@ -49,7 +49,7 @@ func TestCoreRelocLoad(t *testing.T) {
 	var relo btf.CoreRelo
 	found := false
 	for _, section := range ext.CoreRelos {
-		if section.Section != p.sectionName || len(section.Relos) == 0 {
+		if !progInSection(p, section.Section) || len(section.Relos) == 0 {
 			continue
 		}
 		relo = section.Relos[0]

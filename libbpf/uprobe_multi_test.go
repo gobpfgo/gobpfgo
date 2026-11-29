@@ -476,7 +476,8 @@ func TestBpfProgramAttachUprobeMultiSectionErrors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.section, func(t *testing.T) {
-			prog := &BpfProgram{fd: fakeLoadedFD, sectionName: tt.section}
+			prog := &BpfProgram{fd: fakeLoadedFD}
+			setSection(prog, tt.section)
 			link, err := BpfProgramAttach(prog)
 			checkAttachError(t, link, err, tt.op, tt.want)
 		})

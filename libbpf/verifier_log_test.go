@@ -236,7 +236,7 @@ func programAtInsn(t *testing.T, obj *BpfObject, section string, secInsnIdx int)
 	t.Helper()
 
 	for _, p := range obj.programs {
-		if p.sectionName == section && progContainsInsn(p, secInsnIdx) {
+		if progInSection(p, section) && progContainsInsn(p, secInsnIdx) {
 			return p
 		}
 	}

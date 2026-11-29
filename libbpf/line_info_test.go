@@ -487,7 +487,7 @@ func TestProgramLineInfo(t *testing.T) {
 
 	var want []btf.LineInfo
 	for _, section := range ext.LineInfos {
-		if section.Section == prog.sectionName {
+		if progInSection(prog, section.Section) {
 			want = section.Records
 		}
 	}

@@ -47,7 +47,8 @@ C_SRCS := bench/bench.c oracle/main.c oracle/json.c oracle/oracle.c oracle/layou
 	testdata/progs/sec_def.bpf.c testdata/progs/xdp_frags.bpf.c \
 	testdata/progs/tcx.bpf.c testdata/progs/netkit.bpf.c \
 	testdata/progs/netfilter.bpf.c testdata/progs/fentry_module.bpf.c \
-	testdata/progs/tracing_multi.bpf.c
+	testdata/progs/tracing_multi.bpf.c testdata/progs/sec_manual_struct_ops.bpf.c \
+	testdata/progs/load_strategy.bpf.c
 C_HDRS := oracle/json.h oracle/oracle.h oracle/usdt_notes.h \
 	testdata/progs/module_target.h
 

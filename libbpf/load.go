@@ -80,15 +80,22 @@ func mapTakesBTF(mapType BpfMapType) bool {
 // module BTF. Program references to them become constants, BPF_PSEUDO_BTF_ID
 // loads and kfunc calls; a call to a missing weak kernel function is
 // replaced with one the verifier rejects only when it is reachable. The
-// kernel and module BTFs are released when the load returns.
+// kernel and module BTFs are released when the load returns, unless the
+// object has a MANUAL program; then BpfObjectClose releases them.
 //
-// It then relocates each program. A program gets a copy of every .text
-// subprogram it calls, directly or through another subprogram, appended to
-// its own code, with the calls and the function and line records
-// relocated. A program whose code then has an indirect call, callx, also
-// gets every static .text function that the read-only data it loads points
-// to, such as the entries of a table of functions; a global function is not
-// appended, because callx cannot call it.
+// It then relocates each program that is not DISABLED, one in a section
+// that starts with '?' or turned off with BpfProgramSetAutoload: a DISABLED
+// program gets no CO-RE relocation and no code, is not loaded and keeps
+// descriptor -1, so a program the object cannot load, such as one without
+// a type, can be left out. A MANUAL program, one in a section that starts
+// with '!', is relocated with the others but not loaded; BpfProgramLoad
+// loads it afterwards. A program gets a copy of every .text subprogram it
+// calls, directly or through another subprogram, appended to its own code,
+// with the calls and the function and line records relocated. A program
+// whose code then has an indirect call, callx, also gets every static .text
+// function that the read-only data it loads points to, such as the entries
+// of a table of functions; a global function is not appended, because callx
+// cannot call it.
 //
 // On a kernel with BTF_KIND_DECL_TAG, a program whose BTF function carries
 // an exception_callback:<name> decl tag then gets the global .text function
@@ -177,8 +184,17 @@ func BpfObjectLoad(obj *BpfObject) error {
 
 // loadObject does the work of BpfObjectLoad on an object whose load was not
 // attempted before. On failure the caller closes the descriptors it created.
+// The kernel BTFs are released when it returns, unless the object has a
+// MANUAL program, which BpfProgramLoad may still load against them.
 func loadObject(obj *BpfObject) error {
-	defer obj.closeModuleBTFs()
+	obj.hasManualProgs = slices.ContainsFunc(obj.programs, func(p *BpfProgram) bool {
+		return p.loadStrategy == BPF_PROG_LOAD_STRATEGY_MANUAL
+	})
+	defer func() {
+		if !obj.hasManualProgs {
+			obj.closeModuleBTFs()
+		}
+	}()
 	if err := loadVmlinuxBTF(obj); err != nil {
 		return err
 	}
@@ -194,7 +210,7 @@ func loadObject(obj *BpfObject) error {
 			Log:   err.Error(),
 		}
 	}
-	codes, subprogInsns, err := relocateObject(obj, ext, kernelBTFs, featArgCtxTag.supported, featBtfDeclTag.supported)
+	codes, ownInsns, err := relocateObject(obj, ext, kernelBTFs, featArgCtxTag.supported, featBtfDeclTag.supported)
 	if err != nil {
 		return err
 	}
@@ -232,24 +248,32 @@ func loadObject(obj *BpfObject) error {
 
 	license := append([]byte(obj.license), 0)
 	for _, code := range codes {
+		if code.prog.loadStrategy != BPF_PROG_LOAD_STRATEGY_AUTO {
+			continue
+		}
 		if err := loadProgram(obj, code, license, logBuf); err != nil {
 			return err
 		}
 	}
 
-	setFinalInsns(codes, subprogInsns)
+	setFinalInsns(codes, ownInsns)
 	return nil
 }
 
-// setFinalInsns makes each main program's code, as loaded, and each
-// subprogram's own relocated instructions from subprogInsns the instructions
-// that BpfProgramInsns returns, as libbpf leaves them after a load. Both are
-// the load's own copies, so the object file's section data stays unchanged.
-func setFinalInsns(codes []*progCode, subprogInsns map[*BpfProgram][]byte) {
+// setFinalInsns makes each main program's code, as loaded or as
+// BpfProgramLoad will load it, and the own instructions in ownInsns of each
+// subprogram and DISABLED program the instructions that BpfProgramInsns
+// returns, as libbpf leaves them after a load. All are the load's own
+// copies, so the object file's section data stays unchanged. A MANUAL
+// program keeps its code for BpfProgramLoad.
+func setFinalInsns(codes []*progCode, ownInsns map[*BpfProgram][]byte) {
 	for _, code := range codes {
 		code.prog.insns = code.insns
+		if code.prog.loadStrategy == BPF_PROG_LOAD_STRATEGY_MANUAL {
+			code.prog.loadCode = code
+		}
 	}
-	for p, insns := range subprogInsns {
+	for p, insns := range ownInsns {
 		p.insns = insns
 	}
 }
@@ -258,10 +282,12 @@ func setFinalInsns(codes []*progCode, subprogInsns map[*BpfProgram][]byte) {
 // descriptor, id and loaded lengths in the program. The code carries the
 // subprograms the program calls and their function and line records. A
 // program without a type, because no section definition matched its
-// section, returns EINVAL before anything reaches the kernel, and so does a
-// struct_ops program without an attach BTF id. libbpf takes that id from
-// the .struct_ops map that references the program; the port has no
-// struct_ops maps, so only BpfProgramSetAttachTarget can set it.
+// section and BpfProgramSetType did not give it one, returns EINVAL before
+// anything reaches the kernel, and so does a struct_ops program without an
+// attach BTF id. libbpf takes that id from the .struct_ops map that
+// references the program; the port has no struct_ops maps, so only
+// BpfProgramSetAttachTarget can set it. A program with a section
+// definition is then prepared as prepareProgLoad describes.
 func loadProgram(obj *BpfObject, code *progCode, license, logBuf []byte) error {
 	p := code.prog
 	switch {
@@ -278,25 +304,12 @@ func loadProgram(obj *BpfObject, code *progCode, license, logBuf []byte) error {
 			Log:   fmt.Sprintf("prog '%s': SEC(\"struct_ops\") program isn't referenced anywhere, did you forget to use it?", p.name),
 		}
 	}
-	if err := resolveAttachBTFID(p); err != nil {
+	if err := prepareProgLoad(p); err != nil {
 		return &Error{
 			Op:    "bpf_object__load",
 			Errno: errnoFromError(err),
 			Log:   err.Error(),
 		}
-	}
-	if err := tracingMultiModFD(p); err != nil {
-		return &Error{
-			Op:    "bpf_object__load",
-			Errno: errnoFromError(err),
-			Log:   err.Error(),
-		}
-	}
-
-	// A USDT program is loaded for the uprobe multi link when the kernel
-	// has one, so its attach can use the link.
-	if p.usdt && featUprobeMultiLink.supported() {
-		p.expectedAttachType = BPF_TRACE_UPROBE_MULTI
 	}
 
 	attr := progLoadAttr(obj, code, 0)
@@ -318,16 +331,16 @@ func loadProgram(obj *BpfObject, code *progCode, license, logBuf []byte) error {
 			Log:   p.name + ": " + verifierLogString(logBuf),
 		}
 	}
-	p.fd = fd
-
 	info, err := sys.ProgInfoByFD(fd)
 	if err != nil {
+		unix.Close(fd)
 		return &Error{
 			Op:    "bpf_obj_get_info_by_fd",
 			Errno: errnoFromError(err),
 			Log:   p.name,
 		}
 	}
+	p.fd = fd
 	p.id = info.ID
 	p.xlatedInsnCnt = int(info.XlatedProgLen / bpfInsnLength)
 	p.jitedLen = info.JitedProgLen
@@ -528,12 +541,12 @@ func percpuInitialValue(image []byte, numCPU int) []byte {
 // instruction indexes from the start of the loaded code, so each offset is
 // divided by the instruction size and moved from prog's start in its section
 // to subInsnOff, where prog's copy starts in the loaded code. The records are
-// sorted; only the first section with prog's name is read, and the copy stops
-// at the first record past prog. It returns nil when no record is inside
-// prog.
+// sorted; only the first record section of prog's ELF section is read, and
+// the copy stops at the first record past prog. It returns nil when no
+// record is inside prog.
 func programFuncInfo(ext *btf.ExtSpec, prog *BpfProgram, subInsnOff int) []byte {
 	for _, section := range ext.FuncInfos {
-		if section.Section != prog.sectionName {
+		if !progInSection(prog, section.Section) {
 			continue
 		}
 		first, last := progExtRecords(prog, len(section.Records), func(i int) uint32 {
@@ -557,7 +570,7 @@ func programFuncInfo(ext *btf.ExtSpec, prog *BpfProgram, subInsnOff int) []byte 
 // nil when no record is inside prog.
 func programLineInfo(ext *btf.ExtSpec, prog *BpfProgram, subInsnOff int) []byte {
 	for _, section := range ext.LineInfos {
-		if section.Section != prog.sectionName {
+		if !progInSection(prog, section.Section) {
 			continue
 		}
 		first, last := progExtRecords(prog, len(section.Records), func(i int) uint32 {
