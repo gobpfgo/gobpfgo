@@ -332,6 +332,9 @@ func attachStructOps(t *testing.T, obj *BpfObject, m *BpfMap) structOpsAttach {
 			t.Fatalf("attach %s: %v", got.Map, err)
 		}
 		got.Errno = int32(e.Errno)
+		if errors.Is(err, enotsupp) {
+			t.Skipf("kernel cannot attach struct_ops programs, no BPF trampoline or text poke as on arm64 before 6.0: %v", err)
+		}
 		return got
 	}
 	t.Cleanup(func() { BpfLinkDestroy(link) })
@@ -474,6 +477,9 @@ func TestStructOpsRegisterTCP(t *testing.T) {
 
 			link, err := BpfMapAttachStructOps(m)
 			if err != nil {
+				if errors.Is(err, enotsupp) {
+					t.Skipf("kernel cannot attach struct_ops programs, no BPF trampoline or text poke as on arm64 before 6.0: %v", err)
+				}
 				t.Fatalf("BpfMapAttachStructOps: %v", err)
 			}
 			defer BpfLinkDestroy(link)
