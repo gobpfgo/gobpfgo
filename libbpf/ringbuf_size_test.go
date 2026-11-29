@@ -78,7 +78,7 @@ func TestLinkerMapDefRingbufSize(t *testing.T) {
 		if v == nil {
 			t.Fatalf("no VAR %s", name)
 		}
-		defs[name], err = linkerMapDef(spec, v.ID)
+		defs[name], err = linkerMapDef(spec, v.ID, name)
 		mustSucceed(t, "linkerMapDef "+name, err)
 	}
 	if got := defs["rb_pages3"].maxEntries; got != 12288 {

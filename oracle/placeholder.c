@@ -110,6 +110,17 @@ static void placeholder_scan(struct placeholder_set *set, const struct placehold
 	closedir(dir);
 }
 
+/*
+ * oracle_placeholder_count returns how many placeholder memfds this process
+ * has open.
+ */
+size_t oracle_placeholder_count(void) {
+	struct placeholder_set set;
+
+	placeholder_scan(&set, NULL);
+	return set.cnt;
+}
+
 /* op_errno turns a libbpf return value into a positive errno, 0 for success. */
 static int32_t op_errno(int ret) {
 	return ret < 0 ? -ret : 0;

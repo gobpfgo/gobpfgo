@@ -1,0 +1,89 @@
+{
+  "case": "map-in-map",
+  "libbpf_commit": "4f05fb027a08a8a66d03916cf6a68a91e2c720ea",
+  "libbpf_version": "1.9.0",
+  "arch": "x86_64",
+  "kernel": "6.18.63-3-lts",
+  "object": "map_in_map.bpf.o",
+  "open": {
+    "placeholders": 9,
+    "maps": [
+      {"def": {"name": "outer_array", "type": 12, "key_size": 4, "value_size": 4, "max_entries": 2, "map_flags": 0, "btf_key_type_id": 8, "btf_value_type_id": 0, "autocreate": true}, "inner_errno": 0, "has_inner": true, "inner": {"name": "outer_array.inner", "type": 2, "key_size": 4, "value_size": 4, "max_entries": 1, "map_flags": 0, "btf_key_type_id": 8, "btf_value_type_id": 8, "autocreate": false}},
+      {"def": {"name": "result", "type": 2, "key_size": 4, "value_size": 4, "max_entries": 2, "map_flags": 0, "btf_key_type_id": 8, "btf_value_type_id": 8, "autocreate": true}, "inner_errno": 22, "has_inner": false},
+      {"def": {"name": "outer_hash", "type": 13, "key_size": 4, "value_size": 4, "max_entries": 2, "map_flags": 0, "btf_key_type_id": 8, "btf_value_type_id": 0, "autocreate": true}, "inner_errno": 0, "has_inner": true, "inner": {"name": "outer_hash.inner", "type": 2, "key_size": 4, "value_size": 4, "max_entries": 1, "map_flags": 0, "btf_key_type_id": 8, "btf_value_type_id": 8, "autocreate": false}},
+      {"def": {"name": "outer_unused", "type": 12, "key_size": 4, "value_size": 4, "max_entries": 1, "map_flags": 0, "btf_key_type_id": 0, "btf_value_type_id": 0, "autocreate": true}, "inner_errno": 0, "has_inner": true, "inner": {"name": "outer_unused.inner", "type": 1, "key_size": 4, "value_size": 8, "max_entries": 4, "map_flags": 0, "btf_key_type_id": 8, "btf_value_type_id": 26, "autocreate": false}},
+      {"def": {"name": "jump_table", "type": 3, "key_size": 4, "value_size": 4, "max_entries": 1, "map_flags": 0, "btf_key_type_id": 0, "btf_value_type_id": 0, "autocreate": true}, "inner_errno": 22, "has_inner": false},
+      {"def": {"name": "map_in_m.rodata", "type": 2, "key_size": 4, "value_size": 4, "max_entries": 1, "map_flags": 1152, "btf_key_type_id": 0, "btf_value_type_id": 50, "autocreate": true}, "inner_errno": 22, "has_inner": false}
+    ],
+    "set_inner_errno": 22
+  },
+  "load": {
+    "load_errno": 0,
+    "placeholders": 0,
+    "maps": [
+      {"name": "outer_array", "kernel_name": "outer_array", "type": 12, "key_size": 4, "value_size": 4, "max_entries": 2, "map_flags": 0, "btf_key_type_id": 0, "btf_value_type_id": 0, "inner_errno": 0, "has_inner": false},
+      {"name": "result", "kernel_name": "result", "type": 2, "key_size": 4, "value_size": 4, "max_entries": 2, "map_flags": 0, "btf_key_type_id": 8, "btf_value_type_id": 8, "inner_errno": 22, "has_inner": false},
+      {"name": "outer_hash", "kernel_name": "outer_hash", "type": 13, "key_size": 4, "value_size": 4, "max_entries": 2, "map_flags": 0, "btf_key_type_id": 0, "btf_value_type_id": 0, "inner_errno": 0, "has_inner": false},
+      {"name": "outer_unused", "kernel_name": "outer_unused", "type": 12, "key_size": 4, "value_size": 4, "max_entries": 1, "map_flags": 0, "btf_key_type_id": 0, "btf_value_type_id": 0, "inner_errno": 0, "has_inner": false},
+      {"name": "jump_table", "kernel_name": "jump_table", "type": 3, "key_size": 4, "value_size": 4, "max_entries": 1, "map_flags": 0, "btf_key_type_id": 0, "btf_value_type_id": 0, "inner_errno": 22, "has_inner": false},
+      {"name": "map_in_m.rodata", "kernel_name": "map_in_m.rodata", "type": 2, "key_size": 4, "value_size": 4, "max_entries": 1, "map_flags": 1152, "btf_key_type_id": 0, "btf_value_type_id": 50, "inner_errno": 22, "has_inner": false}
+    ],
+    "set_inner_errno": 22,
+    "array": {"update_errno": 0, "lookup_is_inner": true},
+    "hash": {"update_errno": 0, "lookup_is_inner": true},
+    "mismatch": {"update_errno": 22},
+    "result": [4660, 22136]
+  },
+  "set_inner": {
+    "placeholders_before": 9,
+    "set_errno": 0,
+    "placeholders_after": 8,
+    "inner_errno": 0,
+    "has_inner": false,
+    "second_set_errno": 22,
+    "load_errno": 0,
+    "maps": [
+      {"name": "outer_array", "kernel_name": "outer_array", "type": 12, "key_size": 4, "value_size": 4, "max_entries": 2, "map_flags": 0, "btf_key_type_id": 0, "btf_value_type_id": 0, "inner_errno": 0, "has_inner": false},
+      {"name": "result", "kernel_name": "result", "type": 2, "key_size": 4, "value_size": 4, "max_entries": 2, "map_flags": 0, "btf_key_type_id": 8, "btf_value_type_id": 8, "inner_errno": 22, "has_inner": false},
+      {"name": "outer_hash", "kernel_name": "outer_hash", "type": 13, "key_size": 4, "value_size": 4, "max_entries": 2, "map_flags": 0, "btf_key_type_id": 0, "btf_value_type_id": 0, "inner_errno": 0, "has_inner": false},
+      {"name": "outer_unused", "kernel_name": "outer_unused", "type": 12, "key_size": 4, "value_size": 4, "max_entries": 1, "map_flags": 0, "btf_key_type_id": 0, "btf_value_type_id": 0, "inner_errno": 0, "has_inner": false},
+      {"name": "jump_table", "kernel_name": "jump_table", "type": 3, "key_size": 4, "value_size": 4, "max_entries": 1, "map_flags": 0, "btf_key_type_id": 0, "btf_value_type_id": 0, "inner_errno": 22, "has_inner": false},
+      {"name": "map_in_m.rodata", "kernel_name": "map_in_m.rodata", "type": 2, "key_size": 4, "value_size": 4, "max_entries": 1, "map_flags": 1152, "btf_key_type_id": 0, "btf_value_type_id": 50, "inner_errno": 22, "has_inner": false}
+    ],
+    "template": {"update_errno": 22},
+    "set_shape": {"update_errno": 0, "lookup_is_inner": true},
+    "hash": {"update_errno": 0, "lookup_is_inner": true},
+    "result": [39612, 22136]
+  },
+  "unused": {
+    "load_errno": 0,
+    "placeholders": 2,
+    "inner_errno": 0,
+    "has_inner": true,
+    "set_inner_errno": 0,
+    "placeholders_after_set": 1
+  },
+  "failed": {
+    "object": "map_in_map_bad_inner.bpf.o",
+    "open_placeholders": 2,
+    "load_errno": 22,
+    "load_warning": "map 'bad_outer': failed to create inner map: -EINVAL",
+    "placeholders": 1,
+    "inner_errno": 0,
+    "has_inner": true,
+    "set_inner_errno": 0,
+    "placeholders_after_set": 0
+  },
+  "errors": [
+    {"object": "map_in_map_err_not_last.bpf.o", "open_errno": 22, "open_warning": "map 'refused': 'values' member should be last."},
+    {"object": "map_in_map_err_hash.bpf.o", "open_errno": 95, "open_warning": "map 'refused': should be map-in-map or prog-array."},
+    {"object": "map_in_map_err_value_size.bpf.o", "open_errno": 22, "open_warning": "map 'refused': conflicting value size 8 != 4."},
+    {"object": "map_in_map_err_sized.bpf.o", "open_errno": 22, "open_warning": "map 'refused': map-in-map inner spec is not a zero-sized array."},
+    {"object": "map_in_map_err_not_ptr.bpf.o", "open_errno": 22, "open_warning": "map 'refused': map-in-map inner def is of unexpected kind struct."},
+    {"object": "map_in_map_err_inner_int.bpf.o", "open_errno": 22, "open_warning": "map 'refused': map-in-map inner def is of unexpected kind int."},
+    {"object": "map_in_map_err_prog_struct.bpf.o", "open_errno": 22, "open_warning": "map 'refused': prog-array value def is of unexpected kind struct."},
+    {"object": "map_in_map_err_nested.bpf.o", "open_errno": 95, "open_warning": "map 'refused.inner': multi-level inner maps not supported."},
+    {"object": "map_in_map_err_inner_untyped.bpf.o", "open_errno": 22, "open_warning": "map 'refused.inner': map type isn't specified."},
+    {"object": "map_in_map_err_inner_pinned.bpf.o", "open_errno": 22, "open_warning": "map 'refused.inner': inner def can't be pinned."}
+  ]
+}

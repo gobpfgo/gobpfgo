@@ -256,19 +256,19 @@ const mapsSecName = ".maps"
 // globMapDefsMatch parses both map definitions and compares them. The
 // definition of an earlier map must match the new one exactly.
 func globMapDefsMatch(name string, dstSpec *btf.Spec, dstID uint32, srcSpec *btf.Spec, srcID uint32) error {
-	src, err := linkerMapDef(srcSpec, srcID)
+	src, err := linkerMapDef(srcSpec, srcID, name)
 	if err != nil {
 		return linkerErrorf(unix.EINVAL, "global '%s': invalid map definition: %v", name, err)
 	}
-	dst, err := linkerMapDef(dstSpec, dstID)
+	dst, err := linkerMapDef(dstSpec, dstID, name)
 	if err != nil {
 		return linkerErrorf(unix.EINVAL, "global '%s': invalid dst map definition: %v", name, err)
 	}
 	return mapDefsMatch(name, dstSpec, dst, srcSpec, src)
 }
 
-// linkerMapDef parses the map definition of the VAR id.
-func linkerMapDef(spec *btf.Spec, id uint32) (*BpfMap, error) {
+// linkerMapDef parses the map definition of the VAR id of the global name.
+func linkerMapDef(spec *btf.Spec, id uint32, name string) (*BpfMap, error) {
 	v, err := spec.TypeByID(id)
 	if err != nil {
 		return nil, err
@@ -281,7 +281,7 @@ func linkerMapDef(spec *btf.Spec, id uint32) (*BpfMap, error) {
 		return nil, linkerErrorf(unix.EINVAL, "map definition [%d] is not a struct", id)
 	}
 
-	m := &BpfMap{}
+	m := &BpfMap{name: name}
 	if err := fillMapDef(spec, st, m); err != nil {
 		return nil, err
 	}
@@ -289,8 +289,10 @@ func linkerMapDef(spec *btf.Spec, id uint32) (*BpfMap, error) {
 }
 
 // mapDefsMatch compares the map type, key and value sizes and BTF types,
-// max_entries and map_flags of two definitions. The parser does not read
-// numa_node, pinning or inner maps, so they are not compared.
+// max_entries and map_flags of two definitions, and whether both have an
+// inner map; when they do, the inner maps' definitions are compared the
+// same way, under the name with ".inner". The parser does not read
+// numa_node or pinning, so they are not compared.
 func mapDefsMatch(name string, mainSpec *btf.Spec, main *BpfMap, extraSpec *btf.Spec, extra *BpfMap) error {
 	reason := ""
 	switch {
@@ -312,6 +314,10 @@ func mapDefsMatch(name string, mainSpec *btf.Spec, main *BpfMap, extraSpec *btf.
 		reason = "max_entries"
 	case main.mapFlags != extra.mapFlags:
 		reason = "map_flags"
+	case (main.innerMap != nil) != (extra.innerMap != nil):
+		reason = "inner map"
+	case main.innerMap != nil:
+		return mapDefsMatch(name+innerMapSuffix, mainSpec, main.innerMap, extraSpec, extra.innerMap)
 	default:
 		return nil
 	}
