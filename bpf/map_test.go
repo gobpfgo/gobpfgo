@@ -154,13 +154,16 @@ func TestMapElemOps(t *testing.T) {
 // TestMapSetInitialValueLoad sets a new .data initial value for
 // global_data.bpf.o through the layer before Load, with other data_magic and
 // data_counter values. After Load the map holds the new value, a second
-// SetInitialValue is the core EBUSY, and handle_global, attached to
-// do_sys_openat2, counts on from the new data_counter. It needs root and
-// skips when the kernel refuses bpf() or the kprobe with EPERM or EACCES.
+// SetInitialValue is the core EBUSY, and InitialValue returns the map's
+// memory: a data_counter written into it is what a lookup returns, and
+// handle_global, attached to do_sys_openat2, counts on from it. It needs
+// root and skips when the kernel refuses bpf() or the kprobe with EPERM or
+// EACCES.
 func TestMapSetInitialValueLoad(t *testing.T) {
 	const (
-		newMagic   = 0x0102030405060708
-		newCounter = 5000
+		newMagic    = 0x0102030405060708
+		newCounter  = 5000
+		liveCounter = 9000
 	)
 	obj := openObject(t, globalDataObject)
 	data := obj.Map(".data")
@@ -187,6 +190,18 @@ func TestMapSetInitialValueLoad(t *testing.T) {
 	}
 	checkCoreErrno(t, "SetInitialValue after Load", data.SetInitialValue(value), syscall.EBUSY)
 
+	live := data.InitialValue()
+	if !bytes.Equal(live, value) {
+		t.Fatalf(".data initial value after Load = %x, want %x", live, value)
+	}
+	binary.NativeEndian.PutUint64(live[8:], liveCounter)
+	if err := data.Lookup(u32Key(0), loaded, 0); err != nil {
+		t.Fatalf("Lookup .data after the write: %v", err)
+	}
+	if got := binary.NativeEndian.Uint64(loaded[8:]); got != liveCounter {
+		t.Errorf("data_counter after the write through InitialValue = %d, want %d", got, liveCounter)
+	}
+
 	link, err := obj.Program("handle_global").AttachKprobe(false, "do_sys_openat2")
 	if err != nil {
 		skipIfNotPermitted(t, "kprobe attach", err)
@@ -201,7 +216,7 @@ func TestMapSetInitialValueLoad(t *testing.T) {
 	if got := binary.NativeEndian.Uint64(loaded[0:]); got != newMagic {
 		t.Errorf("data_magic = %#x, want %#x", got, uint64(newMagic))
 	}
-	if got := binary.NativeEndian.Uint64(loaded[8:]); got <= newCounter {
-		t.Errorf("data_counter = %d, want more than %d", got, newCounter)
+	if got := binary.NativeEndian.Uint64(loaded[8:]); got <= liveCounter {
+		t.Errorf("data_counter = %d, want more than %d", got, liveCounter)
 	}
 }

@@ -292,8 +292,9 @@ func TestValidateMapOp(t *testing.T) {
 // without global per-CPU data rejects a per-CPU array whose BTF has no key
 // type. That kernel never creates the maps in BpfObjectLoad, so this is the
 // test that runs the population there. The maps must stay writable, because
-// the loader does not freeze them. It needs root or CAP_BPF and skips with
-// EPERM or EACCES.
+// the loader does not freeze them, while each map's initial value becomes a
+// read-only copy of the section image. It needs root or CAP_BPF and skips
+// with EPERM or EACCES.
 func TestPercpuDataPopulate(t *testing.T) {
 	obj := openPercpu(t, percpuObject)
 	// The maps count as created once a load runs, as BpfObjectLoad marks
@@ -319,11 +320,28 @@ func TestPercpuDataPopulate(t *testing.T) {
 
 		image := percpuImage(section)
 		checkPercpuSlots(t, section, lookupPercpu(t, m), image)
+		checkPercpuInitialValue(t, m, image)
 
 		update := percpuInitialValue(image, testPossibleCPUs(t))
 		if err := sys.MapUpdateElem(BpfMapFD(m), make([]byte, internalMapKeySize), update, 0); err != nil {
 			t.Errorf("update %s after populate: %v, want a writable map", section, err)
 		}
+	}
+}
+
+// checkPercpuInitialValue requires the initial value of the per-CPU data
+// map m, which a load created and populated, to be a read-only copy of
+// image apart from the object's buffer, as libbpf makes its own buffer
+// read-only once the map is populated.
+func checkPercpuInitialValue(t *testing.T, m *BpfMap, image []byte) {
+	t.Helper()
+
+	got := BpfMapInitialValue(m)
+	if !bytes.Equal(got, image) || &got[0] == &m.initialValue[0] {
+		t.Errorf("%s initial value after the load = %x, want a copy of %x", BpfMapName(m), got, image)
+	}
+	if errno := writeErrno(t, got); errno != int32(unix.EFAULT) {
+		t.Errorf("%s: write to the initial value: errno %d, want EFAULT", BpfMapName(m), errno)
 	}
 }
 

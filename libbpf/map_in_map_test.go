@@ -183,8 +183,8 @@ func mimInnerStateOf(m *BpfMap) (mimInnerState, *BpfMap) {
 	return mimInnerState{InnerErrno: int32(errnoOf(err)), HasInner: inner != nil}, inner
 }
 
-// compareMim fails the test unless got equals the fixture's want.
-func compareMim(t *testing.T, what string, got, want any) {
+// compareOracle fails the test unless got equals the fixture's want.
+func compareOracle(t *testing.T, what string, got, want any) {
 	t.Helper()
 
 	if !reflect.DeepEqual(got, want) {
@@ -226,7 +226,7 @@ func TestMapInMapOpenOracle(t *testing.T) {
 		got.Maps = append(got.Maps, om)
 	}
 	got.SetInnerErrno = int32(errnoOf(BpfMapSetInnerMapFD(BpfObjectFindMapByName(obj, "result"), -1)))
-	compareMim(t, "open", got, f.Open)
+	compareOracle(t, "open", got, f.Open)
 }
 
 // checkInnerMapPlaceholder requires the inner map inner to hold a
