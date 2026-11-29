@@ -13,12 +13,32 @@
       "max_entries": 1,
       "map_flags": 1024,
       "btf_key_type_id": 0,
-      "btf_value_type_id": 30,
+      "btf_value_type_id": 31,
       "autocreate": true,
       "internal": true
     },
     {
       "name": "gobpfgo_cc_link",
+      "type": 26,
+      "key_size": 4,
+      "value_size": 56,
+      "max_entries": 1,
+      "map_flags": 8192,
+      "btf_key_type_id": 0,
+      "btf_value_type_id": 13,
+      "autocreate": true,
+      "internal": false,
+      "value_type": "tcp_congestion_ops",
+      "funcs": [
+        {"member": "ssthresh", "prog": "gobpfgo_ssthresh"},
+        {"member": "cong_avoid", "prog": "gobpfgo_cong_avoid"},
+        {"member": "undo_cwnd", "prog": "gobpfgo_undo_cwnd"},
+        {"member": "init", "prog": "gobpfgo_init"}
+      ],
+      "image": "000000000000000000000000000000000000000000000000000000000000000000000000676f627066676f5f63635f6c696e6b0000000000"
+    },
+    {
+      "name": "gobpfgo_cc_link2",
       "type": 26,
       "key_size": 4,
       "value_size": 56,
@@ -46,8 +66,9 @@
   ],
   "load_errno": 0,
   "loaded_maps": [
-    {"name": "struct_o.bss", "created": true, "value_size": 8, "info_type": 2, "info_key_size": 4, "info_value_size": 8, "info_max_entries": 1, "info_map_flags": 1024, "info_btf_key_type_id": 0, "info_btf_value_type_id": 30, "btf_vmlinux_value_type_id": 0, "vmlinux_value_type": ""},
-    {"name": "gobpfgo_cc_link", "created": true, "value_size": 256, "info_type": 26, "info_key_size": 4, "info_value_size": 256, "info_max_entries": 1, "info_map_flags": 8192, "info_btf_key_type_id": 0, "info_btf_value_type_id": 0, "btf_vmlinux_value_type_id": 48647, "vmlinux_value_type": "bpf_struct_ops_tcp_congestion_ops"}
+    {"name": "struct_o.bss", "created": true, "value_size": 8, "info_type": 2, "info_key_size": 4, "info_value_size": 8, "info_max_entries": 1, "info_map_flags": 1024, "info_btf_key_type_id": 0, "info_btf_value_type_id": 31, "btf_vmlinux_value_type_id": 0, "vmlinux_value_type": ""},
+    {"name": "gobpfgo_cc_link", "created": true, "value_size": 256, "info_type": 26, "info_key_size": 4, "info_value_size": 256, "info_max_entries": 1, "info_map_flags": 8192, "info_btf_key_type_id": 0, "info_btf_value_type_id": 0, "btf_vmlinux_value_type_id": 48647, "vmlinux_value_type": "bpf_struct_ops_tcp_congestion_ops"},
+    {"name": "gobpfgo_cc_link2", "created": true, "value_size": 256, "info_type": 26, "info_key_size": 4, "info_value_size": 256, "info_max_entries": 1, "info_map_flags": 8192, "info_btf_key_type_id": 0, "info_btf_value_type_id": 0, "btf_vmlinux_value_type_id": 48647, "vmlinux_value_type": "bpf_struct_ops_tcp_congestion_ops"}
   ],
   "loaded_programs": [
     {"name": "gobpfgo_ssthresh", "type": 27, "expected_attach_type": 0, "autoload": true, "load_strategy": 1, "loaded": true, "attach_btf_obj_id": 1, "attach_btf_id": 15494, "attach_btf_type": "tcp_congestion_ops", "attach_member": "ssthresh"},
@@ -58,6 +79,22 @@
   "attach": [
     {
       "map": "gobpfgo_cc_link",
+      "errno": 0,
+      "real_link": true,
+      "cc_name": "gobpfgo_cc_link",
+      "registered": true,
+      "slots": [
+        {"member": "ssthresh", "prog": "gobpfgo_ssthresh", "as": "id"},
+        {"member": "cong_avoid", "prog": "gobpfgo_cong_avoid", "as": "id"},
+        {"member": "undo_cwnd", "prog": "gobpfgo_undo_cwnd", "as": "id"},
+        {"member": "init", "prog": "gobpfgo_init", "as": "id"}
+      ],
+      "value": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000676f627066676f5f63635f6c696e6b0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "destroy_errno": 0,
+      "registered_after_destroy": false
+    },
+    {
+      "map": "gobpfgo_cc_link2",
       "errno": 0,
       "real_link": true,
       "cc_name": "gobpfgo_cc_link",

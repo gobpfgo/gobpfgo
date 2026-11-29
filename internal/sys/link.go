@@ -65,8 +65,10 @@ const (
 
 // LinkCreateAttr is the BPF_LINK_CREATE view of union bpf_attr.
 //
-// TargetFD is the target descriptor, or the interface index of an XDP link:
-// target_fd and target_ifindex share the field.
+// ProgFD is the program, or the map of a BPF_STRUCT_OPS link: prog_fd and
+// map_fd share the field. TargetFD is the target descriptor, or the
+// interface index of an XDP link: target_fd and target_ifindex share the
+// field.
 //
 // The other fields after Flags share the anonymous union. Marshal writes a
 // nonzero TargetBTFID alone; otherwise AttachType selects the member: the
@@ -621,8 +623,10 @@ const (
 	linkUpdateOffOldProgFD = 12
 )
 
-// LinkUpdateAttr is the BPF_LINK_UPDATE view of union bpf_attr. OldProgFD is
-// only used with BPF_F_REPLACE.
+// LinkUpdateAttr is the BPF_LINK_UPDATE view of union bpf_attr. NewProgFD is
+// the new program, or the new map of a struct_ops link: new_prog_fd and
+// new_map_fd share the field. OldProgFD, which old_map_fd shares, is only
+// used with BPF_F_REPLACE.
 type LinkUpdateAttr struct {
 	LinkFD    uint32
 	NewProgFD uint32
@@ -776,6 +780,7 @@ func ObjGet(path string, fileFlags uint32) (int, error) {
 func linkCreateFieldLayout() []fieldLayout {
 	return []fieldLayout{
 		{"prog_fd", linkCreateOffProgFD, 4},
+		{"map_fd", linkCreateOffProgFD, 4},
 		{"target_fd", linkCreateOffTargetFD, 4},
 		{"target_ifindex", linkCreateOffTargetIfindex, 4},
 		{"attach_type", linkCreateOffAttachType, 4},
@@ -823,8 +828,10 @@ func linkUpdateFieldLayout() []fieldLayout {
 	return []fieldLayout{
 		{"link_fd", linkUpdateOffLinkFD, 4},
 		{"new_prog_fd", linkUpdateOffNewProgFD, 4},
+		{"new_map_fd", linkUpdateOffNewProgFD, 4},
 		{"flags", linkUpdateOffFlags, 4},
 		{"old_prog_fd", linkUpdateOffOldProgFD, 4},
+		{"old_map_fd", linkUpdateOffOldProgFD, 4},
 	}
 }
 

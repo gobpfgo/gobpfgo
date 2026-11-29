@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: find_struct_ops_kern_types, bpf_map__init_kern_struct_ops, bpf_object__init_kern_struct_ops_maps, is_valid_st_ops_program, bpf_object_adjust_struct_ops_autoload, bpf_map_prepare_vdata, bpf_object_prepare_struct_ops, libbpf_is_mem_zeroed, bpf_map__attach_struct_ops, bpf_link__detach_struct_ops, struct bpf_link_struct_ops
+// libbpf-symbols: find_struct_ops_kern_types, bpf_map__init_kern_struct_ops, bpf_object__init_kern_struct_ops_maps, is_valid_st_ops_program, bpf_object_adjust_struct_ops_autoload, bpf_map_prepare_vdata, bpf_object_prepare_struct_ops, libbpf_is_mem_zeroed
 
 //go:build linux && (amd64 || arm64)
 
@@ -9,11 +9,9 @@ package libbpf
 
 import (
 	"encoding/binary"
-	"errors"
 	"fmt"
 
 	"github.com/gobpfgo/gobpfgo/internal/btf"
-	"github.com/gobpfgo/gobpfgo/internal/sys"
 	"golang.org/x/sys/unix"
 )
 
@@ -335,70 +333,4 @@ func prepareStructOps(obj *BpfObject) error {
 		}
 	}
 	return nil
-}
-
-// structOpsLink is what a struct_ops map's link holds besides its
-// descriptor: mapFD is the map's descriptor when the link is a
-// BPF_STRUCT_OPS link, and -1 when the map has no BPF_F_LINK and the link
-// is the map itself, registered through its value.
-type structOpsLink struct {
-	mapFD int
-}
-
-// detach unregisters the struct_ops map of the link whose descriptor is fd:
-// it closes a BPF link, or deletes the value of a map without BPF_F_LINK,
-// whose descriptor stays the object's.
-func (l *structOpsLink) detach(fd int) error {
-	if l.mapFD < 0 {
-		return sys.MapDeleteElem(fd, make([]byte, internalMapKeySize), 0)
-	}
-	return unix.Close(fd)
-}
-
-// BpfMapAttachStructOps registers the struct_ops map m, which BpfObjectLoad
-// created, with the kernel: it writes the map's kernel value, with the
-// descriptors of its programs, and for a map of a .struct_ops.link section,
-// which has BPF_F_LINK, creates a BPF_STRUCT_OPS link, which registers the
-// map. For such a map a value set by an earlier attach stays, as the kernel
-// does not change it and refuses the write with EBUSY. A map of a
-// .struct_ops section is registered by the write itself, and the returned
-// link is the map: BpfLinkFD returns the map's descriptor.
-//
-// BpfLinkDestroy, or BpfLinkDetach, unregisters it: it closes the BPF link,
-// or deletes the value of a map without BPF_F_LINK. That needs the map's
-// descriptor, so the object must stay open until then. A registration
-// without a BPF link outlives the process, a link does not.
-//
-// It returns EINVAL for a nil map, a map that is not struct_ops and a map
-// without a descriptor, after a failed load or BpfObjectClose. A map before
-// the load, or one the load did not create, has its placeholder descriptor
-// but no kernel value, and its write fails with EINVAL as well. Otherwise it
-// returns the kernel's errno when the write or the link creation fails.
-func BpfMapAttachStructOps(m *BpfMap) (*BpfLink, error) {
-	const op = "bpf_map__attach_struct_ops"
-
-	if m == nil {
-		return nil, &Error{Op: op, Errno: unix.EINVAL}
-	}
-	if !bpfMapIsStructOps(m) || m.stOps == nil {
-		return nil, &Error{Op: op, Errno: unix.EINVAL, Log: fmt.Sprintf("map '%s': can't attach non-struct_ops map", m.name)}
-	}
-	if m.fd < 0 {
-		return nil, &Error{Op: op, Errno: unix.EINVAL, Log: fmt.Sprintf("map '%s': can't attach BPF map without FD (was it created?)", m.name)}
-	}
-
-	hasLink := m.mapFlags&BPF_F_LINK != 0
-	err := sys.MapUpdateElem(m.fd, make([]byte, internalMapKeySize), m.stOps.kernVData, 0)
-	if err != nil && (!hasLink || !errors.Is(err, unix.EBUSY)) {
-		return nil, &Error{Op: op, Errno: errnoFromError(err), Log: fmt.Sprintf("map '%s': failed to update the struct_ops value", m.name)}
-	}
-	if !hasLink {
-		return &BpfLink{fd: m.fd, perfFD: -1, structOps: &structOpsLink{mapFD: -1}}, nil
-	}
-
-	fd, err := sys.LinkCreate(&sys.LinkCreateAttr{ProgFD: uint32(m.fd), AttachType: uint32(BPF_STRUCT_OPS)}, nil)
-	if err != nil {
-		return nil, &Error{Op: op, Errno: errnoFromError(err), Log: fmt.Sprintf("map '%s': failed to create a struct_ops link", m.name)}
-	}
-	return &BpfLink{fd: fd, perfFD: -1, structOps: &structOpsLink{mapFD: m.fd}}, nil
 }

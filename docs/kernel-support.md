@@ -40,7 +40,8 @@ it on amd64 and on arm64, and the kernels the test suites run on.
 | Per-CPU global data (`.percpu`) | 7.3 | 7.3 | Probed. Older kernels skip the data map: an object that declares it still loads, and a program that reaches it fails the load. |
 | Arena globals | 6.9 | 6.9 | The arm64 JIT support landed separately; no arm64 tier between 5.10 and 6.17 exercises it. |
 | struct_ops maps | 5.10 | 6.0 | The callbacks need trampolines. On 5.10 the tests register a TCP congestion control without sending traffic through it. |
-| struct_ops links | 6.4 | 6.4 | |
+| struct_ops links | 6.4 | 6.4 | `BpfLinkUpdateMap` swaps a link's map from 6.4 too. |
+| struct_ops links on cgroups | 7.4 | 7.4 | `BpfMapAttachCgroupOpts` needs a struct_ops type the kernel attaches to cgroups, such as `bpf_tcp_ops`. Tested on 7.4-rc4; 6.18 and 7.3.6 lack it and ignore the cgroup, registering the map for the whole system, as they do for libbpf. No arm64 tier runs 7.4 yet. |
 | Perf buffer | 5.10 | 5.10 | |
 | Ring buffer | 5.10 | 5.10 | In the kernel since 5.8. |
 | User ring buffer | 6.1 | 6.1 | The test fixture also needs 6.4 for the `bpf_dynptr_size` kfunc. |

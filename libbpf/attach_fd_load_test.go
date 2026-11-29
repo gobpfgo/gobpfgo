@@ -402,27 +402,78 @@ func kernelStructHasMember(t *testing.T, structName, member string) bool {
 	return st != nil && kernel.Member(st, member) != nil
 }
 
-// openCgroupV2Root opens the root of the cgroup v2 hierarchy, at
-// /sys/fs/cgroup on a unified system or /sys/fs/cgroup/unified on a hybrid
-// one, and closes it when the test ends. It skips the test when neither is a
-// cgroup v2 mount.
+// openCgroupV2Root opens the root of the cgroup v2 hierarchy and closes it
+// when the test ends. It skips the test without a cgroup v2 mount.
 func openCgroupV2Root(t *testing.T) int {
+	t.Helper()
+
+	return openCgroup(t, cgroupV2Root(t))
+}
+
+// cgroupV2Root returns the root of the cgroup v2 hierarchy, /sys/fs/cgroup on
+// a unified system or /sys/fs/cgroup/unified on a hybrid one. It skips the
+// test when neither is a cgroup v2 mount.
+func cgroupV2Root(t *testing.T) string {
 	t.Helper()
 
 	for _, path := range []string{"/sys/fs/cgroup", "/sys/fs/cgroup/unified"} {
 		var fs unix.Statfs_t
-		if err := unix.Statfs(path, &fs); err != nil || fs.Type != unix.CGROUP2_SUPER_MAGIC {
-			continue
+		if err := unix.Statfs(path, &fs); err == nil && fs.Type == unix.CGROUP2_SUPER_MAGIC {
+			return path
 		}
-		fd, err := unix.Open(path, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
-		if err != nil {
-			t.Fatalf("open %s: %v", path, err)
-		}
-		t.Cleanup(func() { unix.Close(fd) })
-		return fd
 	}
 	t.Skip("no cgroup v2 hierarchy at /sys/fs/cgroup or /sys/fs/cgroup/unified")
-	return -1
+	return ""
+}
+
+// openCgroup opens the cgroup directory path and closes it when the test
+// ends.
+func openCgroup(t *testing.T, path string) int {
+	t.Helper()
+
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatalf("open %s: %v", path, err)
+	}
+	t.Cleanup(func() { unix.Close(fd) })
+	return fd
+}
+
+// testCgroup is a cgroup the test made under the cgroup v2 root: its path,
+// an open descriptor and its id, which on 64-bit Linux is the inode number
+// of its directory.
+type testCgroup struct {
+	path string
+	fd   int
+	id   uint64
+}
+
+// makeTestCgroup makes a cgroup under the cgroup v2 root and removes it
+// when the test ends, after the descriptor is closed; the test must have
+// detached what it attached and its processes must have exited by then. It
+// skips the test without a cgroup v2 mount, or when the mount is read-only
+// or the test may not make a cgroup.
+func makeTestCgroup(t *testing.T) testCgroup {
+	t.Helper()
+
+	path, err := os.MkdirTemp(cgroupV2Root(t), "gobpfgo-test-")
+	if errors.Is(err, os.ErrPermission) || errors.Is(err, unix.EROFS) {
+		t.Skipf("make a cgroup: %v", err)
+	}
+	if err != nil {
+		t.Fatalf("make a cgroup: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := os.Remove(path); err != nil {
+			t.Errorf("remove cgroup: %v", err)
+		}
+	})
+	fd := openCgroup(t, path)
+	var st unix.Stat_t
+	if err := unix.Fstat(fd, &st); err != nil {
+		t.Fatalf("stat %s: %v", path, err)
+	}
+	return testCgroup{path: path, fd: fd, id: st.Ino}
 }
 
 // findProgram returns the program name of obj or fails the test.

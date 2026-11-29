@@ -7,7 +7,7 @@
 #include <string.h>
 
 static void usage(const char *prog) {
-	fprintf(stderr, "usage: %s layout|attr|open <object>|load <object>|attach <dir>|dump <object>|dump-decl <object>|dump-decl-strip <object>|dump-data <object>|ringbuf <object>|perfbuf <object>|probe|linker <object>...|linker-kconfig <config> <object>...|dedup <object>...|dedup-concat <object> <object>...|core <object>|core-reloc <object> <target>|core-match <object> <target>|linfo|zip|usdt <binary>|kconfig <object>|subprog <object>...|sanitize <object>...|sec <object>|struct-ops <object>|placeholder <object>|btf-custom <dir>|arena <dir>|user-ringbuf <object>|btf-parse|map-in-map <dir>|live-data <dir>|map-attrs <dir>|prepare <dir>|clone <dir>|map-calls <dir>\n", prog);
+	fprintf(stderr, "usage: %s layout|attr|open <object>|load <object>|attach <dir>|dump <object>|dump-decl <object>|dump-decl-strip <object>|dump-data <object>|ringbuf <object>|perfbuf <object>|probe|linker <object>...|linker-kconfig <config> <object>...|dedup <object>...|dedup-concat <object> <object>...|core <object>|core-reloc <object> <target>|core-match <object> <target>|linfo|zip|usdt <binary>|kconfig <object>|subprog <object>...|sanitize <object>...|sec <object>|struct-ops <object>|placeholder <object>|btf-custom <dir>|arena <dir>|user-ringbuf <object>|btf-parse|map-in-map <dir>|live-data <dir>|map-attrs <dir>|prepare <dir>|clone <dir>|map-calls <dir>|struct-ops-attach <dir>\n", prog);
 }
 
 int main(int argc, char **argv) {
@@ -92,6 +92,8 @@ int main(int argc, char **argv) {
 		return oracle_clone(argv[2]);
 	if (strcmp(argv[1], "map-calls") == 0 && argc == 3)
 		return oracle_map_calls(argv[2]);
+	if (strcmp(argv[1], "struct-ops-attach") == 0 && argc == 3)
+		return oracle_struct_ops_attach(argv[2]);
 
 	usage(argv[0]);
 	return 2;

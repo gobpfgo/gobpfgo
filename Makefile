@@ -9,7 +9,7 @@ C_SRCS := bench/bench.c oracle/main.c oracle/json.c oracle/oracle.c oracle/layou
 	oracle/sec.c oracle/struct_ops.c oracle/placeholder.c oracle/btf_custom.c \
 	oracle/arena.c oracle/user_ringbuf.c oracle/btf_parse.c oracle/map_in_map.c \
 	oracle/live_data.c oracle/map_attrs.c oracle/prepare.c oracle/clone.c \
-	oracle/map_calls.c \
+	oracle/map_calls.c oracle/struct_ops_attach.c \
 	testdata/progs/kprobe.bpf.c testdata/progs/core.bpf.c \
 	testdata/progs/core_kernel.bpf.c testdata/progs/core_missing.bpf.c \
 	testdata/progs/core_module.bpf.c testdata/progs/core_module_target.bpf.c \
@@ -53,6 +53,7 @@ C_SRCS := bench/bench.c oracle/main.c oracle/json.c oracle/oracle.c oracle/layou
 	testdata/progs/tracing_multi.bpf.c testdata/progs/sec_manual_struct_ops.bpf.c \
 	testdata/progs/load_strategy.bpf.c testdata/progs/struct_ops.bpf.c \
 	testdata/progs/struct_ops_link.bpf.c testdata/progs/struct_ops_missing.bpf.c \
+	testdata/progs/struct_ops_tcp_ops.bpf.c \
 	testdata/progs/struct_ops_bad_prog.bpf.c testdata/progs/struct_ops_cases.bpf.c \
 	testdata/progs/struct_ops_target.c testdata/progs/map_autocreate.bpf.c \
 	testdata/progs/btf_custom.bpf.c testdata/progs/core_custom_target.c \

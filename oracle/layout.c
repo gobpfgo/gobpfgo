@@ -94,6 +94,7 @@ int oracle_layout(void) {
 	};
 	static const struct oracle_field link_create_fields[] = {
 		FC(prog_fd),
+		FC(map_fd),
 		FC(target_fd),
 		FC(target_ifindex),
 		FC(attach_type),
@@ -136,8 +137,10 @@ int oracle_layout(void) {
 	static const struct oracle_field link_update_fields[] = {
 		FU(link_fd),
 		FU(new_prog_fd),
+		FU(new_map_fd),
 		FU(flags),
 		FU(old_prog_fd),
+		FU(old_map_fd),
 	};
 	static const struct oracle_field prog_bind_map_fields[] = {
 		FB(prog_fd),

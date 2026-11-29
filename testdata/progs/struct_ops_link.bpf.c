@@ -14,4 +14,16 @@ struct tcp_congestion_ops gobpfgo_cc_link = {
 	.name       = "gobpfgo_cc_link",
 };
 
+// gobpfgo_cc_link2 is a second map of the same congestion control, which a
+// link of gobpfgo_cc_link can be updated to: the kernel replaces a
+// registered congestion control only with one of the same name.
+SEC(".struct_ops.link")
+struct tcp_congestion_ops gobpfgo_cc_link2 = {
+	.ssthresh   = (void *)gobpfgo_ssthresh,
+	.cong_avoid = (void *)gobpfgo_cong_avoid,
+	.undo_cwnd  = (void *)gobpfgo_undo_cwnd,
+	.init       = (void *)gobpfgo_init,
+	.name       = "gobpfgo_cc_link",
+};
+
 char LICENSE[] SEC("license") = "GPL";

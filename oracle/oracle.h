@@ -67,6 +67,7 @@ int oracle_map_attrs(const char *dir);
 int oracle_prepare(const char *dir);
 int oracle_clone(const char *dir);
 int oracle_map_calls(const char *dir);
+int oracle_struct_ops_attach(const char *dir);
 
 void oracle_meta(struct json *j, const struct oracle_meta *meta);
 void oracle_field_block(struct json *j, const char *name, const struct oracle_field *fields, size_t count, size_t size);

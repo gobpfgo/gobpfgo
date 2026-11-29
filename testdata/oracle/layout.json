@@ -71,6 +71,7 @@
     "attr_size": 64,
     "fields": [
       {"name": "prog_fd", "offset": 0, "size": 4},
+      {"name": "map_fd", "offset": 0, "size": 4},
       {"name": "target_fd", "offset": 4, "size": 4},
       {"name": "target_ifindex", "offset": 4, "size": 4},
       {"name": "attach_type", "offset": 8, "size": 4},
@@ -116,8 +117,10 @@
     "fields": [
       {"name": "link_fd", "offset": 0, "size": 4},
       {"name": "new_prog_fd", "offset": 4, "size": 4},
+      {"name": "new_map_fd", "offset": 4, "size": 4},
       {"name": "flags", "offset": 8, "size": 4},
-      {"name": "old_prog_fd", "offset": 12, "size": 4}
+      {"name": "old_prog_fd", "offset": 12, "size": 4},
+      {"name": "old_map_fd", "offset": 12, "size": 4}
     ]
   },
   "prog_bind_map": {

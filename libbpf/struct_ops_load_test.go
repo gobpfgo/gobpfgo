@@ -108,13 +108,23 @@ func requireTCPStructOps(t *testing.T) {
 }
 
 // requireStructOpsLink skips the test on a kernel without BPF_STRUCT_OPS
-// links, which arrived in Linux 6.4.
+// links of struct_ops maps.
 func requireStructOpsLink(t *testing.T) {
 	t.Helper()
 
-	if !kernelEnumHas(t, "bpf_link_type", "BPF_LINK_TYPE_STRUCT_OPS") {
+	if !kernelHasStructOpsLink(t) {
 		t.Skipf("kernel %s has no struct_ops links", kernelRelease(t))
 	}
+}
+
+// kernelHasStructOpsLink reports whether the kernel creates BPF_STRUCT_OPS
+// links of struct_ops maps with BPF_F_LINK, which Linux 6.4 added with
+// bpf_struct_ops_link_create. The link type itself is older, from 5.19,
+// when the kernel used it only inside struct_ops maps.
+func kernelHasStructOpsLink(t *testing.T) bool {
+	t.Helper()
+
+	return kernelFuncHas(t, "bpf_struct_ops_link_create")
 }
 
 // TestStructOpsLoadOracle loads every struct_ops fixture libbpf opens and
@@ -131,7 +141,7 @@ func TestStructOpsLoadOracle(t *testing.T) {
 		}
 		t.Run(tc.object, func(t *testing.T) {
 			requireTCPStructOps(t)
-			if tc.object == "struct_ops_link.bpf.o" && !kernelEnumHas(t, "bpf_link_type", "BPF_LINK_TYPE_STRUCT_OPS") {
+			if tc.object == "struct_ops_link.bpf.o" && !kernelHasStructOpsLink(t) {
 				// A kernel without struct_ops links refuses
 				// BPF_F_LINK on the map, and libbpf's load on 5.10
 				// fails with the same EINVAL.
