@@ -325,7 +325,8 @@ func parseHeader(data []byte, order binary.ByteOrder) (Header, btfSections, erro
 
 // Raw returns the BTF bytes owned by the spec. Pass it to BPF_BTF_LOAD after
 // FixupDatasecSizes; the caller must not modify the slice. A split spec from
-// ParseSplit returns nil: its blob only serves its own types.
+// ParseSplit returns nil: its blob only serves to decode its own types, and
+// the setters, which patch the blob Raw returns, refuse to change it.
 func (s *Spec) Raw() []byte {
 	if s.base != nil {
 		return nil
@@ -452,11 +453,11 @@ func (s *Spec) SetVarLinkage(id uint32, linkage uint32) error {
 	if t.Kind != KindVar || t.Var == nil {
 		return fmt.Errorf("btf: type %d is %v, not a VAR", id, t.Kind)
 	}
-	off := s.typeStart + int(t.rawOff) + 12
-	if off+4 > len(s.raw) {
+	raw, off := s.Raw(), s.typeStart+int(t.rawOff)+12
+	if off+4 > len(raw) {
 		return fmt.Errorf("btf: var %s: linkage field out of bounds", t.Name)
 	}
-	s.ByteOrder.PutUint32(s.raw[off:], linkage)
+	s.ByteOrder.PutUint32(raw[off:], linkage)
 	t.Var.Linkage = linkage
 	return nil
 }
@@ -478,14 +479,15 @@ func (s *Spec) SortDatasecVars() error {
 			return sorted[a].Offset < sorted[b].Offset
 		})
 
+		raw := s.Raw()
 		for j := range sorted {
 			off := s.typeStart + int(t.rawOff) + 12 + j*12
-			if off+12 > len(s.raw) {
+			if off+12 > len(raw) {
 				return fmt.Errorf("btf: datasec %s: variable %d out of bounds", t.Name, j)
 			}
-			s.ByteOrder.PutUint32(s.raw[off:], sorted[j].Type)
-			s.ByteOrder.PutUint32(s.raw[off+4:], sorted[j].Offset)
-			s.ByteOrder.PutUint32(s.raw[off+8:], sorted[j].Size)
+			s.ByteOrder.PutUint32(raw[off:], sorted[j].Type)
+			s.ByteOrder.PutUint32(raw[off+4:], sorted[j].Offset)
+			s.ByteOrder.PutUint32(raw[off+8:], sorted[j].Size)
 		}
 		t.DataSec = sorted
 	}
@@ -499,11 +501,11 @@ func (s *Spec) SetDatasecSize(id uint32, size uint32) error {
 	if err != nil {
 		return err
 	}
-	off := s.typeStart + int(t.rawOff) + 8
-	if off+4 > len(s.raw) {
+	raw, off := s.Raw(), s.typeStart+int(t.rawOff)+8
+	if off+4 > len(raw) {
 		return fmt.Errorf("btf: datasec %s: size field out of bounds", t.Name)
 	}
-	s.ByteOrder.PutUint32(s.raw[off:], size)
+	s.ByteOrder.PutUint32(raw[off:], size)
 	t.SizeOrType = size
 	return nil
 }
@@ -519,11 +521,11 @@ func (s *Spec) SetDatasecVarOffset(id uint32, j int, offset uint32) error {
 	if j < 0 || j >= len(t.DataSec) {
 		return fmt.Errorf("btf: datasec %s: member %d out of range", t.Name, j)
 	}
-	off := s.typeStart + int(t.rawOff) + 12 + j*12 + 4
-	if off+4 > len(s.raw) {
+	raw, off := s.Raw(), s.typeStart+int(t.rawOff)+12+j*12+4
+	if off+4 > len(raw) {
 		return fmt.Errorf("btf: datasec %s: offset field out of bounds", t.Name)
 	}
-	s.ByteOrder.PutUint32(s.raw[off:], offset)
+	s.ByteOrder.PutUint32(raw[off:], offset)
 	t.DataSec[j].Offset = offset
 	return nil
 }
