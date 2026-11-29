@@ -167,6 +167,7 @@ func newStructOpsMap(name string, secIdx int, secOffset, typeID uint32, t *btf.T
 		maxEntries:     1,
 		btfValueTypeID: typeID,
 		autocreate:     true,
+		autoattach:     true,
 		fd:             -1,
 		innerMapFD:     -1,
 		modBTFFD:       -1,

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: get_map_field_int, get_map_field_long, pathname_concat, build_map_pin_path, enum libbpf_pin_type, bpf_map__map_extra, bpf_map__set_map_extra, bpf_map__numa_node, bpf_map__set_numa_node
+// libbpf-symbols: get_map_field_int, get_map_field_long, pathname_concat, build_map_pin_path, enum libbpf_pin_type, bpf_map__map_extra, bpf_map__set_map_extra, bpf_map__numa_node, bpf_map__set_numa_node, bpf_map__set_max_entries
 
 //go:build linux && (amd64 || arm64)
 
@@ -149,6 +149,33 @@ func BpfMapSetNumaNode(m *BpfMap, numaNode uint32) error {
 		return err
 	}
 	m.numaNode = numaNode
+	return nil
+}
+
+// BpfMapSetMaxEntries sets the maximum number of entries the prepare
+// passes to BPF_MAP_CREATE for the map, which BpfMapMaxEntries then
+// returns. A ring buffer or user ring buffer map takes maxEntries rounded
+// up as the open rounds its declared size: to the smallest power-of-2
+// multiple of the page size that holds it, with 0 kept, so the kernel
+// refuses a map whose size was never set, and a size above every such
+// multiple that fits in 32 bits kept for the kernel to refuse. A perf event
+// array set to 0 gets an entry per possible CPU at the load, as one
+// declared without entries does.
+//
+// It fails with EBUSY once the map counts as created, and with EINVAL for a
+// nil map and for a map of a closed object, as BpfMapSetMapExtra does. The
+// inner map BpfMapInnerMap returns has no object, so neither check applies
+// to it, and the load creates it with the size set.
+func BpfMapSetMaxEntries(m *BpfMap, maxEntries uint32) error {
+	const op = "bpf_map__set_max_entries"
+
+	if err := checkMapDefSet(op, m); err != nil {
+		return err
+	}
+	m.maxEntries = maxEntries
+	if mapIsRingbuf(m.mapType) {
+		m.maxEntries = adjustRingbufSz(maxEntries, uint32(unix.Getpagesize()))
+	}
 	return nil
 }
 

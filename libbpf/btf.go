@@ -2,7 +2,7 @@
 // libbpf-source: src/btf.c
 // libbpf-source: src/libbpf.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: btf__new, btf__parse, btf__type_cnt, btf__free, bpf_object__btf
+// libbpf-symbols: btf__new, btf__parse, btf__type_cnt, btf__free, bpf_object__btf, btf__dedup, struct btf_dedup_opts
 
 //go:build linux && (amd64 || arm64)
 
@@ -141,6 +141,58 @@ func BtfFree(b *Btf) {
 		return
 	}
 	b.spec = nil
+}
+
+// BtfDedupOpts are the options of BtfDedup. A nil *BtfDedupOpts is the
+// zero value.
+type BtfDedupOpts struct {
+	// Ext is the .BTF.ext section that goes with the BTF, in the BTF's byte
+	// order, or nil. BtfDedup keeps the strings its records reference and
+	// rewrites their type IDs and string offsets in place, so Ext stays
+	// valid for the deduplicated BTF.
+	Ext []byte
+}
+
+// BtfDedup removes duplicate types from b, renumbers the types that stay
+// and rebuilds the string table, in place.
+//
+// Types that describe the same C type are merged into the first of them,
+// including struct and union graphs with cycles, as compilation units that
+// each describe the types they use repeat them. A struct or union forward
+// declaration is resolved to the full struct or union of that name when a
+// type graph comparison links them or the name is unambiguous, and an enum
+// forward declaration to the full enum. VAR and DATASEC types are never
+// merged. The types that stay keep their order, every type ID in b and in
+// opts.Ext is rewritten, and BtfTypeCnt reports the new count. The string
+// table is rebuilt from the strings the types and opts.Ext reference, in
+// the order they are referenced, unless its strings are already unique, as
+// after an earlier BtfDedup, which keeps it. A kind layout section is kept
+// after the types.
+//
+// It fails with EINVAL for a nil or freed b and for a malformed opts.Ext or
+// one whose records name a type past the table, ELOOP for a reference
+// cycle that does not go through a struct, union or typedef, and
+// EOPNOTSUPP for split BTF, which has a base BTF, and for a BTF header with
+// fields past the ones the port knows. A failure may leave b and opts.Ext
+// partly rewritten; discard both.
+//
+// The BTF of an object, from BpfObjectBTF, is the object's own: its maps
+// and programs keep the type IDs from before, so deduplicating it before
+// BpfObjectLoad breaks the load.
+func BtfDedup(b *Btf, opts *BtfDedupOpts) error {
+	const op = "btf__dedup"
+
+	if b == nil || b.spec == nil {
+		return &Error{Op: op, Errno: unix.EINVAL}
+	}
+	var dedupOpts *btf.DedupOpts
+	if opts != nil {
+		dedupOpts = &btf.DedupOpts{Ext: opts.Ext}
+	}
+	if _, err := b.spec.Dedup(dedupOpts); err != nil {
+		return &Error{Op: op, Errno: errnoFromError(err), Log: err.Error()}
+	}
+	return nil
 }
 
 // BpfObjectBTF returns the object's parsed BTF table. The descriptor is

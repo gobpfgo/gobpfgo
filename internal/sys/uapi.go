@@ -33,6 +33,7 @@ const (
 	BPF_LINK_UPDATE                = 29
 	BPF_ITER_CREATE                = 33
 	BPF_LINK_DETACH                = 34
+	BPF_PROG_BIND_MAP              = 35
 	BPF_MAP_TYPE_ARRAY             = 2
 	BPF_OBJ_NAME_LEN               = 16
 )

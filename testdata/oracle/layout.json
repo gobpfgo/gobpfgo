@@ -120,6 +120,14 @@
       {"name": "old_prog_fd", "offset": 12, "size": 4}
     ]
   },
+  "prog_bind_map": {
+    "attr_size": 12,
+    "fields": [
+      {"name": "prog_fd", "offset": 0, "size": 4},
+      {"name": "map_fd", "offset": 4, "size": 4},
+      {"name": "flags", "offset": 8, "size": 4}
+    ]
+  },
   "raw_tracepoint": {
     "attr_size": 24,
     "fields": [

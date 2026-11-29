@@ -36,7 +36,7 @@ it on amd64 and on arm64, and the kernels the test suites run on.
 
 | Feature | amd64 | arm64 | Notes |
 |---|---|---|---|
-| Global data: `.data`, `.rodata`, `.bss` | 5.10 | 5.10 | |
+| Global data: `.data`, `.rodata`, `.bss` | 5.10 | 5.10 | The object load binds the object's `.rodata` maps to each program it loads with `BPF_PROG_BIND_MAP`, which came in 5.10, so it is not probed. |
 | Per-CPU global data (`.percpu`) | 7.3 | 7.3 | Probed. Older kernels skip the data map: an object that declares it still loads, and a program that reaches it fails the load. |
 | Arena globals | 6.9 | 6.9 | The arm64 JIT support landed separately; no arm64 tier between 5.10 and 6.17 exercises it. |
 | struct_ops maps | 5.10 | 6.0 | The callbacks need trampolines. On 5.10 the tests register a TCP congestion control without sending traffic through it. |
