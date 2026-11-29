@@ -7,6 +7,7 @@ package sys
 
 import (
 	"errors"
+	"os"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -34,6 +35,41 @@ func TestMapElemArgs(t *testing.T) {
 	} {
 		if err := tc.call(); !errors.Is(err, unix.EINVAL) {
 			t.Errorf("%s: got %v, want EINVAL", tc.name, err)
+		}
+	}
+}
+
+// TestMapElemAllocs requires the map element calls to allocate at most the
+// attribute buffer on a call that reaches the kernel. The descriptor is
+// /dev/null's, which the kernel refuses as a map, so the test needs no
+// privileges; the errno differs with the kernel and its unprivileged BPF
+// setting.
+func TestMapElemAllocs(t *testing.T) {
+	f, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	fd := int(f.Fd())
+	key, value := make([]byte, 4), make([]byte, 8)
+
+	for _, tc := range []struct {
+		name string
+		call func() error
+	}{
+		{"lookup", func() error { return MapLookupElem(fd, key, value, 0) }},
+		{"update", func() error { return MapUpdateElem(fd, key, value, 0) }},
+		{"delete", func() error { return MapDeleteElem(fd, key, 0) }},
+		{"lookup and delete", func() error { return MapLookupAndDeleteElem(fd, key, value, 0) }},
+		{"next key", func() error { return MapGetNextKey(fd, key, value[:4]) }},
+	} {
+		var err error
+		allocs := testing.AllocsPerRun(100, func() { err = tc.call() })
+		if err == nil {
+			t.Errorf("%s on %s succeeded", tc.name, os.DevNull)
+		}
+		if allocs > 1 {
+			t.Errorf("%s allocates %v times per call, want at most 1", tc.name, allocs)
 		}
 	}
 }
