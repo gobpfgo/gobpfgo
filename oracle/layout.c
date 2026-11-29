@@ -89,6 +89,7 @@ int oracle_layout(void) {
 		F(attach_prog_fd),
 		F(attach_btf_obj_fd),
 		F(fd_array),
+		F(fd_array_cnt),
 	};
 	static const struct oracle_field link_create_fields[] = {
 		FC(prog_fd),
@@ -191,6 +192,8 @@ int oracle_layout(void) {
 		FPROG(id),
 		FPROG(jited_prog_len),
 		FPROG(xlated_prog_len),
+		FPROG(nr_map_ids),
+		FPROG(map_ids),
 		FPROG(btf_id),
 		FPROG(name),
 		FPROG(nr_jited_ksyms),

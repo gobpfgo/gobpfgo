@@ -59,7 +59,10 @@ type relocator struct {
 // relocation prepared them. CO-RE runs first, over every program and
 // subprogram in .BTF.ext order with one candidate list per local type, as
 // relocateCore describes; it skips the DISABLED ones, so their own
-// instructions only get the subprogram address marks. Then the calls build each main program's
+// instructions only get the subprogram address marks. The global __arena
+// variables are then placed in the arena, as layoutArena describes with
+// arenaFullRange, which fails with E2BIG when the arena is too small. Then
+// the calls build each main program's
 // code with its function and line records, and its exception callback is
 // appended when declTag reports that the kernel reads decl tags. Last, each
 // main program's records of global functions with arg:ctx arguments are
@@ -73,7 +76,7 @@ type relocator struct {
 // nil, and kernels is empty when there is no CO-RE relocation. A bad
 // exception callback tag returns EINVAL or ENOENT, as assignExceptionCb
 // describes.
-func relocateObject(obj *BpfObject, ext *btf.ExtSpec, kernels []*btf.Spec, argCtxTag, declTag func() bool) ([]*progCode, map[*BpfProgram][]byte, error) {
+func relocateObject(obj *BpfObject, ext *btf.ExtSpec, kernels []*btf.Spec, argCtxTag, declTag, arenaFullRange func() bool) ([]*progCode, map[*BpfProgram][]byte, error) {
 	r := &relocator{
 		obj:    obj,
 		ext:    ext,
@@ -85,6 +88,9 @@ func relocateObject(obj *BpfObject, ext *btf.ExtSpec, kernels []*btf.Spec, argCt
 	}
 	if err := relocateCore(obj, r.insns, ext, kernels); err != nil {
 		return nil, nil, &Error{Op: "bpf_object__relocate_core", Errno: unix.EINVAL, Log: err.Error()}
+	}
+	if err := layoutArena(obj, arenaFullRange); err != nil {
+		return nil, nil, err
 	}
 	for _, p := range obj.programs {
 		if err := r.prepare(p); err != nil {

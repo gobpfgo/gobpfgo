@@ -24,7 +24,9 @@ type BpfMap struct {
 
 	// An internal map records its section name and ELF index, and the
 	// initial value written into the map after creation: the section image,
-	// or the extern values for .kconfig.
+	// or the extern values for .kconfig. The ARENA map's initial value is
+	// the object's copy of the global __arena variables until the load
+	// copies it into the mapped arena.
 	realName     string
 	libbpfType   libbpfMapType
 	secIdx       int
@@ -66,6 +68,11 @@ type BpfMap struct {
 	stOps                 *structOps
 	btfVmlinuxValueTypeID uint32
 	modBTFFD              int
+
+	// mmaped is the arena of an ARENA map, which the load maps after it
+	// creates the map and BpfObjectClose unmaps. Before that the map's
+	// initial value is the object's copy of the global __arena variables.
+	mmaped []byte
 }
 
 // BpfMapName returns the name declared in the map definition, or an empty
@@ -351,7 +358,8 @@ func BpfMapGetNextKey(m *BpfMap, curKey, nextKey []byte) error {
 // BpfMapInitialValue returns the initial value of an internal map: the
 // section image of a .data, .rodata, .bss or per-CPU data map, or the
 // extern values of the .kconfig map. It returns nil for a map defined in the
-// .maps section, which has no initial value, and for a nil map.
+// .maps section, which has no initial value, other than the ARENA map, and
+// for a nil map.
 //
 // The slice aliases the object's buffer and is BpfMapValueSize bytes long.
 // Before BpfObjectLoad, changing its bytes changes what the load writes into
@@ -370,6 +378,18 @@ func BpfMapGetNextKey(m *BpfMap, curKey, nextKey []byte) error {
 // slice, and nonzero bytes there fail the load. The slice keeps the local
 // struct's size after the load, when BpfMapValueSize reports the kernel
 // value's.
+//
+// For the ARENA map it returns the global __arena variables, as many bytes
+// as the object's .addr_space.1 section has. Before BpfObjectLoad that is
+// the object's copy of the section, which the load copies into the arena,
+// or nil when the object has no such variables. Once the load has created
+// and mapped the arena, it is the arena's live memory from its start, which
+// programs and user space share: the variables themselves are there only on
+// kernels where the load places them at the start of the arena; elsewhere
+// they are at the arena's end, and the slice holds what the programs
+// allocated at its start. The slice is empty, not nil, for an arena without
+// variables. BpfObjectClose unmaps the arena, so the slice must not be used
+// after it.
 func BpfMapInitialValue(m *BpfMap) []byte {
 	if m == nil {
 		return nil
@@ -377,18 +397,35 @@ func BpfMapInitialValue(m *BpfMap) []byte {
 	if bpfMapIsStructOps(m) && m.stOps != nil {
 		return m.stOps.data
 	}
+	if m.mmaped != nil && m.obj != nil {
+		return m.mmaped[:m.obj.arenaDataSz]
+	}
 	return m.initialValue
+}
+
+// initialValueSize is the size BpfMapSetInitialValue takes for m: the size
+// of the object's global __arena variables for an ARENA map, the value size
+// for any other map.
+func initialValueSize(m *BpfMap) int {
+	if m.mapType == BPF_MAP_TYPE_ARENA && m.obj != nil {
+		return m.obj.arenaDataSz
+	}
+	return int(m.valueSize)
 }
 
 // BpfMapSetInitialValue replaces the initial value of an internal map with a
 // copy of data, so BpfObjectLoad writes data into the map instead of the
 // section image. A per-CPU data map starts with data on every possible CPU.
+// For the ARENA map it replaces the global __arena variables the load
+// copies into the arena.
 //
-// data must be exactly the map value size. The call fails with EBUSY once
+// data must be exactly the map value size, or for the ARENA map the size
+// of the object's .addr_space.1 section. The call fails with EBUSY once
 // the map counts as created: after BpfMapReuseFD, and once BpfObjectLoad has
 // run on the object, even when the load failed or did not create this map. It
 // fails with EINVAL for a nil map, a map without an initial value, such as
-// one defined in the .maps section or a struct_ops map, whose local value
+// one defined in the .maps section other than an ARENA map with global
+// __arena variables, or a struct_ops map, whose local value
 // BpfMapInitialValue changes in place, the .kconfig map, whose values the
 // load resolves, or data of another size. After BpfObjectClose, which released
 // the initial value, it fails with EINVAL whatever the map's state was.
@@ -404,9 +441,9 @@ func BpfMapSetInitialValue(m *BpfMap, data []byte) error {
 	if m.initialValue == nil || m.libbpfType == libbpfMapKconfig {
 		return &Error{Op: op, Errno: unix.EINVAL}
 	}
-	if len(data) != int(m.valueSize) {
+	if want := initialValueSize(m); len(data) != want {
 		return &Error{Op: op, Errno: unix.EINVAL, Log: fmt.Sprintf(
-			"map '%s': initial value size %d, expected %d", m.name, len(data), m.valueSize)}
+			"map '%s': initial value size %d, expected %d", m.name, len(data), want)}
 	}
 
 	copy(m.initialValue, data)

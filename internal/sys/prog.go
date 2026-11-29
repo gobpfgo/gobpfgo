@@ -44,11 +44,17 @@ const (
 	progLoadOffAttachProgFD       = 112
 	progLoadOffAttachBtfObjFD     = 112
 	progLoadOffFdArray            = 120
+	progLoadOffFdArrayCnt         = 148
 )
 
 // ProgLoadAttr is the BPF_PROG_LOAD view of union bpf_attr. Insns, License,
 // LogBuf, FuncInfo, LineInfo and FdArray are addresses written by ProgLoad;
 // the remaining fields are scalar and default to zero.
+//
+// FdArrayCnt is the number of descriptors in the fd array when the caller
+// sends it as a continuous array: the kernel then binds every map in it to
+// the program, whether an instruction refers to the map or not. Zero sends
+// the array without a count, as kfunc calls name their module BTF slots.
 //
 // AttachProgFD and AttachBtfObjFD share one field of the attribute: the
 // descriptor of the BPF program whose function AttachBtfID names, for a
@@ -80,6 +86,7 @@ type ProgLoadAttr struct {
 	AttachProgFD       uint32
 	AttachBtfObjFD     int32
 	FdArray            uint64
+	FdArrayCnt         uint32
 }
 
 // SetProgName copies name into the 16-byte prog_name field, truncating to 15
@@ -122,6 +129,7 @@ func (a *ProgLoadAttr) Marshal() []byte {
 		binary.NativeEndian.PutUint32(buf[progLoadOffAttachBtfObjFD:], uint32(a.AttachBtfObjFD))
 	}
 	binary.NativeEndian.PutUint64(buf[progLoadOffFdArray:], a.FdArray)
+	binary.NativeEndian.PutUint32(buf[progLoadOffFdArrayCnt:], a.FdArrayCnt)
 
 	return buf
 }
@@ -151,6 +159,7 @@ func progLoadFieldLayout() []fieldLayout {
 		{"attach_prog_fd", progLoadOffAttachProgFD, 4},
 		{"attach_btf_obj_fd", progLoadOffAttachBtfObjFD, 4},
 		{"fd_array", progLoadOffFdArray, 8},
+		{"fd_array_cnt", progLoadOffFdArrayCnt, 4},
 	}
 }
 
@@ -179,8 +188,8 @@ func retryProgLoad(attempts int, load func() (int, error)) (int, error) {
 // or a buffer for the verifier log. funcInfo and lineInfo may be nil or the
 // struct bpf_func_info and struct bpf_line_info records.
 // fdArray may be nil or the native-endian 32-bit descriptors a kfunc call
-// names by index in its offset field; its count is not passed, as libbpf
-// does not pass it.
+// names by index in its offset field, sent with attr.FdArrayCnt, which is 0
+// unless the caller binds the array's maps to the program.
 //
 // A load that fails with EAGAIN is retried up to progLoadAttempts times, as
 // libbpf does, because the verifier returns it when a signal is pending.

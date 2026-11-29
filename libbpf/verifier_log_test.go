@@ -295,7 +295,7 @@ func TestFixupVerifierLogCoreReloLines(t *testing.T) {
 // where its copy starts.
 func TestFixupVerifierLogCoreReloSubprog(t *testing.T) {
 	obj := openProg(t, "subprog_core.bpf.o")
-	codes, _, err := relocateObject(obj, objectExt(t, obj), nil, argCtxTagSupported, declTagSupported)
+	codes, _, err := relocateObject(obj, objectExt(t, obj), nil, argCtxTagSupported, declTagSupported, arenaFullRangeMissing)
 	if err != nil || len(codes) != 1 {
 		t.Fatalf("relocateObject: %d codes, %v", len(codes), err)
 	}
