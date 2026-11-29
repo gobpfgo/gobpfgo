@@ -1,0 +1,43 @@
+{
+  "case": "clone",
+  "libbpf_commit": "4f05fb027a08a8a66d03916cf6a68a91e2c720ea",
+  "libbpf_version": "1.9.0",
+  "arch": "x86_64",
+  "kernel": "6.18.63-3-lts",
+  "clone": {
+    "object": "load_strategy.bpf.o",
+    "before_prepare_errno": 22,
+    "prepare_errno": 0,
+    "first": {"errno": 0, "type": 6, "name": "xdp_auto", "has_btf": true, "nr_line_info": 1},
+    "second": {"errno": 0, "type": 6, "name": "xdp_auto", "has_btf": true, "nr_line_info": 1},
+    "distinct": true,
+    "auto_loaded": false,
+    "manual": {"errno": 0, "type": 5, "name": "tp_manual", "has_btf": true, "nr_line_info": 12},
+    "manual_load_errno": 0,
+    "manual_loaded": true,
+    "disabled": {"errno": 0, "type": 6, "name": "xdp_disabled", "has_btf": false, "nr_line_info": 0},
+    "load_errno": 0,
+    "auto_loaded_after_load": true,
+    "after_load": {"errno": 0, "type": 6, "name": "xdp_auto", "has_btf": true, "nr_line_info": 1},
+    "after_load_distinct": true,
+    "clone_kept_after_close": true
+  },
+  "log": {
+    "set_log_buf_errno": 0,
+    "set_log_level_errno": 0,
+    "prepare_errno": 0,
+    "default": {"errno": 0, "log_written": false, "log_has_mark": false, "prog_log_written": false},
+    "level": {"errno": 0, "log_written": true, "log_has_mark": true, "prog_log_written": false},
+    "refused": {"errno": 13, "log_written": true, "log_has_mark": true, "prog_log_written": false},
+    "no_size": {"errno": 22, "log_written": false, "log_has_mark": false, "prog_log_written": false},
+    "sleepable": {"errno": 22, "log_written": true, "log_has_mark": true, "prog_log_written": false}
+  },
+  "override": {
+    "prepare_errno": 0,
+    "default_errno": 0,
+    "default_devmap_errno": 22,
+    "devmap_errno": 0,
+    "devmap_devmap_errno": 0,
+    "both_fds_errno": 22
+  }
+}

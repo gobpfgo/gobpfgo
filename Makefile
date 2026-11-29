@@ -8,7 +8,7 @@ C_SRCS := bench/bench.c oracle/main.c oracle/json.c oracle/oracle.c oracle/layou
 	oracle/usdt_notes.c oracle/kconfig.c oracle/subprog.c oracle/sanitize.c \
 	oracle/sec.c oracle/struct_ops.c oracle/placeholder.c oracle/btf_custom.c \
 	oracle/arena.c oracle/user_ringbuf.c oracle/btf_parse.c oracle/map_in_map.c \
-	oracle/live_data.c oracle/map_attrs.c oracle/prepare.c \
+	oracle/live_data.c oracle/map_attrs.c oracle/prepare.c oracle/clone.c \
 	testdata/progs/kprobe.bpf.c testdata/progs/core.bpf.c \
 	testdata/progs/core_kernel.bpf.c testdata/progs/core_missing.bpf.c \
 	testdata/progs/core_module.bpf.c testdata/progs/core_module_target.bpf.c \

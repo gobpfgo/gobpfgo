@@ -180,15 +180,16 @@ func mmapArena(m *BpfMap) error {
 // instruction refers to the map, but the kernel can hand it arena pointers
 // all the same, as struct_ops arguments or kfunc return values, and the
 // verifier refuses those without one. Nothing is bound when the object has
-// no ARENA map, when the map is not created, or when fdArrayCnt reports
-// that the kernel has no fd_array_cnt; the probe runs only for an object
-// with an ARENA map.
+// no ARENA map, when the map is not created, when fdArrayCnt reports that
+// the kernel has no fd_array_cnt, or for a program loaded for a network
+// interface, which the kernel keeps away from an arena; the probe runs
+// only for an object with an ARENA map.
 func bindArena(obj *BpfObject, attr *sys.ProgLoadAttr, fdArrayCnt func() bool) {
 	m := obj.arenaMap
 	if m == nil || !fdArrayCnt() {
 		return
 	}
-	if !m.autocreate || m.fd < 0 {
+	if !m.autocreate || m.fd < 0 || attr.ProgIfindex != 0 {
 		return
 	}
 	if len(obj.fdArray) == 0 {

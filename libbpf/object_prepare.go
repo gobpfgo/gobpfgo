@@ -261,6 +261,7 @@ func BpfObjectLoad(obj *BpfObject) error {
 	obj.postLoadCleanup()
 	obj.state = objLoaded
 	if err != nil {
+		obj.loadFailed = true
 		unpinLoadPins(obj)
 		obj.closeLoadFDs()
 		return err
@@ -282,6 +283,7 @@ func objectPrepare(obj *BpfObject, op string) error {
 		unpinLoadPins(obj)
 		obj.closeLoadFDs()
 		obj.state = objLoaded
+		obj.loadFailed = true
 		return callerOp(err, op)
 	}
 	return nil
@@ -443,15 +445,11 @@ func loadObjectPrograms(obj *BpfObject) error {
 }
 
 // postLoadCleanup releases what only the object load needed: the kernel BTFs
-// and the fd array, as cleanupKernelBTFs describes, and the code kept for
-// every program but a MANUAL one, which BpfProgramLoad may still load.
+// and the fd array, as cleanupKernelBTFs describes. Each program keeps its
+// code, with the function and line records BpfProgramClone sends, until
+// BpfObjectClose, as libbpf keeps a program's records.
 func (obj *BpfObject) postLoadCleanup() {
 	obj.cleanupKernelBTFs()
-	for _, p := range obj.programs {
-		if p.loadStrategy != BPF_PROG_LOAD_STRATEGY_MANUAL {
-			p.loadCode = nil
-		}
-	}
 }
 
 // cleanupKernelBTFs releases the kernel BTFs and the fd array, unless the
