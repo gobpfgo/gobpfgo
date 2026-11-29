@@ -372,7 +372,7 @@ func TestPoisonMapLdimm64(t *testing.T) {
 // flag and the .bss map keeps it; with the feature every map keeps it. The
 // feature is asked about once per per-CPU data map and never for the other
 // maps. createMaps then makes no bpf() call for a skipped map, which keeps
-// descriptor -1.
+// its placeholder descriptor.
 func TestCreateMapsSkipsPercpuData(t *testing.T) {
 	for _, supported := range []bool{false, true} {
 		obj := openPercpu(t, percpuObject)
@@ -399,8 +399,9 @@ func TestCreateMapsSkipsPercpuData(t *testing.T) {
 		t.Fatalf("createMaps of the skipped maps: %v", err)
 	}
 	for _, m := range percpuOnly.maps {
-		if m.autocreate || BpfMapFD(m) != -1 {
-			t.Errorf("%s: autocreate %v, fd %d, want a skipped map with fd -1", BpfMapName(m), m.autocreate, BpfMapFD(m))
+		if m.autocreate || fdKind(m.fd) != "placeholder" {
+			t.Errorf("%s: autocreate %v, descriptor %d is %s, want a skipped map on its placeholder",
+				BpfMapName(m), m.autocreate, m.fd, fdKind(m.fd))
 		}
 	}
 }
@@ -417,7 +418,7 @@ func TestPercpuDataPoison(t *testing.T) {
 		gateMapAutocreate(m, func() bool { return false })
 	}
 	bss := globalDataMap(t, obj, ".bss")
-	bss.fd = 100
+	t.Cleanup(setMapFDs([]*BpfMap{bss}, func(int) int { return bss.fd }))
 
 	p := BpfObjectFindProgramByName(obj, "handle_percpu")
 	insns := slices.Clone(p.insns)

@@ -10,6 +10,8 @@ package libbpf
 
 import (
 	"encoding/binary"
+	"fmt"
+	"io"
 	"os"
 
 	"github.com/gobpfgo/gobpfgo/internal/btf"
@@ -37,32 +39,87 @@ func BtfNew(data []byte) (*Btf, error) {
 	return &Btf{spec: spec}, nil
 }
 
-// BtfParse parses a BTF file. It accepts a raw BTF blob or an ELF object with
-// a .BTF section.
+// BtfParse parses a BTF file: a raw BTF blob, such as
+// /sys/kernel/btf/vmlinux, in either byte order, or an ELF object with a
+// .BTF section, whose DATASEC sizes are filled in from the ELF sections.
+//
+// A file that cannot be opened returns the open errno, such as ENOENT, and
+// one that cannot be read, or is shorter than the 2-byte BTF magic, returns
+// EIO. A file without the BTF magic is read as ELF: one that is not an ELF
+// object returns libbpf's LIBBPF_ERRNO__FORMAT (4001), and an ELF object
+// without a .BTF section ENODATA. BTF that does not parse returns EINVAL.
 func BtfParse(path string) (*Btf, error) {
-	data, err := os.ReadFile(path)
+	spec, err := parseBTFFile(path)
 	if err != nil {
-		return nil, &Error{Op: "btf__parse", Errno: errnoFromError(err), Path: path}
+		return nil, err
 	}
-	if len(data) >= 4 && binary.NativeEndian.Uint16(data) == 0xeb9f {
-		return BtfNew(data)
+	return &Btf{spec: spec}, nil
+}
+
+// parseBTFFile reads and parses the BTF file at path with the errors
+// BtfParse describes.
+func parseBTFFile(path string) (*btf.Spec, error) {
+	const op = "btf__parse"
+
+	data, err := readBTFFile(path)
+	if err != nil {
+		return nil, &Error{Op: op, Errno: errnoFromError(err), Path: path, Log: err.Error()}
+	}
+	if len(data) < 2 {
+		return nil, &Error{Op: op, Errno: unix.EIO, Path: path, Log: "file is shorter than the BTF magic"}
+	}
+	if order, ok := btfByteOrder(data); ok {
+		spec, err := btf.Parse(data, order)
+		if err != nil {
+			return nil, &Error{Op: op, Errno: errnoFromError(err), Path: path, Log: err.Error()}
+		}
+		return spec, nil
 	}
 
 	obj, err := elf.OpenBytes(data)
 	if err != nil {
-		return nil, &Error{Op: "btf__parse", Errno: unix.EINVAL, Path: path, Log: err.Error()}
+		return nil, &Error{Op: op, Errno: libbpfErrnoFormat, Path: path, Log: err.Error()}
 	}
 	if len(obj.BTF) == 0 {
-		return nil, &Error{Op: "btf__parse", Errno: unix.ENOENT, Path: path, Log: "no .BTF section"}
+		return nil, &Error{Op: op, Errno: unix.ENODATA, Path: path, Log: "no .BTF section"}
 	}
 	spec, err := btf.Parse(obj.BTF, obj.ByteOrder)
 	if err != nil {
-		return nil, &Error{Op: "btf__parse", Errno: errnoFromError(err), Path: path, Log: err.Error()}
+		return nil, &Error{Op: op, Errno: errnoFromError(err), Path: path, Log: err.Error()}
 	}
 	if err := spec.FixupDatasecSizes(sectionSizes(obj)); err != nil {
-		return nil, &Error{Op: "btf__parse", Errno: unix.EINVAL, Path: path, Log: err.Error()}
+		return nil, &Error{Op: op, Errno: unix.EINVAL, Path: path, Log: err.Error()}
 	}
-	return &Btf{spec: spec}, nil
+	return spec, nil
+}
+
+// readBTFFile returns the contents of path. An open failure keeps its
+// errno; a read failure, such as reading a directory, is EIO, as libbpf
+// reports a short read.
+func readBTFFile(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	data, err := io.ReadAll(f)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %v: %w", path, err, unix.EIO)
+	}
+	return data, nil
+}
+
+// btfByteOrder reports whether data starts with the BTF magic in either
+// byte order, and returns the byte order the blob is in.
+func btfByteOrder(data []byte) (binary.ByteOrder, bool) {
+	switch {
+	case binary.LittleEndian.Uint16(data) == btfMagic:
+		return binary.LittleEndian, true
+	case binary.BigEndian.Uint16(data) == btfMagic:
+		return binary.BigEndian, true
+	}
+	return nil, false
 }
 
 // BtfTypeCnt returns the number of types, including the void type at id 0.

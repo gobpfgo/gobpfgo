@@ -100,20 +100,22 @@ func TestBpfMapReuseFD(t *testing.T) {
 
 // TestBpfMapReuseFDBadFD reuses descriptor -1 for kprobe.bpf.o's counts map.
 // The kernel rejects it before anything is duplicated, with EBADFD, and the
-// map keeps its name and has no descriptor. It needs no privileges and skips
-// where the kernel refuses unprivileged bpf() outright.
+// map keeps its name and its placeholder descriptor. It needs no privileges
+// and skips where the kernel refuses unprivileged bpf() outright.
 func TestBpfMapReuseFDBadFD(t *testing.T) {
 	obj := openProg(t, "kprobe.bpf.o")
 	m := BpfObjectFindMapByName(obj, "counts")
 	if m == nil {
 		t.Fatal("map counts not found")
 	}
+	placeholder := m.fd
 
 	err := BpfMapReuseFD(m, -1)
 	skipIfNotPermitted(t, err)
 	checkMapOpError(t, "reuse of descriptor -1", err, "bpf_map__reuse_fd", unix.EBADFD)
-	if got := BpfMapName(m); got != "counts" || m.fd != -1 || m.reused {
-		t.Errorf("map after the failed reuse: name %q, fd %d, reused %v, want counts, -1, false", got, m.fd, m.reused)
+	if got := BpfMapName(m); got != "counts" || m.fd != placeholder || fdKind(m.fd) != "placeholder" || m.reused {
+		t.Errorf("map after the failed reuse: name %q, fd %d (%s), reused %v, want counts, the placeholder %d, false",
+			got, m.fd, fdKind(m.fd), m.reused, placeholder)
 	}
 }
 
@@ -161,9 +163,10 @@ func TestBpfMapReuseFailedLoad(t *testing.T) {
 
 // TestBpfMapReuseClosedObject reuses an existing array for kprobe.bpf.o's
 // counts map after BpfObjectClose, for an object that was only opened and
-// for one that was loaded. The closed object released the map, so the reuse
-// fails with EBADF, closes its duplicate of the array and leaves the map
-// without a descriptor. The caller's descriptor stays open. It needs root or
+// for one that was loaded. The close closed the map's descriptor, the
+// placeholder or the kernel map, so the reuse has no number to move the
+// array onto: it fails with dup3's EBADF, closes its duplicate of the array
+// and leaves the map without a descriptor. The caller's descriptor stays open. It needs root or
 // CAP_BPF and skips otherwise.
 func TestBpfMapReuseClosedObject(t *testing.T) {
 	fd, err := BpfMapCreate(BPF_MAP_TYPE_ARRAY, "gobpfgo_reuse", 4, 8, 4, nil)

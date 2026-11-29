@@ -167,8 +167,8 @@ func declTagMissing() bool   { return false }
 
 // relocateWithoutKernel relocates obj with each map's index standing in for
 // its descriptor, as libbpf's generated loader does, no CO-RE target and no
-// arg:ctx fixup. The stand-in descriptors are cleared before it returns, so
-// closing the object does not close them.
+// arg:ctx fixup. The maps get their own descriptors back before it
+// returns, so closing the object closes those and not the stand-ins.
 func relocateWithoutKernel(t *testing.T, obj *BpfObject, ext *btf.ExtSpec) ([]*progCode, error) {
 	t.Helper()
 	return relocateWithoutKernelArgCtx(t, obj, ext, argCtxTagSupported)
@@ -187,9 +187,9 @@ func relocateWithoutKernelArgCtx(t *testing.T, obj *BpfObject, ext *btf.ExtSpec,
 // also returns the programs' copies of the maps with function pointers, which
 // funcPtrMapStandIn numbers as libbpf's generated loader does. Like that
 // loader, it assigns exception callbacks and takes every typed .ksyms extern
-// as resolved to ID 0, which the loader fills in when it runs. The stand-in
-// descriptors, extern IDs and copies are cleared before it returns, so
-// closing the object closes none of them.
+// as resolved to ID 0, which the loader fills in when it runs. The maps get
+// their own descriptors back and the extern IDs and copies are cleared
+// before it returns, so closing the object closes none of the stand-ins.
 func relocateWithStandIns(t *testing.T, obj *BpfObject, ext *btf.ExtSpec, argCtxTag func() bool) ([]*progCode, []standInCopy, error) {
 	t.Helper()
 
@@ -216,14 +216,10 @@ type standInRelocation struct {
 func relocateWithTargets(t *testing.T, obj *BpfObject, ext *btf.ExtSpec, kernels []*btf.Spec, argCtxTag func() bool) (*standInRelocation, error) {
 	t.Helper()
 
-	for i, m := range obj.maps {
-		m.fd = i
-	}
+	restoreFDs := setMapFDs(obj.maps, func(i int) int { return i })
 	typedKsyms := standInTypedKsyms(obj)
 	defer func() {
-		for _, m := range obj.maps {
-			m.fd = -1
-		}
+		restoreFDs()
 		for _, ext := range typedKsyms {
 			ext.isSet = false
 		}

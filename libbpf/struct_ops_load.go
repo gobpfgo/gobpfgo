@@ -370,9 +370,10 @@ func (l *structOpsLink) detach(fd int) error {
 // without a BPF link outlives the process, a link does not.
 //
 // It returns EINVAL for a nil map, a map that is not struct_ops and a map
-// without a descriptor, as before the load, after a failed one or for a map
-// the load did not create, and the kernel's errno when the write or the
-// link creation fails.
+// without a descriptor, after a failed load or BpfObjectClose. A map before
+// the load, or one the load did not create, has its placeholder descriptor
+// but no kernel value, and its write fails with EINVAL as well. Otherwise it
+// returns the kernel's errno when the write or the link creation fails.
 func BpfMapAttachStructOps(m *BpfMap) (*BpfLink, error) {
 	const op = "bpf_map__attach_struct_ops"
 
@@ -382,7 +383,7 @@ func BpfMapAttachStructOps(m *BpfMap) (*BpfLink, error) {
 	if !bpfMapIsStructOps(m) || m.stOps == nil {
 		return nil, &Error{Op: op, Errno: unix.EINVAL, Log: fmt.Sprintf("map '%s': can't attach non-struct_ops map", m.name)}
 	}
-	if BpfMapFD(m) < 0 {
+	if m.fd < 0 {
 		return nil, &Error{Op: op, Errno: unix.EINVAL, Log: fmt.Sprintf("map '%s': can't attach BPF map without FD (was it created?)", m.name)}
 	}
 

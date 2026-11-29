@@ -66,6 +66,10 @@ type BpfObject struct {
 	kconfigMap *BpfMap
 	kconfig    *string
 
+	// btfCustomPath is the caller's BtfCustomPath: the file the load parses
+	// as the CO-RE relocation target instead of the running kernel's BTF.
+	btfCustomPath *string
+
 	// btfVmlinux and btfModules are the kernel BTFs the typed .ksyms
 	// externs resolve against, and fdArray the module BTF descriptors that
 	// kfunc calls name by index, slot 0 standing for vmlinux. They live
@@ -117,7 +121,15 @@ type BpfObjectOpenOpts struct {
 	// extern takes the first value it sees. When it sets every CONFIG_
 	// extern, the system config is not read. The text is copied at open.
 	Kconfig *string
-	// BtfCustomPath supplies a custom BTF for CO-RE relocations.
+	// BtfCustomPath names a BTF file, raw or an ELF object with a .BTF
+	// section, that BpfObjectLoad parses as the target of the object's
+	// CO-RE relocations instead of the running kernel's vmlinux and module
+	// BTFs. Typed .ksyms externs, attach targets and struct_ops maps still
+	// resolve against the running kernel. The open only checks that the
+	// path is shorter than PATH_MAX, or fails with ENAMETOOLONG; the load
+	// reads the file only when the object has CO-RE relocations, and a
+	// missing or malformed file then fails the load with the errno
+	// BtfParse returns. The path is copied at open.
 	BtfCustomPath *string
 
 	// KernelLogBuf receives kernel logs during load.
@@ -144,6 +156,10 @@ func NewBpfObjectOpenOpts() *BpfObjectOpenOpts {
 // BpfObjectOpenFile reads a BPF ELF object from path and returns it with its
 // maps and programs described. It parses the ELF sections, the BTF types and
 // the BTF-defined map definitions; it does not load anything into the kernel.
+// Each map holds one placeholder descriptor from the open on, a memfd that
+// BpfObjectLoad later replaces with the kernel map on the same number, so
+// the open fails with memfd_create's errno, such as EMFILE, when the process
+// runs out of descriptors.
 //
 // The object name is the file basename up to the first dot, unless
 // opts.ObjectName overrides it. opts may be nil. The caller must call
@@ -178,6 +194,7 @@ func BpfObjectOpenFile(path string, opts *BpfObjectOpenOpts) (*BpfObject, error)
 
 // BpfObjectOpenMem parses a BPF ELF object from data. The object name is
 // "mem" unless opts.ObjectName is set. The caller must call BpfObjectClose.
+// Each map holds a placeholder descriptor, as BpfObjectOpenFile describes.
 //
 // libbpf uses a pointer-based default name for memory buffers; gobpfgo uses
 // a stable name so diagnostics and pin paths are reproducible.
@@ -197,10 +214,18 @@ func BpfObjectOpenMem(data []byte, opts *BpfObjectOpenOpts) (*BpfObject, error) 
 }
 
 // validateOpenOpts rejects an options value whose Sz does not match the
-// current layout. A nil or zero-Sz value is accepted.
+// current layout with EINVAL, and a BtfCustomPath of PATH_MAX bytes or more
+// with ENAMETOOLONG, before the object is read. A nil or zero-Sz value is
+// accepted.
 func validateOpenOpts(opts *BpfObjectOpenOpts) error {
-	if opts != nil && opts.Sz != 0 && opts.Sz != bpfObjectOpenOptsSize {
+	if opts == nil {
+		return nil
+	}
+	if opts.Sz != 0 && opts.Sz != bpfObjectOpenOptsSize {
 		return &Error{Op: "bpf_object__open", Errno: unix.EINVAL}
+	}
+	if opts.BtfCustomPath != nil && len(*opts.BtfCustomPath) >= unix.PathMax {
+		return &Error{Op: "bpf_object__open", Errno: unix.ENAMETOOLONG}
 	}
 	return nil
 }
@@ -244,49 +269,79 @@ func openBytes(path string, data []byte, name string, opts *BpfObjectOpenOpts) (
 		return nil, withPath(err, path)
 	}
 	maps = append(maps, stOpsMaps...)
-	programs, textShndx, err := parsePrograms(e)
-	if err != nil {
-		return nil, withPath(err, path)
-	}
-	funcPtrs, err := collectFuncPtrs(e, textShndx)
-	if err != nil {
-		return nil, openError(path, err)
-	}
-	assignFuncPtrs(maps, funcPtrs)
-	if err := collectStOpsRelos(e, spec, stOpsMaps, programs); err != nil {
-		return nil, withPath(err, path)
-	}
-	kernVersion, err := objectKernVersion(e, getKernelVersion())
-	if err != nil {
+	if err := createMapPlaceholders(maps); err != nil {
 		return nil, withPath(err, path)
 	}
 
 	obj := &BpfObject{
-		name:        name,
-		path:        path,
-		maps:        maps,
-		programs:    programs,
-		textShndx:   textShndx,
-		btf:         spec,
-		elf:         e,
-		license:     e.License,
-		btfFD:       -1,
-		kernVersion: kernVersion,
-		externs:     externs,
-		kconfigMap:  kconfigMap,
-		funcPtrs:    funcPtrs,
-	}
-	for _, p := range programs {
-		p.obj = obj
+		name:       name,
+		path:       path,
+		maps:       maps,
+		btf:        spec,
+		elf:        e,
+		license:    e.License,
+		btfFD:      -1,
+		externs:    externs,
+		kconfigMap: kconfigMap,
 	}
 	for _, m := range maps {
 		m.obj = obj
 	}
-	if opts != nil && opts.Kconfig != nil {
+	if err := initObjectPrograms(obj, stOpsMaps); err != nil {
+		closeMapFDs(maps)
+		return nil, withPath(err, path)
+	}
+	setOpenOpts(obj, opts)
+	return obj, nil
+}
+
+// initObjectPrograms collects the programs of obj, the function pointers in
+// its read-only data, which go to their data maps, the programs its
+// struct_ops maps stOpsMaps refer to, and the kernel version its programs
+// are loaded with.
+func initObjectPrograms(obj *BpfObject, stOpsMaps []*BpfMap) error {
+	e := obj.elf
+	programs, textShndx, err := parsePrograms(e)
+	if err != nil {
+		return err
+	}
+	funcPtrs, err := collectFuncPtrs(e, textShndx)
+	if err != nil {
+		return openError("", err)
+	}
+	assignFuncPtrs(obj.maps, funcPtrs)
+	if err := collectStOpsRelos(e, obj.btf, stOpsMaps, programs); err != nil {
+		return err
+	}
+	kernVersion, err := objectKernVersion(e, getKernelVersion())
+	if err != nil {
+		return err
+	}
+
+	obj.programs = programs
+	obj.textShndx = textShndx
+	obj.funcPtrs = funcPtrs
+	obj.kernVersion = kernVersion
+	for _, p := range programs {
+		p.obj = obj
+	}
+	return nil
+}
+
+// setOpenOpts copies the options of opts that the load reads into obj: the
+// Kconfig text and the BtfCustomPath, whose file the load reads.
+func setOpenOpts(obj *BpfObject, opts *BpfObjectOpenOpts) {
+	if opts == nil {
+		return
+	}
+	if opts.BtfCustomPath != nil {
+		path := *opts.BtfCustomPath
+		obj.btfCustomPath = &path
+	}
+	if opts.Kconfig != nil {
 		kconfig := *opts.Kconfig
 		obj.kconfig = &kconfig
 	}
-	return obj, nil
 }
 
 // objectKernVersion returns the kernel version the programs of e are loaded
@@ -556,9 +611,10 @@ func BpfObjectClose(obj *BpfObject) {
 
 // closeLoadFDs closes the BTF, map and program descriptors created by
 // BpfObjectLoad and BpfProgramLoad, including the programs' copies of the
-// maps with function pointers, and drops the code kept for BpfProgramLoad
-// and the kernel values of the struct_ops maps, which name those
-// descriptors. It is idempotent and ignores close errors.
+// maps with function pointers and the placeholders of the maps the load did
+// not create, and drops the code kept for BpfProgramLoad and the kernel
+// values of the struct_ops maps, which name those descriptors. It is
+// idempotent and ignores close errors.
 func (obj *BpfObject) closeLoadFDs() {
 	obj.closeModuleBTFs()
 	obj.closeFuncPtrMaps()
@@ -566,11 +622,8 @@ func (obj *BpfObject) closeLoadFDs() {
 		unix.Close(obj.btfFD)
 		obj.btfFD = -1
 	}
+	closeMapFDs(obj.maps)
 	for _, m := range obj.maps {
-		if m.fd >= 0 {
-			unix.Close(m.fd)
-			m.fd = -1
-		}
 		if m.stOps != nil {
 			m.stOps.kernVData = nil
 		}

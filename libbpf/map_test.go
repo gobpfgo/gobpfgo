@@ -54,14 +54,15 @@ func loadedMap(m *BpfMap) *BpfMap {
 // TestValidateMapOpOrder checks the order of the element operation checks
 // and the errno of each: a nil map is EINVAL, a map that is not created yet
 // is ENOENT before any size check, a wrong key size is EINVAL, then a created
-// map without a descriptor is EINVAL, and the value size is checked last and
+// map without a descriptor, as a failed load leaves it, is EINVAL, and the
+// value size is checked last and
 // only when asked for. A reused map counts as created before the load, and a
 // map with a descriptor but no object does not. TestValidateMapOp covers the
 // value sizes.
 func TestValidateMapOpOrder(t *testing.T) {
 	array := loadedMap(&BpfMap{name: "array", mapType: BPF_MAP_TYPE_ARRAY, fd: 0, keySize: 4, valueSize: 12})
 	percpu := loadedMap(&BpfMap{name: "percpu", mapType: BPF_MAP_TYPE_PERCPU_ARRAY, fd: 0, keySize: 4, valueSize: 12})
-	skipped := loadedMap(&BpfMap{name: "skipped", mapType: BPF_MAP_TYPE_ARRAY, fd: -1, keySize: 4, valueSize: 12})
+	closed := loadedMap(&BpfMap{name: "closed", mapType: BPF_MAP_TYPE_ARRAY, fd: -1, keySize: 4, valueSize: 12})
 	opened := &BpfMap{obj: &BpfObject{}, name: "opened", mapType: BPF_MAP_TYPE_ARRAY, fd: -1, keySize: 4, valueSize: 12}
 	reused := &BpfMap{obj: &BpfObject{}, name: "reused", mapType: BPF_MAP_TYPE_ARRAY, fd: 0, reused: true, keySize: 4, valueSize: 12}
 	orphan := &BpfMap{name: "orphan", mapType: BPF_MAP_TYPE_ARRAY, fd: 0, keySize: 4, valueSize: 12}
@@ -87,10 +88,10 @@ func TestValidateMapOpOrder(t *testing.T) {
 		{"reused before the load", reused, 4, 12, true, 0, nil, ""},
 		{"key size before the value size", array, 3, 11, true, 0, unix.EINVAL, keyLog},
 		{"key size without the value check", array, 5, 0, false, 0, unix.EINVAL, keyLog},
-		{"key size before the descriptor", skipped, 3, 12, true, 0, unix.EINVAL, keyLog},
-		{"no descriptor after the load", skipped, 4, 12, true, 0, unix.EINVAL, noFDLog},
-		{"descriptor before the value size", skipped, 4, 11, true, 0, unix.EINVAL, noFDLog},
-		{"no descriptor without the value check", skipped, 4, 0, false, 0, unix.EINVAL, noFDLog},
+		{"key size before the descriptor", closed, 3, 12, true, 0, unix.EINVAL, keyLog},
+		{"no descriptor after the load", closed, 4, 12, true, 0, unix.EINVAL, noFDLog},
+		{"descriptor before the value size", closed, 4, 11, true, 0, unix.EINVAL, noFDLog},
+		{"no descriptor without the value check", closed, 4, 0, false, 0, unix.EINVAL, noFDLog},
 		{"value size", array, 4, 11, true, 0, unix.EINVAL, valueLog},
 		{"value not checked", array, 4, 0, false, 0, nil, ""},
 		{"per-CPU value not checked", percpu, 4, 0, false, 0, nil, ""},

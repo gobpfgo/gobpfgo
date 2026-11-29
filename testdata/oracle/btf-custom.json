@@ -1,0 +1,24 @@
+{
+  "case": "btf-custom",
+  "libbpf_commit": "4f05fb027a08a8a66d03916cf6a68a91e2c720ea",
+  "libbpf_version": "1.9.0",
+  "arch": "x86_64",
+  "kernel": "6.18.63-3-lts",
+  "object": "btf_custom.bpf.o",
+  "target": "core_custom_target.bpf.o",
+  "load_errno": 0,
+  "programs": [
+    {"name": "handle_regs", "loaded": true, "insns": "7911080000000000b7000000010000005501010000000000b7000000000000009500000000000000"},
+    {"name": "handle_fentry", "loaded": true}
+  ],
+  "cases": [
+    {"name": "missing", "object": "core_kernel.bpf.o", "open_errno": 0, "load_errno": 2},
+    {"name": "empty", "object": "core_kernel.bpf.o", "open_errno": 0, "load_errno": 2},
+    {"name": "directory", "object": "core_kernel.bpf.o", "open_errno": 0, "load_errno": 5},
+    {"name": "not-elf", "object": "core_kernel.bpf.o", "open_errno": 0, "load_errno": 4001},
+    {"name": "no-btf", "object": "core_kernel.bpf.o", "open_errno": 0, "load_errno": 61},
+    {"name": "no-core", "object": "kprobe.bpf.o", "open_errno": 0, "load_errno": 0},
+    {"name": "name-too-long", "object": "core_kernel.bpf.o", "open_errno": 0, "load_errno": 36},
+    {"name": "path-too-long", "object": "core_kernel.bpf.o", "open_errno": 36}
+  ]
+}

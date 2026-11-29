@@ -25,8 +25,10 @@ const vmlinuxBTFPath = "/sys/kernel/btf/vmlinux"
 const kernelBTFDir = "/sys/kernel/btf"
 
 // objectCoreRelocations parses the object's .BTF.ext and, when it carries
-// CO-RE records, loads the vmlinux and module BTF targets. The targets are
-// nil when there is nothing to relocate.
+// CO-RE records, loads their targets: the vmlinux and module BTFs, or only
+// the object's custom BTF when BpfObjectOpenOpts.BtfCustomPath named one.
+// The targets are nil when there is nothing to relocate, and the custom BTF
+// is then not read.
 func objectCoreRelocations(obj *BpfObject) (*btf.ExtSpec, []*btf.Spec, error) {
 	if obj == nil || obj.btf == nil || obj.elf == nil || len(obj.elf.BTFExt) == 0 {
 		return nil, nil, nil
@@ -40,6 +42,13 @@ func objectCoreRelocations(obj *BpfObject) (*btf.ExtSpec, []*btf.Spec, error) {
 		return ext, nil, nil
 	}
 
+	if obj.btfCustomPath != nil {
+		custom, err := parseBTFFile(*obj.btfCustomPath)
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to parse target BTF: %w", err)
+		}
+		return ext, []*btf.Spec{custom}, nil
+	}
 	kernels, err := loadKernelBTFs()
 	if err != nil {
 		return nil, nil, err

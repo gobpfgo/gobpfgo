@@ -161,8 +161,8 @@ const progLoadAttempts = 5
 
 // retryProgLoad calls load until it does not return EAGAIN or attempts runs
 // out, and returns the last result.
-func retryProgLoad(attempts int, load func() (uintptr, error)) (uintptr, error) {
-	var fd uintptr
+func retryProgLoad(attempts int, load func() (int, error)) (int, error) {
+	var fd int
 	var err error
 	for range attempts {
 		fd, err = load()
@@ -174,9 +174,10 @@ func retryProgLoad(attempts int, load func() (uintptr, error)) (uintptr, error) 
 }
 
 // ProgLoad loads a BPF program into the kernel and returns its file
-// descriptor. insns and license are copied by the kernel during the call;
-// logBuf may be nil or a buffer for the verifier log. funcInfo and lineInfo
-// may be nil or the struct bpf_func_info and struct bpf_line_info records.
+// descriptor, which is never 0, 1 or 2, as EnsureGoodFD describes. insns
+// and license are copied by the kernel during the call; logBuf may be nil
+// or a buffer for the verifier log. funcInfo and lineInfo may be nil or the
+// struct bpf_func_info and struct bpf_line_info records.
 // fdArray may be nil or the native-endian 32-bit descriptors a kfunc call
 // names by index in its offset field; its count is not passed, as libbpf
 // does not pass it.
@@ -214,8 +215,8 @@ func ProgLoad(attr *ProgLoadAttr, insns, license, logBuf, funcInfo, lineInfo, fd
 		attr.FdArray = uint64(addr(fdArray))
 	}
 
-	fd, err := retryProgLoad(progLoadAttempts, func() (uintptr, error) {
-		return bpf(BPF_PROG_LOAD, attr.Marshal())
+	fd, err := retryProgLoad(progLoadAttempts, func() (int, error) {
+		return bpfFD(BPF_PROG_LOAD, attr.Marshal())
 	})
 	runtime.KeepAlive(insns)
 	runtime.KeepAlive(license)
@@ -226,5 +227,5 @@ func ProgLoad(attr *ProgLoadAttr, insns, license, logBuf, funcInfo, lineInfo, fd
 	if err != nil {
 		return -1, err
 	}
-	return int(fd), nil
+	return fd, nil
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: bpf_map__name, bpf_map__is_internal, bpf_map__type, bpf_map__key_size, bpf_map__value_size, bpf_map__max_entries, bpf_map__map_flags, bpf_map__btf_key_type_id, bpf_map__btf_value_type_id, bpf_map__pin_path, bpf_map__fd, bpf_map__lookup_elem, bpf_map__update_elem, bpf_map__delete_elem, bpf_map__lookup_and_delete_elem, bpf_map__get_next_key, bpf_map__initial_value, bpf_map__set_initial_value, validate_map_op, map_is_created
+// libbpf-symbols: bpf_map__name, bpf_map__is_internal, bpf_map__type, bpf_map__key_size, bpf_map__value_size, bpf_map__max_entries, bpf_map__map_flags, bpf_map__btf_key_type_id, bpf_map__btf_value_type_id, bpf_map__pin_path, bpf_map__fd, bpf_map__autocreate, bpf_map__set_autocreate, bpf_map__lookup_elem, bpf_map__update_elem, bpf_map__delete_elem, bpf_map__lookup_and_delete_elem, bpf_map__get_next_key, bpf_map__initial_value, bpf_map__set_initial_value, validate_map_op, map_is_created
 
 package libbpf
 
@@ -41,8 +41,11 @@ type BpfMap struct {
 	pinned         bool
 	reused         bool
 
-	// autocreate is set when the load creates the map. The load clears it
-	// for a map the kernel cannot use, which then keeps descriptor -1.
+	// autocreate is set when the load creates the map; the open sets it
+	// and BpfMapSetAutocreate changes it. The load clears it for a map the
+	// kernel cannot use. fd is the map's descriptor from the open on: a
+	// placeholder memfd until the load creates the map on its number, or
+	// -1 once a failed load or BpfObjectClose closed it.
 	autocreate bool
 	fd         int
 	id         uint32
@@ -155,15 +158,57 @@ func BpfMapBtfValueTypeID(m *BpfMap) uint32 {
 	return m.btfValueTypeID
 }
 
-// BpfMapFD returns the loaded map descriptor, or -1 before BpfObjectLoad,
-// after a failed load or BpfObjectClose, and for a map the load did not
-// create: a per-CPU data map on a kernel without global per-CPU data. A map
-// given a descriptor with BpfMapReuseFD returns it before the load too.
+// BpfMapFD returns the map descriptor once the map counts as created: after
+// BpfObjectLoad ran, or BpfMapReuseFD gave it a kernel map. Before that it
+// returns -1, although the map already holds the descriptor number it will
+// keep: the open gives every map a placeholder memfd named
+// libbpf-placeholder-fd, and the load creates the kernel map on that
+// number. A map the load did not create, because BpfMapSetAutocreate turned
+// it off or the kernel cannot use it, such as a per-CPU data map on a
+// kernel without global per-CPU data, keeps the placeholder, and BpfMapFD
+// returns it; element operations on it get the kernel's EINVAL. A failed
+// load and BpfObjectClose close every descriptor, placeholders included,
+// and BpfMapFD returns -1 from then on, as it does for a nil map.
 func BpfMapFD(m *BpfMap) int {
 	if m == nil || !mapIsCreated(m) {
 		return -1
 	}
 	return m.fd
+}
+
+// BpfMapAutocreate reports whether BpfObjectLoad creates m. It is true
+// after the open, except for the first map of a struct_ops section whose
+// name starts with '?', and BpfMapSetAutocreate changes it. The load clears
+// it for a per-CPU data map on a kernel without global per-CPU data. A nil
+// map reports false.
+func BpfMapAutocreate(m *BpfMap) bool {
+	if m == nil {
+		return false
+	}
+	return m.autocreate
+}
+
+// BpfMapSetAutocreate sets whether BpfObjectLoad creates m. A map the load
+// does not create keeps its placeholder descriptor, is not pinned, and each
+// program reference to it is replaced with calls the verifier rejects only
+// when they are reachable, so a program that uses the map fails the load.
+// A struct_ops map that is not created does not load the programs only it
+// refers to.
+//
+// It fails with EBUSY once the map counts as created: after BpfMapReuseFD,
+// and once BpfObjectLoad has run, even when the load failed. It fails with
+// EINVAL for a nil map and for a map of a closed object.
+func BpfMapSetAutocreate(m *BpfMap, autocreate bool) error {
+	const op = "bpf_map__set_autocreate"
+
+	if m == nil || (m.obj != nil && m.obj.closed) {
+		return &Error{Op: op, Errno: unix.EINVAL}
+	}
+	if mapIsCreated(m) {
+		return &Error{Op: op, Errno: unix.EBUSY}
+	}
+	m.autocreate = autocreate
+	return nil
 }
 
 // BpfMapPinPath returns the pin path set on the map, or an empty string. The
@@ -191,13 +236,14 @@ func BpfMapPinPath(m *BpfMap) string {
 // key.
 //
 // Before BpfObjectLoad the call fails with ENOENT, unless BpfMapReuseFD gave
-// the map a descriptor. Once a load has run, successfully or not, a map
-// without a descriptor fails with EINVAL after the key size check: a map the
-// load did not create, such as a per-CPU data map on a kernel without global
-// per-CPU data, and every map after a failed load or BpfObjectClose. A failed
-// lookup returns an *Error with the kernel errno, for example ENOENT when the
-// key is absent, or EINVAL for BPF_F_CPU and BPF_F_ALL_CPUS on a kernel that
-// does not have them.
+// the map a descriptor. After a failed load or BpfObjectClose the map has
+// no descriptor, and the call fails with EINVAL after the key size check.
+// A map the load did not create, such as
+// one BpfMapSetAutocreate turned off, keeps its placeholder descriptor, so
+// the call reaches the kernel, which returns EINVAL for a descriptor that is
+// not a BPF map. A failed lookup returns an *Error with the kernel errno, for
+// example ENOENT when the key is absent, or EINVAL for BPF_F_CPU and
+// BPF_F_ALL_CPUS on a kernel that does not have them.
 func BpfMapLookupElem(m *BpfMap, key, value []byte, flags uint64) error {
 	const op = "bpf_map__lookup_elem"
 
@@ -368,9 +414,10 @@ func BpfMapSetInitialValue(m *BpfMap, data []byte) error {
 }
 
 // mapIsCreated reports whether m is past the point where its definition can
-// change: the caller gave it a descriptor with BpfMapReuseFD, or a load of
+// change: the caller gave it a kernel map with BpfMapReuseFD, or a load of
 // its object has run, successfully or not. A created map may still have no
-// descriptor, when the load skipped it or failed.
+// kernel map: the load skipped it, which keeps the placeholder, or failed,
+// which closed the descriptor.
 func mapIsCreated(m *BpfMap) bool {
 	return m.reused || (m.obj != nil && m.obj.attempted)
 }
@@ -378,8 +425,9 @@ func mapIsCreated(m *BpfMap) bool {
 // validateMapOp checks an element operation op on m with keySize and
 // valueSize byte buffers and flags. A nil map is EINVAL, and a map that is
 // not created yet is ENOENT. A key of another size than the map's is EINVAL,
-// and so is a created map without a descriptor. When
-// checkValueSize is set, the value size is checked too: a per-CPU map takes
+// and so is a created map without a descriptor, after a failed load or
+// BpfObjectClose; a map the load skipped has its placeholder and passes.
+// When checkValueSize is set, the value size is checked too: a per-CPU map takes
 // one value per possible CPU at an 8-byte aligned stride, unless flags
 // selects one CPU or all CPUs, which take a single value; BPF_F_CPU and
 // BPF_F_ALL_CPUS together are rejected. Every other map takes exactly its

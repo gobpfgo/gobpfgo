@@ -83,7 +83,11 @@ func mapTakesBTF(mapType BpfMapType) bool {
 // kernel and module BTFs are released when the load returns, unless the
 // object has a MANUAL program; then BpfObjectClose releases them.
 //
-// It then relocates each program that is not DISABLED, one in a section
+// It then relocates each program that is not DISABLED. The CO-RE
+// relocations match the running kernel's vmlinux BTF and, for a type
+// vmlinux lacks, its module BTFs; with BpfObjectOpenOpts.BtfCustomPath they
+// match that file alone, which a missing or malformed file fails with
+// BtfParse's errno. A DISABLED program is one in a section
 // that starts with '?' or turned off with BpfProgramSetAutoload: a DISABLED
 // program gets no CO-RE relocation and no code, is not loaded and keeps
 // descriptor -1, so a program the object cannot load, such as one without
@@ -116,7 +120,10 @@ func mapTakesBTF(mapType BpfMapType) bool {
 // It then loads the BTF. On a kernel without BTF_KIND_DECL_TAG the kernel
 // gets a copy in which every decl tag is a one-byte integer type, so the
 // type ids do not change; the object BTF keeps its decl tags. It then
-// creates the maps with their BTF type ids, writes the initial contents of
+// creates the maps with their BTF type ids, each on the number of the
+// placeholder descriptor the open gave it, so BpfMapFD returns the same
+// number the open reserved, and skips a map whose autocreate flag is clear,
+// which keeps the placeholder. It writes the initial contents of
 // the internal maps, patches the map, global variable and extern
 // references and loads the programs. When the kernel rejects a map with
 // its BTF type ids, the map is created again without BTF and its ids are
@@ -139,7 +146,8 @@ func mapTakesBTF(mapType BpfMapType) bool {
 //
 // On a kernel without global per-CPU data, which lets a program load a
 // per-CPU array value directly, the per-CPU data maps are not created and
-// keep descriptor -1. Each program reference to one becomes two helper
+// keep their placeholder descriptor. Each program reference to one, or to a
+// map BpfMapSetAutocreate turned off, becomes two helper
 // calls the verifier rejects only if they are reachable, so an object whose
 // programs do not use their .percpu variables still loads. A program that
 // reaches a reference fails to load with EINVAL, and its log names the
@@ -166,7 +174,8 @@ func mapTakesBTF(mapType BpfMapType) bool {
 // BpfObjectLoad returns EINVAL with "load can't be attempted twice" in the
 // log, whether the first one succeeded or failed. On failure the object is
 // left unloaded, with every map and program descriptor closed, including the
-// duplicates BpfMapReuseFD made, and the error carries the verifier log when
+// map placeholders and the maps BpfMapReuseFD put in place, so BpfMapFD
+// returns -1, and the error carries the verifier log when
 // the kernel produced one; the BTF fixups already applied stay in the object
 // BTF. Its maps still count as created, so BpfMapSetInitialValue returns
 // EBUSY and the element operations return EINVAL. The failed object can
@@ -403,7 +412,8 @@ func progLoadAttr(obj *BpfObject, code *progCode, logLevel uint32) *sys.ProgLoad
 }
 
 // createMaps creates the maps of obj in order with the object BTF btfFD.
-// A map whose autocreate flag is clear is skipped and keeps descriptor -1. A
+// A map whose autocreate flag is clear is skipped and keeps its placeholder
+// descriptor. A
 // per-CPU data map gets the flag cleared first when percpuData reports that
 // the kernel has no global per-CPU data; percpuData is called only for such
 // a map.
@@ -429,11 +439,13 @@ func gateMapAutocreate(m *BpfMap, percpuData func() bool) {
 	}
 }
 
-// createMap creates m with the object BTF and records its descriptor and id.
-// When the kernel rejects a map created with BTF type ids, the map is
-// created once more without BTF and its ids are cleared. A reused map keeps
-// its descriptor and only gets the id. A global data map gets its initial
-// contents after creation.
+// createMap creates m with the object BTF and records its id. The new map
+// takes the number of m's placeholder descriptor, which the open created,
+// and the descriptor the kernel returned is closed, so the number does not
+// change. When the kernel rejects a map created with BTF type ids, the map
+// is created once more without BTF and its ids are cleared. A reused map
+// keeps its descriptor and only gets the id. A global data map gets its
+// initial contents after creation.
 func createMap(m *BpfMap, btfFD int) error {
 	if !m.reused {
 		attr := &sys.MapCreateAttr{
@@ -462,7 +474,9 @@ func createMap(m *BpfMap, btfFD int) error {
 		if err != nil {
 			return &Error{Op: "bpf_map_create", Errno: errnoFromError(err), Log: m.name}
 		}
-		m.fd = fd
+		if err := sys.ReuseFD(m.fd, fd); err != nil {
+			return &Error{Op: "bpf_map_create", Errno: errnoFromError(err), Log: m.name}
+		}
 
 		if m.libbpfType != libbpfMapUnspec {
 			if err := populateInternalMap(m); err != nil {
