@@ -156,7 +156,7 @@ func TestMapInMapLoadOracle(t *testing.T) {
 		Mismatch:      insertInner(t, outerArray, 8, mimSetValue),
 	}
 	got.Result = runReadInner(t, obj)
-	compareMim(t, "load", got, f.Load)
+	compareOracle(t, "load", got, f.Load)
 }
 
 // TestMapInMapSetInnerMapFDOracle gives outer_array an array of one 8-byte
@@ -184,7 +184,7 @@ func TestMapInMapSetInnerMapFDOracle(t *testing.T) {
 	got.SetShape = insertInner(t, outerArray, 8, mimSetValue)
 	got.Hash = insertInner(t, BpfObjectFindMapByName(obj, "outer_hash"), 4, mimHashValue)
 	got.Result = runReadInner(t, obj)
-	compareMim(t, "set inner map", got, f.SetInner)
+	compareOracle(t, "set inner map", got, f.SetInner)
 }
 
 // TestMapInMapUnusedOracle leaves outer_unused out of the load and compares
@@ -204,7 +204,7 @@ func TestMapInMapUnusedOracle(t *testing.T) {
 	got.mimInnerState, _ = mimInnerStateOf(outerUnused)
 	got.SetInnerErrno = int32(errnoOf(BpfMapSetInnerMapFD(outerUnused, -1)))
 	got.PlaceholdersAfterSet = len(placeholderSet(t, before))
-	compareMim(t, "unused", got, f.Unused)
+	compareOracle(t, "unused", got, f.Unused)
 }
 
 // TestMapInMapFailedLoadOracle loads map_in_map_bad_inner.bpf.o, whose
@@ -231,5 +231,5 @@ func TestMapInMapFailedLoadOracle(t *testing.T) {
 	got.mimInnerState, _ = mimInnerStateOf(outer)
 	got.SetInnerErrno = int32(errnoOf(BpfMapSetInnerMapFD(outer, -1)))
 	got.PlaceholdersAfterSet = len(placeholderSet(t, before))
-	compareMim(t, "failed load", got, f.Failed)
+	compareOracle(t, "failed load", got, f.Failed)
 }

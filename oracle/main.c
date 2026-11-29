@@ -7,7 +7,7 @@
 #include <string.h>
 
 static void usage(const char *prog) {
-	fprintf(stderr, "usage: %s layout|attr|open <object>|load <object>|attach <dir>|dump <object>|dump-decl <object>|dump-decl-strip <object>|dump-data <object>|ringbuf <object>|perfbuf <object>|probe|linker <object>...|linker-kconfig <config> <object>...|dedup <object>...|core <object>|core-reloc <object> <target>|core-match <object> <target>|linfo|zip|usdt <binary>|kconfig <object>|subprog <object>...|sanitize <object>...|sec <object>|struct-ops <object>|placeholder <object>|btf-custom <dir>|arena <dir>|user-ringbuf <object>|btf-parse|map-in-map <dir>\n", prog);
+	fprintf(stderr, "usage: %s layout|attr|open <object>|load <object>|attach <dir>|dump <object>|dump-decl <object>|dump-decl-strip <object>|dump-data <object>|ringbuf <object>|perfbuf <object>|probe|linker <object>...|linker-kconfig <config> <object>...|dedup <object>...|core <object>|core-reloc <object> <target>|core-match <object> <target>|linfo|zip|usdt <binary>|kconfig <object>|subprog <object>...|sanitize <object>...|sec <object>|struct-ops <object>|placeholder <object>|btf-custom <dir>|arena <dir>|user-ringbuf <object>|btf-parse|map-in-map <dir>|live-data <dir>\n", prog);
 }
 
 int main(int argc, char **argv) {
@@ -80,6 +80,8 @@ int main(int argc, char **argv) {
 		return oracle_btf_parse();
 	if (strcmp(argv[1], "map-in-map") == 0 && argc == 3)
 		return oracle_map_in_map(argv[2]);
+	if (strcmp(argv[1], "live-data") == 0 && argc == 3)
+		return oracle_live_data(argv[2]);
 
 	usage(argv[0]);
 	return 2;

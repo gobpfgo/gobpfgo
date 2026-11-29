@@ -70,10 +70,17 @@ type BpfMap struct {
 	btfVmlinuxValueTypeID uint32
 	modBTFFD              int
 
-	// mmaped is the arena of an ARENA map, which the load maps after it
-	// creates the map and BpfObjectClose unmaps. Before that the map's
-	// initial value is the object's copy of the global __arena variables.
-	mmaped []byte
+	// mmaped is the memory the load mapped for the map, which
+	// BpfMapInitialValue returns from then on and BpfObjectClose unmaps:
+	// an ARENA map's arena, the kernel value of an internal map created
+	// with BPF_F_MMAPABLE, or a read-only copy of a per-CPU data map's
+	// initial value. Before that the initial value is the object's buffer.
+	// noInitialValue is set when the load populated an internal map it
+	// does not map, which has no initial value from then on; initialValue
+	// keeps the bytes for the programs' copies of maps with function
+	// pointers.
+	mmaped         []byte
+	noInitialValue bool
 
 	// innerMap is a map-in-map's inner map, which the open makes from the
 	// definition's values member with its own placeholder descriptor. It
@@ -409,14 +416,29 @@ func BpfMapGetNextKey(m *BpfMap, curKey, nextKey []byte) error {
 // .maps section, which has no initial value, other than the ARENA map, and
 // for a nil map.
 //
-// The slice aliases the object's buffer and is BpfMapValueSize bytes long.
-// Before BpfObjectLoad, changing its bytes changes what the load writes into
-// the map, as BpfMapSetInitialValue does. The load writes the resolved extern
-// values into the .kconfig map's buffer. After the load the slice keeps the
-// bytes the load wrote and is not the kernel map's memory, so changing it no
-// longer affects the map; use BpfMapLookupElem and BpfMapUpdateElem instead.
-// BpfObjectClose releases the buffer, and the call returns nil from then on;
-// a failed BpfObjectLoad keeps it.
+// Before BpfObjectLoad the slice aliases the object's buffer and is
+// BpfMapValueSize bytes long: changing its bytes changes what the load
+// writes into the map, as BpfMapSetInitialValue does. The load writes the
+// resolved extern values into the .kconfig map's buffer.
+//
+// Once the load has created and populated the map, the call returns
+// another slice, so a caller must fetch it again after the load. A map the
+// load created with BPF_F_MMAPABLE, which an internal map gets when a
+// variable in it is visible outside the object, is mapped into the process
+// and the slice is the kernel map's own memory, which programs and user
+// space share: writing to the slice of a .data or .bss map changes what
+// programs read, and the slice shows what they write. The .rodata and
+// .kconfig maps are mapped read-only, so writing to their slice faults,
+// and the program crashes. A per-CPU data map, which the kernel cannot
+// map, returns a read-only copy of the value the load wrote, and any other
+// internal map, such as one whose variables are all static, returns nil.
+// The slice from before the load stays the object's buffer and no longer
+// affects the map. A map the load skipped, or that BpfMapReuseFD gave a
+// kernel map, keeps the object's buffer. A failed BpfObjectLoad keeps what
+// the load had mapped by then, and the kernel map stays alive behind the
+// mapping although its descriptor is closed. BpfObjectClose unmaps the
+// memory and releases the buffer, and the call returns nil from then on;
+// a slice it returned after the load must not be used after the close.
 //
 // For a struct_ops map it returns the local value: the variable's bytes,
 // laid out as its struct in the object BTF. Changing a member before
@@ -445,8 +467,11 @@ func BpfMapInitialValue(m *BpfMap) []byte {
 	if bpfMapIsStructOps(m) && m.stOps != nil {
 		return m.stOps.data
 	}
-	if m.mmaped != nil && m.obj != nil {
-		return m.mmaped[:m.obj.arenaDataSz]
+	if m.mmaped != nil {
+		return m.mmaped[:initialValueSize(m)]
+	}
+	if m.noInitialValue {
+		return nil
 	}
 	return m.initialValue
 }
@@ -470,13 +495,16 @@ func initialValueSize(m *BpfMap) int {
 // data must be exactly the map value size, or for the ARENA map the size
 // of the object's .addr_space.1 section. The call fails with EBUSY once
 // the map counts as created: after BpfMapReuseFD, and once BpfObjectLoad has
-// run on the object, even when the load failed or did not create this map. It
-// fails with EINVAL for a nil map, a map without an initial value, such as
-// one defined in the .maps section other than an ARENA map with global
+// run on the object, even when the load failed or did not create this map,
+// whatever the map's protection: after the load a writable data map is
+// changed through the slice BpfMapInitialValue returns. It fails with
+// EINVAL for a nil map, a map without an initial value, such as one
+// defined in the .maps section other than an ARENA map with global
 // __arena variables, or a struct_ops map, whose local value
 // BpfMapInitialValue changes in place, the .kconfig map, whose values the
-// load resolves, or data of another size. After BpfObjectClose, which released
-// the initial value, it fails with EINVAL whatever the map's state was.
+// load resolves, or data of another size. A .rodata map can be set before
+// the load like any data map. After BpfObjectClose, which released the
+// initial value, it fails with EINVAL whatever the map's state was.
 func BpfMapSetInitialValue(m *BpfMap, data []byte) error {
 	const op = "bpf_map__set_initial_value"
 

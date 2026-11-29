@@ -172,16 +172,6 @@ func mmapArena(m *BpfMap) error {
 	return nil
 }
 
-// unmapArena releases the arena mapping of every map of maps that has one.
-func unmapArena(maps []*BpfMap) {
-	for _, m := range maps {
-		if m.mmaped != nil {
-			unix.Munmap(m.mmaped)
-			m.mmaped = nil
-		}
-	}
-}
-
 // bindArena binds the object's arena to the program whose load attr
 // describes: the ARENA map's descriptor takes slot 0 of the object's fd
 // array, which a kfunc call never names because offset 0 stands for

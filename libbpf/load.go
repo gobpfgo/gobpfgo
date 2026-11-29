@@ -123,8 +123,11 @@ func mapTakesBTF(mapType BpfMapType) bool {
 // creates the maps with their BTF type ids, each on the number of the
 // placeholder descriptor the open gave it, so BpfMapFD returns the same
 // number the open reserved, and skips a map whose autocreate flag is clear,
-// which keeps the placeholder. It writes the initial contents of
-// the internal maps, patches the map, global variable and extern
+// which keeps the placeholder. It writes the initial contents of the
+// internal maps and maps each one created with BPF_F_MMAPABLE into the
+// process, writable or, for .rodata and .kconfig, read-only, so
+// BpfMapInitialValue returns the kernel map's memory from then on, as it
+// describes. It then patches the map, global variable and extern
 // references and loads the programs. When the kernel rejects a map with
 // its BTF type ids, the map is created again without BTF and its ids are
 // cleared. A per-CPU data map starts with its section image on every
@@ -630,7 +633,9 @@ func clearMapBTF(attr *sys.MapCreateAttr, m *BpfMap) {
 // populateInternalMap writes the initial value into the only element of an
 // internal map with one BPF_MAP_UPDATE_ELEM, then freezes a read-only data or
 // .kconfig map so user space cannot change it. A per-CPU data map gets the
-// initial value on every possible CPU and stays writable.
+// initial value on every possible CPU and stays writable through the
+// element calls. It then maps the map's value into the process, as
+// mmapInternalMap describes.
 func populateInternalMap(m *BpfMap) error {
 	key := make([]byte, internalMapKeySize)
 
@@ -659,7 +664,7 @@ func populateInternalMap(m *BpfMap) error {
 			}
 		}
 	}
-	return nil
+	return mmapInternalMap(m)
 }
 
 // updatePercpuMap sets every possible CPU of a per-CPU map to image with

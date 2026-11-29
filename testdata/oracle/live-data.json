@@ -1,0 +1,51 @@
+{
+  "case": "live-data",
+  "libbpf_commit": "4f05fb027a08a8a66d03916cf6a68a91e2c720ea",
+  "libbpf_version": "1.9.0",
+  "arch": "x86_64",
+  "kernel": "6.18.63-3-lts",
+  "object": "live_data.bpf.o",
+  "kconfig": "CONFIG_GOBPFGO_LIVE=42\n",
+  "open": {
+    "maps": [
+      {"name": "seen", "type": 2, "map_flags": 0, "value_size": 8, "internal": false},
+      {"name": "live_dat.data", "type": 2, "map_flags": 1024, "value_size": 8, "internal": true, "initial_value": "1111111111111111"},
+      {"name": "live_dat.rodata", "type": 2, "map_flags": 1152, "value_size": 8, "internal": true, "initial_value": "2222222222222222"},
+      {"name": ".data.static", "type": 2, "map_flags": 0, "value_size": 8, "internal": true, "initial_value": "3333333333333333"},
+      {"name": "live_dat.bss", "type": 2, "map_flags": 1024, "value_size": 24, "internal": true, "initial_value": "000000000000000000000000000000000000000000000000"},
+      {"name": "live_da.kconfig", "type": 2, "map_flags": 1152, "value_size": 4, "internal": true, "initial_value": "00000000"}
+    ],
+    "set_errnos": [22, 0, 0, 0, 0, 22],
+    "bad_size_errno": 22
+  },
+  "load": {
+    "load_errno": 0,
+    "maps": [
+      {"name": "seen"},
+      {"name": "live_dat.data", "initial_value": "1111111111111111", "write_errno": 0},
+      {"name": "live_dat.rodata", "initial_value": "2222222222222222", "write_errno": 14},
+      {"name": ".data.static"},
+      {"name": "live_dat.bss", "initial_value": "000000000000000000000000000000000000000000000000", "write_errno": 0},
+      {"name": "live_da.kconfig", "initial_value": "2a000000", "write_errno": 14}
+    ],
+    "mappings": ["r--s", "r--s", "rw-s", "rw-s"],
+    "set_errnos": [16, 16, 16, 16, 16, 16],
+    "seen": [4919131752989213764, 6148914691236517205, 2459565876494606882, 42, 3689348814741910323],
+    "data_lookup": 4919131752989213764,
+    "runs": 1
+  },
+  "closed_mappings": [],
+  "failed": {
+    "load_errno": 22,
+    "maps": [
+      {"name": "seen"},
+      {"name": "live_dat.data", "initial_value": "1111111111111111"},
+      {"name": "live_dat.rodata", "initial_value": "2222222222222222"},
+      {"name": ".data.static"},
+      {"name": "live_dat.bss", "initial_value": "000000000000000000000000000000000000000000000000"},
+      {"name": "live_da.kconfig", "initial_value": "2a000000"}
+    ],
+    "mappings": ["r--s", "r--s", "rw-s", "rw-s"],
+    "closed_mappings": []
+  }
+}

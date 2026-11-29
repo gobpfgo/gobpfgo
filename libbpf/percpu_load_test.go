@@ -135,16 +135,19 @@ func checkPercpuPoisonedLoad(t *testing.T, obj *BpfObject, err error) {
 }
 
 // checkPercpuDataRun checks a loaded percpu.bpf.o on a kernel with global
-// per-CPU data. Every possible CPU starts with the section image. The test
-// then pins its thread to one CPU, attaches handle_percpu to do_sys_openat2
-// for that thread, opens a file, and checks that exactly that CPU's .percpu
+// per-CPU data. Every possible CPU starts with the section image, and each
+// map's initial value is a read-only copy of it. The test then pins its
+// thread to one CPU, attaches handle_percpu to do_sys_openat2 for that
+// thread, opens a file, and checks that exactly that CPU's .percpu
 // value changed: the program incremented the counter and stored the thread
 // id in its own CPU's copy, and every other CPU kept the initial value.
 func checkPercpuDataRun(t *testing.T, obj *BpfObject) {
 	t.Helper()
 
 	for _, section := range percpuSections {
-		checkPercpuSlots(t, section, lookupPercpu(t, globalDataMap(t, obj, section)), percpuImage(section))
+		m := globalDataMap(t, obj, section)
+		checkPercpuSlots(t, section, lookupPercpu(t, m), percpuImage(section))
+		checkPercpuInitialValue(t, m, percpuImage(section))
 	}
 
 	runtime.LockOSThread()

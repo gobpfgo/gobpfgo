@@ -677,17 +677,17 @@ func errnoFromError(err error) syscall.Errno {
 // invalidates its maps and programs. A map's initial value is released too,
 // so BpfMapInitialValue returns nil for it afterwards, and so is a
 // struct_ops map's local and kernel value. The inner maps of maps of maps
-// are destroyed, their placeholders closed. The arena an ARENA map's load
-// mapped is unmapped, so slices BpfMapInitialValue returned for it must not
-// be used afterwards. It is safe to call more than once
-// and on a nil object.
+// are destroyed, their placeholders closed. The memory the load mapped, an
+// ARENA map's arena and the internal maps' values, is unmapped, so slices
+// BpfMapInitialValue returned after the load must not be used afterwards.
+// It is safe to call more than once and on a nil object.
 func BpfObjectClose(obj *BpfObject) {
 	if obj == nil {
 		return
 	}
 	obj.closeLoadFDs()
 	destroyInnerMaps(obj.maps)
-	unmapArena(obj.maps)
+	unmapMaps(obj.maps)
 	for _, m := range obj.maps {
 		m.initialValue = nil
 		m.stOps = nil
