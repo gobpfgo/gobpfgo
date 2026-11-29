@@ -195,7 +195,7 @@ static void var_cases(struct json *j, struct btf_dump *d, const struct btf *btf,
 	const struct btf_var_secinfo *vsi = btf_var_secinfos(sec);
 	char name[128];
 
-	for (__u16 i = 0; i < btf_vlen(sec); i++, vsi++) {
+	for (__u32 i = 0; i < btf_vlen(sec); i++, vsi++) {
 		const struct btf_type *var = btf__type_by_id(btf, vsi->type);
 		const char *var_name       = btf__name_by_offset(btf, var->name_off);
 
@@ -214,7 +214,7 @@ static const struct btf_var_secinfo *var_data(const struct btf *btf, __u32 sec_i
 	const struct btf_type *sec        = btf__type_by_id(btf, sec_id);
 	const struct btf_var_secinfo *vsi = btf_var_secinfos(sec);
 
-	for (__u16 i = 0; i < btf_vlen(sec); i++, vsi++) {
+	for (__u32 i = 0; i < btf_vlen(sec); i++, vsi++) {
 		const struct btf_type *var = btf__type_by_id(btf, vsi->type);
 
 		if (strcmp(btf__name_by_offset(btf, var->name_off), name) == 0)
