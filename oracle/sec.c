@@ -8,14 +8,14 @@
 #include <linux/bpf.h>
 
 #include <stdio.h>
-#include <string.h>
 
 /*
  * program_json prints what the section definition gave a program at open:
- * its section, program type, expected attach type, whether its flags carry
- * BPF_F_SLEEPABLE and the flags themselves, which also carry
- * BPF_F_XDP_HAS_FRAGS. A section without a definition leaves the type,
- * attach type and flags 0.
+ * its section, with a leading '?' or '!' stripped, program type, expected
+ * attach type, whether its flags carry BPF_F_SLEEPABLE and the flags
+ * themselves, which also carry BPF_F_XDP_HAS_FRAGS, and what the prefix
+ * gave it: autoload and the load strategy. A section without a definition
+ * leaves the type, attach type and flags 0.
  */
 static void program_json(struct json *j, const struct bpf_program *prog) {
 	json_obj_begin_compact(j, NULL);
@@ -25,9 +25,15 @@ static void program_json(struct json *j, const struct bpf_program *prog) {
 	json_u32(j, "expected_attach_type", (uint32_t)bpf_program__expected_attach_type(prog));
 	json_bool(j, "sleepable", bpf_program__flags(prog) & BPF_F_SLEEPABLE);
 	json_u32(j, "flags", bpf_program__flags(prog));
+	json_bool(j, "autoload", bpf_program__autoload(prog));
+	json_u32(j, "load_strategy", (uint32_t)bpf_program__load_strategy(prog));
 	json_obj_end(j);
 }
 
+/*
+ * oracle_sec prints every program of the object in libbpf's order, or, when
+ * libbpf refuses to open the object, the errno of the open and no programs.
+ */
 int oracle_sec(const char *path) {
 	struct oracle_meta meta = {.case_name = "sec", .commit = true};
 	struct bpf_program *prog;
@@ -37,24 +43,22 @@ int oracle_sec(const char *path) {
 
 	obj = bpf_object__open_file(path, NULL);
 	err = libbpf_get_error(obj);
-	if (err) {
-		fprintf(stderr, "open %s: %s\n", path, strerror((int)-err));
-		return 1;
-	}
-
 	json_init(&j, stdout);
 	json_obj_begin(&j, NULL);
 	oracle_meta(&j, &meta);
 	json_str(&j, "object", oracle_basename(path));
 
-	json_arr_begin(&j, "programs");
-	for (prog = bpf_object__next_program(obj, NULL); prog; prog = bpf_object__next_program(obj, prog))
-		program_json(&j, prog);
-	json_arr_end(&j);
+	if (err) {
+		json_s32(&j, "open_errno", (int32_t)-err);
+	} else {
+		json_arr_begin(&j, "programs");
+		for (prog = bpf_object__next_program(obj, NULL); prog; prog = bpf_object__next_program(obj, prog))
+			program_json(&j, prog);
+		json_arr_end(&j);
+		bpf_object__close(obj);
+	}
 
 	json_obj_end(&j);
 	fputc('\n', stdout);
-
-	bpf_object__close(obj);
 	return 0;
 }

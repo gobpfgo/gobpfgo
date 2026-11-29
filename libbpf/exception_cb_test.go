@@ -89,7 +89,8 @@ type excCbFunc struct {
 
 // excCbObject returns a synthetic object with the BTF types, a .text
 // function for each of subs, in order, and the main programs handle and
-// other, in that order, after them.
+// other, in that order, after them. Every function is AUTO, as the open
+// makes a function in a section without a prefix.
 func excCbObject(t *testing.T, types []btf.Type, subs []excCbFunc) *BpfObject {
 	t.Helper()
 
@@ -97,6 +98,7 @@ func excCbObject(t *testing.T, types []btf.Type, subs []excCbFunc) *BpfObject {
 	for i, f := range subs {
 		obj.programs = append(obj.programs, &BpfProgram{
 			name:           "on_throw",
+			loadStrategy:   BPF_PROG_LOAD_STRATEGY_AUTO,
 			secIdx:         excCbTextShndx,
 			secInsnOff:     i,
 			symGlobal:      f.global,
@@ -107,6 +109,7 @@ func excCbObject(t *testing.T, types []btf.Type, subs []excCbFunc) *BpfObject {
 	for _, name := range []string{"handle", "other"} {
 		obj.programs = append(obj.programs, &BpfProgram{
 			name:           name,
+			loadStrategy:   BPF_PROG_LOAD_STRATEGY_AUTO,
 			secIdx:         excCbProgShndx,
 			symGlobal:      true,
 			exceptionCbIdx: -1,

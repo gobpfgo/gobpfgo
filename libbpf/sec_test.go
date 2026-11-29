@@ -353,24 +353,35 @@ func TestSecDefsMatchLibbpf(t *testing.T) {
 	}
 }
 
-// secFixture is the sec scenario fixture: what libbpf's section table gives
-// each program of sec_def.bpf.o at open.
+// secFixture is the sec scenario fixture: what libbpf's section table and
+// the section prefix give each program of an object at open, or the errno
+// of an open libbpf refuses.
 type secFixture struct {
-	Object   string `json:"object"`
-	Programs []struct {
+	Object    string `json:"object"`
+	OpenErrno int32  `json:"open_errno"`
+	Programs  []struct {
 		Name               string `json:"name"`
 		Section            string `json:"section"`
 		Type               uint32 `json:"type"`
 		ExpectedAttachType uint32 `json:"expected_attach_type"`
 		Sleepable          bool   `json:"sleepable"`
 		Flags              uint32 `json:"flags"`
+		Autoload           bool   `json:"autoload"`
+		LoadStrategy       uint32 `json:"load_strategy"`
 	} `json:"programs"`
 }
 
 func loadSecFixture(t *testing.T) secFixture {
 	t.Helper()
+	return loadSecFixtureFile(t, "sec.json")
+}
 
-	data, err := os.ReadFile("../testdata/oracle/sec.json")
+// loadSecFixtureFile reads the sec scenario fixture name from
+// testdata/oracle.
+func loadSecFixtureFile(t *testing.T, name string) secFixture {
+	t.Helper()
+
+	data, err := os.ReadFile("../testdata/oracle/" + name)
 	if err != nil {
 		t.Fatalf("read fixture: %v", err)
 	}
@@ -382,10 +393,11 @@ func loadSecFixture(t *testing.T) secFixture {
 }
 
 // TestOpenSecDefObject opens sec_def.bpf.o and compares every program's
-// section, type, expected attach type, sleepable flag and program flags
-// with libbpf's. The object has a program for every entry of the table,
-// targeted '+' sections, and '+' and exact names with more after them,
-// which have no definition and stay BPF_PROG_TYPE_UNSPEC.
+// section, type, expected attach type, sleepable flag, program flags,
+// autoload and load strategy with libbpf's. The object has a program for
+// every entry of the table, targeted '+' sections, '+' and exact names with
+// more after them, which have no definition and stay BPF_PROG_TYPE_UNSPEC,
+// and sections that start with '?' or '!', whose prefix the open strips.
 func TestOpenSecDefObject(t *testing.T) {
 	f := loadSecFixture(t)
 	obj := openProg(t, f.Object)
@@ -395,15 +407,20 @@ func TestOpenSecDefObject(t *testing.T) {
 		if prog == nil {
 			t.Fatalf("object has %d programs, fixture %d", i, len(f.Programs))
 		}
-		if prog.name != want.Name || prog.sectionName != want.Section {
+		if BpfProgramName(prog) != want.Name || BpfProgramSectionName(prog) != want.Section {
 			t.Fatalf("program %d is %s in %q, want %s in %q", i, prog.name, prog.sectionName, want.Name, want.Section)
 		}
-		sleepable := prog.progFlags&BPF_F_SLEEPABLE != 0
-		if uint32(prog.progType) != want.Type || uint32(prog.expectedAttachType) != want.ExpectedAttachType ||
-			sleepable != want.Sleepable || prog.progFlags != want.Flags {
-			t.Errorf("%q: type %d attach %d sleepable %v flags %#x, want %d, %d, %v, %#x", want.Section,
-				prog.progType, prog.expectedAttachType, sleepable, prog.progFlags,
+		flags := BpfProgramFlags(prog)
+		sleepable := flags&BPF_F_SLEEPABLE != 0
+		if uint32(BpfProgramTypeOf(prog)) != want.Type || uint32(BpfProgramExpectedAttachType(prog)) != want.ExpectedAttachType ||
+			sleepable != want.Sleepable || flags != want.Flags {
+			t.Errorf("%s in %q: type %d attach %d sleepable %v flags %#x, want %d, %d, %v, %#x", want.Name, want.Section,
+				prog.progType, prog.expectedAttachType, sleepable, flags,
 				want.Type, want.ExpectedAttachType, want.Sleepable, want.Flags)
+		}
+		if BpfProgramAutoload(prog) != want.Autoload || uint32(BpfProgramLoadStrategy(prog)) != want.LoadStrategy {
+			t.Errorf("%s in %q: autoload %v strategy %d, want %v, %d", want.Name, want.Section,
+				BpfProgramAutoload(prog), BpfProgramLoadStrategy(prog), want.Autoload, want.LoadStrategy)
 		}
 		prog = BpfObjectNextProgram(obj, prog)
 	}
@@ -522,7 +539,7 @@ func checkSectionAttach(t *testing.T, tt bareSectionAttach) {
 	t.Helper()
 
 	prog := fakeLoadedProgram()
-	prog.sectionName = tt.section
+	setSection(prog, tt.section)
 	link, err := BpfProgramAttach(prog)
 	if tt.errno != 0 {
 		checkAttachError(t, link, err, tt.op, tt.errno)

@@ -54,10 +54,12 @@ type relocator struct {
 }
 
 // relocateObject relocates the programs of obj for loading and returns the
-// code of each main program, in program order, and each subprogram's own
-// instructions as the relocation prepared them. CO-RE runs first, over every
-// program and subprogram in .BTF.ext order with one candidate list per local
-// type, as relocateCore describes. Then the calls build each main program's
+// code of each main program that is not DISABLED, in program order, and the
+// own instructions of each subprogram and DISABLED program as the
+// relocation prepared them. CO-RE runs first, over every program and
+// subprogram in .BTF.ext order with one candidate list per local type, as
+// relocateCore describes; it skips the DISABLED ones, so their own
+// instructions only get the subprogram address marks. Then the calls build each main program's
 // code with its function and line records, and its exception callback is
 // appended when declTag reports that the kernel reads decl tags. Last, each
 // main program's records of global functions with arg:ctx arguments are
@@ -91,10 +93,10 @@ func relocateObject(obj *BpfObject, ext *btf.ExtSpec, kernels []*btf.Spec, argCt
 	}
 
 	var codes []*progCode
-	subprogInsns := make(map[*BpfProgram][]byte)
+	ownInsns := make(map[*BpfProgram][]byte)
 	for _, p := range obj.programs {
-		if progIsSubprog(obj, p) {
-			subprogInsns[p] = r.insns[p]
+		if progIsSubprog(obj, p) || p.loadStrategy == BPF_PROG_LOAD_STRATEGY_DISABLED {
+			ownInsns[p] = r.insns[p]
 			continue
 		}
 		code, err := r.relocateCalls(p)
@@ -120,7 +122,7 @@ func relocateObject(obj *BpfObject, ext *btf.ExtSpec, kernels []*btf.Spec, argCt
 			}
 		}
 	}
-	return codes, subprogInsns, nil
+	return codes, ownInsns, nil
 }
 
 // relocateObjectData patches the map, global data and extern loads in the

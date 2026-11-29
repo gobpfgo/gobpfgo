@@ -294,7 +294,8 @@ func TestKprobeMultiSectionOpts(t *testing.T) {
 // without a function fails with EINVAL before tracefs or the kernel is used.
 func TestBpfProgramAttachEmptyKprobeMultiSection(t *testing.T) {
 	for _, section := range []string{"kprobe.multi/", "kretprobe.multi/", "kprobe.session/"} {
-		prog := &BpfProgram{fd: fakeLoadedFD, sectionName: section}
+		prog := &BpfProgram{fd: fakeLoadedFD}
+		setSection(prog, section)
 		link, err := BpfProgramAttach(prog)
 		checkAttachError(t, link, err, "bpf_program__attach_kprobe_multi", unix.EINVAL)
 	}
@@ -328,7 +329,7 @@ func TestBpfProgramAttachKprobeSessionPattern(t *testing.T) {
 			return BpfProgramAttachKprobeMulti(prog, &BpfKprobeMultiOpts{Pattern: kprobeSessionPattern, Session: true})
 		}},
 		{"section", func() (*BpfLink, error) {
-			prog.sectionName = "kprobe.session/" + kprobeSessionPattern
+			setSection(prog, "kprobe.session/"+kprobeSessionPattern)
 			return BpfProgramAttach(prog)
 		}},
 	}

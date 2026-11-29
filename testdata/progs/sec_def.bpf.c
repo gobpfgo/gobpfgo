@@ -164,4 +164,22 @@ SEC_PROG(sec_netfilter_other, "netfilterx")
 SEC_PROG(sec_cgroup_sock_other, "cgroup/sock_other")
 SEC_PROG(sec_sk_skb_other, "sk_skb/other")
 
+// A '?' prefix opens the program with autoload off and a '!' prefix marks
+// it for manual loading. libbpf strips the prefix and matches the rest, so
+// these get the definitions of the names after it, flags included. Only
+// the first byte is a prefix: a second one stays in the name, which then
+// matches no entry.
+SEC_PROG(sec_xdp_disabled, "?xdp")
+SEC_PROG(sec_xdp_manual, "!xdp")
+SEC_PROG(sec_uprobe_s_disabled, "?uprobe.s")
+SEC_PROG(sec_xdp_frags_manual, "!xdp.frags")
+SEC_PROG(sec_kprobe_disabled_target, "?kprobe/do_sys_openat2")
+SEC_PROG(sec_fentry_manual_target, "!fentry/do_sys_openat2")
+SEC_PROG(sec_struct_ops_disabled_target, "?struct_ops/init")
+SEC_PROG(sec_ksyscallx_disabled, "?ksyscallx")
+SEC_PROG(sec_tc_other_manual, "!tc/other")
+SEC_PROG(sec_xdp_double_disabled, "??xdp")
+SEC_PROG(sec_xdp_disabled_manual, "?!xdp")
+SEC_PROG(sec_xdp_manual_disabled, "!?xdp")
+
 char LICENSE[] SEC("license") = "GPL";

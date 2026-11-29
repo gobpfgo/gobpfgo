@@ -527,7 +527,7 @@ func TestBpfProgramAttachIterFreplaceSection(t *testing.T) {
 		t.Run(tt.section, func(t *testing.T) {
 			prog := tt.prog
 			prog.fd = fakeLoadedFD
-			prog.sectionName = tt.section
+			setSection(&prog, tt.section)
 			link, err := BpfProgramAttach(&prog)
 			if link != nil {
 				BpfLinkDestroy(link)

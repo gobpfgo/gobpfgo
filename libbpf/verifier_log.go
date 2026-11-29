@@ -179,7 +179,7 @@ func findReloCore(obj *BpfObject, code *progCode, insnIdx int) (btf.CoreRelo, bo
 		}
 		secInsnIdx := insnIdx - start + p.secInsnOff
 		for _, section := range ext.CoreRelos {
-			if section.Section != p.sectionName {
+			if !progInSection(p, section.Section) {
 				continue
 			}
 			for _, relo := range section.Relos {

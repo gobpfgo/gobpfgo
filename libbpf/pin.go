@@ -231,14 +231,17 @@ func BpfObjectUnpinMaps(obj *BpfObject, path *string) error {
 	return nil
 }
 
-// BpfObjectPinPrograms pins every loaded program of obj at path/<program-name>.
+// BpfObjectPinPrograms pins every program of obj at path/<program-name>.
 // Dots in the resulting path become underscores, matching libbpf. If a pin
 // fails, the programs pinned by this call are unpinned. Subprograms have no
-// descriptor of their own and are skipped.
+// descriptor of their own and are skipped. Before BpfObjectLoad, and after
+// BpfObjectClose, it returns ENOENT; a program without a descriptor, such
+// as a DISABLED program, a MANUAL program BpfProgramLoad has not loaded
+// or any program after a failed load, fails the pin with EINVAL.
 func BpfObjectPinPrograms(obj *BpfObject, path string) error {
 	const op = "bpf_object__pin_programs"
 
-	if !objectProgramsLoaded(obj) {
+	if !objectPrepared(obj) {
 		return &Error{Op: op, Errno: unix.ENOENT}
 	}
 	if path == "" {
@@ -328,20 +331,6 @@ func BpfObjectUnpin(obj *BpfObject, path string) error {
 // it, successfully or not.
 func objectPrepared(obj *BpfObject) bool {
 	return obj != nil && !obj.closed && obj.attempted
-}
-
-// objectProgramsLoaded reports whether obj has programs and all of them are
-// loaded. Subprograms have no descriptor of their own and are not checked.
-func objectProgramsLoaded(obj *BpfObject) bool {
-	if obj == nil || obj.closed {
-		return false
-	}
-	for _, p := range obj.programs {
-		if !progIsSubprog(obj, p) && p.fd < 0 {
-			return false
-		}
-	}
-	return true
 }
 
 // sanitizePinPath replaces periods with underscores, the same rule libbpf

@@ -346,14 +346,14 @@ func TestAttachTracingMultiSection(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.section, func(t *testing.T) {
 			prog := tracingMultiProgram(t)
-			prog.sectionName = tt.section
+			setSection(prog, tt.section)
 			link, err := BpfProgramAttach(prog)
 			checkAttachError(t, link, err, tt.op, tt.errno)
 		})
 	}
 
 	prog := tracingMultiProgram(t)
-	prog.sectionName = "fentry.multi.s/vm_getp*id+0x10"
+	setSection(prog, "fentry.multi.s/vm_getp*id+0x10")
 	link, err := BpfProgramAttach(prog)
 	checkReachedLinkCreate(t, link, err)
 }

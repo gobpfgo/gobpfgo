@@ -374,8 +374,11 @@ func TestOpenMapsPointAtObject(t *testing.T) {
 		// These are linker inputs: their .extern or .maps extern
 		// declarations are resolved by BpfLinker and cannot be opened on
 		// their own. The linker tests cover them.
+		// sec_manual_struct_ops.bpf.o has a MANUAL struct_ops program,
+		// which the open refuses; TestOpenManualStructOps covers it.
 		switch name {
-		case "link_extern_a.bpf.o", "link_extern_weak.bpf.o", "link_map_extern.bpf.o":
+		case "link_extern_a.bpf.o", "link_extern_weak.bpf.o", "link_map_extern.bpf.o",
+			"sec_manual_struct_ops.bpf.o":
 			continue
 		}
 		data, err := os.ReadFile(path)
