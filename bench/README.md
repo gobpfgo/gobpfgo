@@ -8,7 +8,7 @@ A benchmark suite that times the Go port against C libbpf on the same host and k
 
 - Linux on x86-64 or arm64, with kernel BTF at `/sys/kernel/btf/vmlinux`. The attach benchmark also needs the kprobe PMU and BPF perf links (5.15 or newer), and its target, `bpf_fentry_test1`, which every kernel since 5.5 has.
 - Root for `load`, `map` and `attach`. Without it they print a skip line with the errno on both sides. `open`, `btf`, `linker` and `dump` need no privileges.
-- A C compiler, `make`, `pkg-config` and the libelf and zlib development files, as for the oracle.
+- A C compiler, `make`, `pkg-config` and the libelf and zlib development files, as for the oracle, and glibc 2.33 or newer, for `mallinfo2`.
 - A libbpf source checkout at the commit the port pins, [`4f05fb0`](https://github.com/libbpf/libbpf/commit/4f05fb027a08a8a66d03916cf6a68a91e2c720ea). The default `LIBBPF=../libbpf` is the Go package when make runs in `bench/`, the same as for the oracle, so always pass the checkout. The build stops with a message if `LIBBPF` is not a libbpf tree.
 - The Go toolchain from `go.mod`. The Go half runs with `GOMAXPROCS=1`; `GOGC` defaults to 100 and can be set to `off` for a GC control run.
 - `taskset` from util-linux.
@@ -51,12 +51,13 @@ Compare the two halves only when they run on the same host and kernel, as root f
 | `map-lookup` | `BenchmarkMapLookupElem` | 200000 | `bpf_map__lookup_elem` of key 0 in the `counts` array of the loaded `kprobe.bpf.o` (root) |
 | `map-update` | `BenchmarkMapUpdateElem` | 200000 | `bpf_map__update_elem` of key 0 to 1 with `BPF_ANY` (root) |
 | `btf-parse` | `BenchmarkBtfParse` | 20 | `btf__parse` and `btf__free` of `/sys/kernel/btf/vmlinux` |
+| `btf-parse-access` | `BenchmarkBtfParseAccess` | 20 | `btf__parse` of `/sys/kernel/btf/vmlinux`, then `btf__type_cnt`, every 16th type ID from 1 with `btf__type_by_id`, `btf__name_by_offset` and, for a kind with a size, `btf__resolve_size`, then `btf__find_by_name_kind` of the struct `task_struct` and the function `bpf_fentry_test1`, then `btf__free` |
 | `btf-dedup` | `BenchmarkBtfDedup` | 3 | `btf__dedup` of the parsed vmlinux BTF; Go calls `Spec.Dedup`, the core of `btf__dedup` |
 | `linker` | `BenchmarkLinker` | 200 | `bpf_linker__new`, `add_file` of `link_a.bpf.o` and `link_b.bpf.o`, `finalize`, `free`, then unlink of the temporary output |
 | `attach` | `BenchmarkKprobeAttach` | 50 | `bpf_program__attach_kprobe` of `handle_open` to `bpf_fentry_test1` in the default mode and `bpf_link__destroy` (root); `attach-create` and `attach-destroy` are the two halves |
 | `btf-dump` | `BenchmarkBtfDump` | 200 | `btf_dump__new`, `btf_dump__dump_type` of `task_struct` from vmlinux, `btf_dump__free` |
 
-The C binary prints `<name> ns/op <mean>` on stdout, or `<name> skip errno <n> (<text>)`. `attach` prints two more lines, `attach-create` and `attach-destroy`, which the Go benchmark reports as the `create-ns/op` and `destroy-ns/op` metrics. The C binary prints details on stderr: the type count after dedup and the size of the dump. The Go benchmarks report the same values as the `types` and `dump-bytes` metrics, so a reader can check that both sides did the same work.
+The C binary prints `<name> ns/op <mean>` on stdout, or `<name> skip errno <n> (<text>)`. `attach` prints two more lines, `attach-create` and `attach-destroy`, which the Go benchmark reports as the `create-ns/op` and `destroy-ns/op` metrics. The C binary prints details on stderr: the type count after dedup, the size of the dump, and for `btf-parse-access` the bytes of the names it read, the sum of the sizes and how many of the two lookups found a type. The Go benchmarks report the same values as the `types`, `dump-bytes`, `name-bytes`, `size-sum` and `found` metrics, so a reader can check that both sides did the same work. After the timed runs, `btf-parse` and `btf-parse-access` measure the heap one table keeps alive, with the access done for the second: C prints `live bytes` on stderr, the malloc heap in use from glibc's `mallinfo2` before the parse and before the free, and Go reports `live-B`, the Go heap in use after a collection before the parse and after one before the free.
 
 Each operation first runs a tenth of its iteration count, at least one, untimed. Then it runs the full count timed. The C half times with `clock_gettime(CLOCK_MONOTONIC)`. The Go half calls `b.ResetTimer` after the warmup and takes its count from `-test.benchtime <n>x`. The Go benchmarks call `b.ReportAllocs`, and `b.SetBytes` where a size means something: the object, BTF or input size, or the map value size.
 
