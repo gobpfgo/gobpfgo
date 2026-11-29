@@ -7,7 +7,7 @@ CPPFLAGS += -I$(LIBBPF)/include/uapi -I$(LIBBPF)/include
 
 BUILD := build
 ORACLE := $(BUILD)/oracle
-ORACLE_SRCS := main.c json.c oracle.c layout.c attr.c open.c load.c attach.c dump.c dump_data.c ringbuf.c perfbuf.c probe.c linker.c dedup.c core.c linfo.c zip.c usdt.c usdt_notes.c kconfig.c subprog.c sanitize.c sec.c struct_ops.c placeholder.c btf_custom.c arena.c
+ORACLE_SRCS := main.c json.c oracle.c layout.c attr.c open.c load.c attach.c dump.c dump_data.c ringbuf.c perfbuf.c probe.c linker.c dedup.c core.c linfo.c zip.c usdt.c usdt_notes.c kconfig.c subprog.c sanitize.c sec.c struct_ops.c placeholder.c btf_custom.c arena.c user_ringbuf.c
 ORACLE_HDRS := json.h oracle.h usdt_notes.h
 LIBBPF_SRC := $(BUILD)/libbpf/src
 LIBBPF_OBJ := $(BUILD)/libbpf-obj
@@ -24,7 +24,7 @@ SANITIZE_OBJECTS := $(addprefix ../testdata/progs/,kprobe.bpf.o global_data.bpf.
 # the \n escapes into lines.
 LINKER_KCONFIG := CONFIG_TEST=42\nCONFIG_GOBPFGO_LINKED=1234567890123\n
 
-.PHONY: all fixtures sec-fixture struct-ops-fixture placeholder-fixture btf-custom-fixture arena-fixture load-fixture attach-fixture ringbuf-fixture perfbuf-fixture probe-fixture linker-fixture usdt-fixture subprog-fixture clean
+.PHONY: all fixtures sec-fixture struct-ops-fixture placeholder-fixture btf-custom-fixture arena-fixture user-ringbuf-fixture load-fixture attach-fixture ringbuf-fixture perfbuf-fixture probe-fixture linker-fixture usdt-fixture subprog-fixture clean
 
 all: $(ORACLE)
 
@@ -115,6 +115,14 @@ btf-custom-fixture: $(ORACLE)
 arena-fixture: $(ORACLE)
 	mkdir -p ../testdata/oracle
 	sudo -n $(ORACLE) arena ../testdata/progs > ../testdata/oracle/arena.json
+
+# The user ring buffer scenario loads user_ringbuf.bpf.o, attaches it to the
+# getppid tracepoint and produces records for it, so it runs as root on a
+# kernel with user ring buffers and the bpf_dynptr_size kfunc, Linux 6.4 or
+# newer.
+user-ringbuf-fixture: $(ORACLE)
+	mkdir -p ../testdata/oracle
+	sudo -n $(ORACLE) user-ringbuf ../testdata/progs/user_ringbuf.bpf.o > ../testdata/oracle/user-ringbuf.json
 
 load-fixture: $(ORACLE)
 	mkdir -p ../testdata/oracle

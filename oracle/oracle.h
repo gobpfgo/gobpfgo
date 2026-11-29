@@ -6,6 +6,9 @@
 
 #include "json.h"
 
+#include "libbpf.h"
+
+#include <stdarg.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -55,11 +58,15 @@ int oracle_struct_ops(const char *path);
 int oracle_placeholder(const char *path);
 int oracle_btf_custom(const char *dir);
 int oracle_arena(const char *dir);
+int oracle_user_ringbuf(const char *path);
 
 void oracle_meta(struct json *j, const struct oracle_meta *meta);
 void oracle_field_block(struct json *j, const char *name, const struct oracle_field *fields, size_t count, size_t size);
 const char *oracle_basename(const char *path);
 int oracle_link_objects(const char *const *inputs, int count, const char *output);
 int oracle_kconfig_resolve(struct json *j, const char *path, const char *kconfig);
+int oracle_capture_warning(enum libbpf_print_level level, const char *format, va_list args);
+void oracle_warning_reset(void);
+const char *oracle_first_warning(void);
 
 #endif

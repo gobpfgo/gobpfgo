@@ -5,6 +5,7 @@
 
 #include "libbpf_version.h"
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -53,4 +54,39 @@ const char *oracle_basename(const char *path) {
 	const char *slash = strrchr(path, '/');
 
 	return slash ? slash + 1 : path;
+}
+
+/* The first warning libbpf printed since oracle_warning_reset, without its
+ * prefix and newline.
+ */
+static char first_warning[512];
+
+/*
+ * oracle_capture_warning is a libbpf print function that keeps the first
+ * LIBBPF_WARN message, so a case can print the reason libbpf gave for a
+ * refusal.
+ */
+int oracle_capture_warning(enum libbpf_print_level level, const char *format, va_list args) {
+	static const char prefix[] = "libbpf: ";
+	size_t len, skip = 0;
+
+	if (level != LIBBPF_WARN || first_warning[0])
+		return 0;
+
+	vsnprintf(first_warning, sizeof(first_warning), format, args);
+	if (strncmp(first_warning, prefix, strlen(prefix)) == 0)
+		skip = strlen(prefix);
+	len = strlen(first_warning + skip);
+	memmove(first_warning, first_warning + skip, len + 1);
+	if (len && first_warning[len - 1] == '\n')
+		first_warning[len - 1] = '\0';
+	return 0;
+}
+
+void oracle_warning_reset(void) {
+	first_warning[0] = '\0';
+}
+
+const char *oracle_first_warning(void) {
+	return first_warning;
 }

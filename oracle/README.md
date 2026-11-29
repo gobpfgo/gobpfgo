@@ -27,12 +27,13 @@ The C harness that produces the golden files under `testdata/oracle/`. It is one
 - `linker <object>...` links the objects, in order, into a temporary `linked.bpf.o` with `bpf_linker__new`, one `bpf_linker__add_file` per object, `bpf_linker__finalize` and `bpf_linker__free`. It opens the result with `bpf_object__open_file` and libelf and prints the object name, the maps, the programs, every section sorted by name and the symbol table. When `bpf_object__open_file` rejects the linked object, as it does for an extern no input defined, it prints `open_errno` instead of the object name, maps and programs. A section has its name, type, flags, size and alignment, the hex contents of a code, data, `.BTF` or `.BTF.ext` section, and the entries of a relocation section with each symbol named the way readelf names it.
 - `linker-kconfig <config> <object>...` does what `linker` does, then opens the linked object again with `<config>` as `bpf_object_open_opts.kconfig` and loads it through a generated loader, as the `kconfig` scenario does, and prints a `kconfig` object with the config, the load errno and the `.kconfig` map's initial value. `LINUX_KERNEL_VERSION` comes from the kernel that ran the oracle, which the `kernel` field records. It needs no privileges.
 - `arena <dir>` opens `arena.bpf.o` from `<dir>` and prints its maps with the ARENA map's initial value, the global `__arena` variables of `.addr_space.1`, and the errnos of setting it one byte short and whole, with `arena_counter` changed to 100. It loads the object with its programs limited to the oracle's process and prints the kernel's info of the ARENA map, `bpf_map__initial_value` after the load, which is the start of the mapped arena, the errno of a set after the load, the bytes where the load puts the globals at the end of the arena, and for each program the number of maps the kernel bound to it and its final instructions with each map descriptor replaced by the map's index. It then attaches both programs to the getppid tracepoint, calls getppid once and prints the `.bss` value and the start and end of the arena. It also loads `arena.bpf.o` with `count_runs` given no program type and prints the initial value after that failed load, loads `arena_named.bpf.o`, whose ARENA map has no globals, and prints the open errno and libbpf's first warning of `arena_no_map.bpf.o`, `arena_two_maps.bpf.o` and `arena_bad_reloc.bpf.o` and the load errno and warning of `arena_small.bpf.o`. It needs root and a kernel with BPF arenas.
+- `user-ringbuf <object>` loads `user_ringbuf.bpf.o` with its program limited to the oracle's process, attaches it to the getppid tracepoint, where it drains the user ring buffer `user_rb` into the `received` array, and drives libbpf's user ring buffer producer against it. It prints the errno and first warning of `user_ring_buffer__new` on a closed descriptor, the kernel ring buffer `kernel_rb` and `received`, then each step of a script: a reservation's id, size, timeout and errno, whether a blocking one with a timeout took that long, a submit or discard, or a drain with its flags, record limit and return value, each with the producer and consumer positions and the record's header read through the oracle's own read-only mapping of the ring. Each record is filled with a byte pattern of its id, which the Go test writes too. It ends with the number of drains and every record the program received: its size, the drain that delivered it and its first 64 bytes. It needs root and a kernel with user ring buffers and the `bpf_dynptr_size` kfunc, Linux 6.4 or newer.
 
 ## Layout
 
 - `json.c` and `json.h` are a small JSON writer that owns commas, indentation and escaping.
-- `oracle.c` and `oracle.h` hold the shared metadata and the UAPI field block.
-- `layout.c`, `attr.c`, `open.c`, `load.c`, `attach.c`, `dump.c`, `dump_data.c`, `core.c`, `ringbuf.c`, `perfbuf.c`, `probe.c`, `linker.c`, `dedup.c`, `linfo.c`, `zip.c`, `usdt.c`, `kconfig.c`, `subprog.c`, `sanitize.c`, `sec.c` and `arena.c` are the scenarios. `usdt_notes.c` and `usdt_notes.h` build the crafted ELF images of the `usdt` scenario.
+- `oracle.c` and `oracle.h` hold the shared metadata, the UAPI field block and the capture of libbpf's first warning.
+- `layout.c`, `attr.c`, `open.c`, `load.c`, `attach.c`, `dump.c`, `dump_data.c`, `core.c`, `ringbuf.c`, `perfbuf.c`, `probe.c`, `linker.c`, `dedup.c`, `linfo.c`, `zip.c`, `usdt.c`, `kconfig.c`, `subprog.c`, `sanitize.c`, `sec.c`, `arena.c` and `user_ringbuf.c` are the scenarios. `usdt_notes.c` and `usdt_notes.h` build the crafted ELF images of the `usdt` scenario.
 - `main.c` dispatches the subcommands.
 
 ## Regenerate
@@ -82,6 +83,12 @@ make -C oracle arena-fixture
 ```
 
 This writes `arena.json` under `sudo -n`. Where the load puts the globals depends on the kernel: the 6.18 fixture has them at the start of the arena, and kernels whose verifier takes a full-range ld_imm64 offset put them at the end; the Go tests derive that placement from the fixture's.
+
+```sh
+make -C oracle user-ringbuf-fixture
+```
+
+This writes `user-ringbuf.json` under `sudo -n`. The checked-in file was generated on 6.18; the scenario's output on 7.3.6 and 7.4-rc4 is the same apart from the `kernel` field.
 
 ```sh
 make -C oracle load-fixture

@@ -10,7 +10,6 @@
 
 #include <errno.h>
 #include <limits.h>
-#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,41 +18,13 @@
 /* arena_counter's value in the image the scenario sets before the load. */
 #define ARENA_SET_COUNTER 100
 
-/* The first warning libbpf printed since warning_reset, without its prefix. */
-static char first_warning[512];
-
-/*
- * capture_warning keeps the first LIBBPF_WARN message, so a case can print
- * the reason libbpf gave for a refusal.
- */
-static int capture_warning(enum libbpf_print_level level, const char *format, va_list args) {
-	static const char prefix[] = "libbpf: ";
-	size_t len, skip = 0;
-
-	if (level != LIBBPF_WARN || first_warning[0])
-		return 0;
-
-	vsnprintf(first_warning, sizeof(first_warning), format, args);
-	if (strncmp(first_warning, prefix, strlen(prefix)) == 0)
-		skip = strlen(prefix);
-	len = strlen(first_warning + skip);
-	memmove(first_warning, first_warning + skip, len + 1);
-	if (len && first_warning[len - 1] == '\n')
-		first_warning[len - 1] = '\0';
-	return 0;
-}
-
-static void warning_reset(void) {
-	first_warning[0] = '\0';
-}
-
 static struct bpf_object *open_object(const char *dir, const char *name, int *open_errno) {
 	char path[PATH_MAX];
 	struct bpf_object *obj;
 	long err;
 
 	snprintf(path, sizeof(path), "%s/%s", dir, name);
-	warning_reset();
+	oracle_warning_reset();
 	obj         = bpf_object__open_file(path, NULL);
 	err         = libbpf_get_error(obj);
 	*open_errno = (int)-err;
@@ -400,11 +371,11 @@ static void error_case_json(struct json *j, const char *dir, const char *name) {
 	json_str(j, "object", name);
 	json_s32(j, "open_errno", open_errno);
 	if (!obj) {
-		json_str(j, "open_warning", first_warning);
+		json_str(j, "open_warning", oracle_first_warning());
 	} else {
-		warning_reset();
+		oracle_warning_reset();
 		json_s32(j, "load_errno", -bpf_object__load(obj));
-		json_str(j, "load_warning", first_warning);
+		json_str(j, "load_warning", oracle_first_warning());
 		bpf_object__close(obj);
 	}
 	json_obj_end(j);
@@ -427,7 +398,7 @@ int oracle_arena(const char *dir) {
 	int err = 0;
 	size_t i;
 
-	old_print = libbpf_set_print(capture_warning);
+	old_print = libbpf_set_print(oracle_capture_warning);
 	json_init(&j, stdout);
 	json_obj_begin(&j, NULL);
 	oracle_meta(&j, &meta);
