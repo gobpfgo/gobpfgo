@@ -7,6 +7,7 @@ package libbpf
 
 import (
 	"encoding/binary"
+	"errors"
 	"math"
 	"testing"
 	"time"
@@ -195,11 +196,18 @@ func checkPollTimeouts(t *testing.T, wake func(time.Duration), poll func(timeout
 		{"1<<32 + 30", 1<<32 + 30, 0, 30 * time.Millisecond, 5 * time.Second},
 		{"1<<32 - 1", 1<<32 - 1, 50 * time.Millisecond, 50 * time.Millisecond, 5 * time.Second},
 	} {
+		start := time.Now()
 		if tt.wakeAfter > 0 {
 			wake(tt.wakeAfter)
 		}
-		start := time.Now()
-		if err := poll(tt.timeoutMS); err != nil {
+		var err error
+		for {
+			err = poll(tt.timeoutMS)
+			if !errors.Is(err, unix.EINTR) {
+				break
+			}
+		}
+		if err != nil {
 			t.Fatalf("poll with timeout %s: %v", tt.name, err)
 		}
 		if elapsed := time.Since(start); elapsed < tt.min || elapsed > tt.max {
