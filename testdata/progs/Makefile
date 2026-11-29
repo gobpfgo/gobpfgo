@@ -10,7 +10,7 @@ DEBUG_DIR ?= /build/gobpfgo/testdata/progs
 
 # Target BTF for the CO-RE tests: plain C, never loaded, built for its BTF.
 TARGET_OBJS := core_target.bpf.o core_match_target.bpf.o \
-	core_cands_target.bpf.o core_amb_single.bpf.o
+	core_cands_target.bpf.o core_amb_single.bpf.o struct_ops_target.bpf.o
 
 # v1 selects the legacy atomic encoding. Newer CPUs emit the BPF_ATOMIC
 # fetch-add form, which the 5.10 floor rejects with reserved fields.
@@ -35,7 +35,8 @@ BPF_OBJS := kprobe.bpf.o core.bpf.o core_kernel.bpf.o core_missing.bpf.o \
 	uprobe_multi.bpf.o uprobe_session.bpf.o sec_def.bpf.o xdp_frags.bpf.o \
 	tcx.bpf.o netkit.bpf.o netfilter.bpf.o fentry_module.bpf.o \
 	tracing_multi.bpf.o sec_manual_struct_ops.bpf.o load_strategy.bpf.o \
-	$(TARGET_OBJS)
+	struct_ops.bpf.o struct_ops_link.bpf.o struct_ops_missing.bpf.o \
+	struct_ops_bad_prog.bpf.o struct_ops_cases.bpf.o $(TARGET_OBJS)
 
 # A host program with SystemTap SDT probes for the USDT parser. It is built
 # with the host compiler, kept unstripped so .note.stapsdt and the symbols

@@ -3,7 +3,7 @@
 // libbpf-source: src/btf.c
 // libbpf-source: src/features.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: load_module_btfs, btf__load_vmlinux_btf, bpf_object__load_vmlinux_btf, bpf_object_cleanup_btf, probe_module_btf
+// libbpf-symbols: load_module_btfs, btf__load_vmlinux_btf, bpf_object__load_vmlinux_btf, bpf_object_cleanup_btf, probe_module_btf, obj_needs_vmlinux_btf, prog_needs_vmlinux_btf, map_needs_vmlinux_btf
 
 //go:build linux && (amd64 || arm64)
 
@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 
 	"github.com/gobpfgo/gobpfgo/internal/btf"
 	"github.com/gobpfgo/gobpfgo/internal/sys"
@@ -63,13 +64,42 @@ func probeModuleBTF() bool {
 	return err == nil
 }
 
-// loadVmlinuxBTF reads the running kernel's BTF into obj when a typed .ksyms
-// extern needs it. See forceVmlinuxBTF.
+// loadVmlinuxBTF reads the running kernel's BTF into obj when the load
+// needs it, as objNeedsVmlinuxBTF reports. See forceVmlinuxBTF.
 func loadVmlinuxBTF(obj *BpfObject) error {
-	if obj.btfVmlinux != nil || !ksymsNeedVmlinuxBTF(obj) {
+	if obj.btfVmlinux != nil || !objNeedsVmlinuxBTF(obj) {
 		return nil
 	}
 	return forceVmlinuxBTF(obj)
+}
+
+// objNeedsVmlinuxBTF reports whether the load of obj needs the running
+// kernel's BTF: for a typed .ksyms extern, for a program that is not
+// DISABLED and attaches to a kernel type, and for a struct_ops map. The
+// CO-RE relocations read the kernel BTF on their own.
+func objNeedsVmlinuxBTF(obj *BpfObject) bool {
+	if ksymsNeedVmlinuxBTF(obj) {
+		return true
+	}
+	for _, p := range obj.programs {
+		if p.loadStrategy != BPF_PROG_LOAD_STRATEGY_DISABLED && progNeedsVmlinuxBTF(p) {
+			return true
+		}
+	}
+	return slices.ContainsFunc(obj.maps, bpfMapIsStructOps)
+}
+
+// progNeedsVmlinuxBTF reports whether p attaches to a kernel BTF type: a
+// struct_ops or LSM program, or a tracing program that does not attach to
+// another BPF program.
+func progNeedsVmlinuxBTF(p *BpfProgram) bool {
+	switch p.progType {
+	case BPF_PROG_TYPE_STRUCT_OPS, BPF_PROG_TYPE_LSM:
+		return true
+	case BPF_PROG_TYPE_TRACING:
+		return p.attachProgFD == 0
+	}
+	return false
 }
 
 // forceVmlinuxBTF gives obj the running kernel's BTF unless it has it. The

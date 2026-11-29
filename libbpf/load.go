@@ -145,6 +145,21 @@ func mapTakesBTF(mapType BpfMapType) bool {
 // reaches a reference fails to load with EINVAL, and its log names the
 // instruction and the map that was not created.
 //
+// Before the relocation, each struct_ops map the load creates is matched
+// with the running kernel: its struct, named without a ___flavor suffix,
+// must have a bpf_struct_ops_<name> value type in vmlinux or in a module,
+// and the map's local value is copied, member by member and matched by
+// name, into a kernel value of that type, as initKernStructOps describes.
+// The programs its function pointers refer to are loaded as struct_ops
+// programs of the kernel struct and member, against the module's BTF object
+// for a module type. A struct_ops program that only maps the load does not
+// create refer to, such as the maps of a section that starts with '?', is
+// not loaded, and one such a map and a created map refer to is. The map is
+// created with the kernel value type, and once the programs are loaded the
+// kernel value holds their descriptors; BpfMapAttachStructOps registers it.
+// A local member the kernel lacks fails the load with ENOTSUP unless it is
+// zero, and a kernel without the value type fails it with ESRCH.
+//
 // The descriptors stay in the object and are closed by BpfObjectClose. The
 // caller must have opened the object with BpfObjectOpenFile or
 // BpfObjectOpenMem. An object can be loaded only once: a second
@@ -201,6 +216,10 @@ func loadObject(obj *BpfObject) error {
 	if err := resolveExterns(obj); err != nil {
 		return err
 	}
+	if err := initKernStructOpsMaps(obj); err != nil {
+		return err
+	}
+	adjustStructOpsAutoload(obj)
 
 	ext, kernelBTFs, err := objectCoreRelocations(obj)
 	if err != nil {
@@ -255,6 +274,9 @@ func loadObject(obj *BpfObject) error {
 			return err
 		}
 	}
+	if err := prepareStructOps(obj); err != nil {
+		return err
+	}
 
 	setFinalInsns(codes, ownInsns)
 	return nil
@@ -284,9 +306,8 @@ func setFinalInsns(codes []*progCode, ownInsns map[*BpfProgram][]byte) {
 // program without a type, because no section definition matched its
 // section and BpfProgramSetType did not give it one, returns EINVAL before
 // anything reaches the kernel, and so does a struct_ops program without an
-// attach BTF id. libbpf takes that id from the .struct_ops map that
-// references the program; the port has no struct_ops maps, so only
-// BpfProgramSetAttachTarget can set it. A program with a section
+// attach BTF id: one no struct_ops map refers to, unless
+// BpfProgramSetAttachTarget set the id. A program with a section
 // definition is then prepared as prepareProgLoad describes.
 func loadProgram(obj *BpfObject, code *progCode, license, logBuf []byte) error {
 	p := code.prog
@@ -428,6 +449,9 @@ func createMap(m *BpfMap, btfFD int) error {
 		if !mapTakesBTF(m.mapType) {
 			clearMapBTF(attr, m)
 		}
+		if bpfMapIsStructOps(m) {
+			setStructOpsCreateAttr(attr, m)
+		}
 		attr.SetMapName(m.name)
 
 		fd, err := sys.MapCreate(attr, nil)
@@ -453,6 +477,20 @@ func createMap(m *BpfMap, btfFD int) error {
 	}
 	m.id = info.ID
 	return nil
+}
+
+// setStructOpsCreateAttr gives the creation of the struct_ops map m the
+// kernel value type the load found and, for a type in a module, the
+// module's BTF descriptor with BPF_F_VTYPE_BTF_OBJ_FD. The object BTF stays,
+// without a value type id: the kernel reads the value type from vmlinux or
+// the module.
+func setStructOpsCreateAttr(attr *sys.MapCreateAttr, m *BpfMap) {
+	attr.BtfVmlinuxValueTypeID = m.btfVmlinuxValueTypeID
+	if m.modBTFFD >= 0 {
+		attr.ValueTypeBtfObjFD = int32(m.modBTFFD)
+		attr.MapFlags |= BPF_F_VTYPE_BTF_OBJ_FD
+	}
+	attr.BtfValueTypeID = 0
 }
 
 // mapCreateSendsBTF reports whether attr passes a BTF key or value type id

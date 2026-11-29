@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: include/uapi/linux/bpf.h
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: enum bpf_map_type, enum bpf_prog_type, enum bpf_attach_type, BPF_F_SLEEPABLE, BPF_F_XDP_HAS_FRAGS, BPF_F_CPU, BPF_F_ALL_CPUS, BPF_F_BEFORE, BPF_F_AFTER, BPF_F_ID, BPF_F_PREORDER, BPF_F_LINK
+// libbpf-symbols: enum bpf_map_type, enum bpf_prog_type, enum bpf_attach_type, BPF_F_SLEEPABLE, BPF_F_XDP_HAS_FRAGS, BPF_F_CPU, BPF_F_ALL_CPUS, BPF_F_BEFORE, BPF_F_AFTER, BPF_F_ID, BPF_F_PREORDER, BPF_F_LINK, BPF_F_VTYPE_BTF_OBJ_FD
 
 package libbpf
 
@@ -174,6 +174,12 @@ const (
 	BPF_F_PREORDER uint32 = 1 << 6
 	BPF_F_LINK     uint32 = 1 << 13
 )
+
+// BPF_F_VTYPE_BTF_OBJ_FD is a map creation flag: a struct_ops map's kernel
+// value type is in the module BTF object whose descriptor the creation
+// passes, not in vmlinux. BPF_F_LINK, as a map creation flag, makes a
+// struct_ops map one that a BPF_STRUCT_OPS link registers.
+const BPF_F_VTYPE_BTF_OBJ_FD uint32 = 1 << 15
 
 // BpfFuncID is a helper id from enum bpf_func_id.
 type BpfFuncID uint32

@@ -142,9 +142,10 @@ func (o *Object) Programs() []*Program {
 	return slices.Clone(o.programs)
 }
 
-// Maps returns the object's maps in core order: the .maps definitions and the
-// internal data, .kconfig and per-CPU maps. Every call returns the same Map
-// values in a new slice. It returns nil after Close.
+// Maps returns the object's maps in core order: the .maps definitions, the
+// internal data, .kconfig and per-CPU maps and the struct_ops maps. Every
+// call returns the same Map values in a new slice. It returns nil after
+// Close.
 func (o *Object) Maps() []*Map {
 	if o.live() == nil {
 		return nil

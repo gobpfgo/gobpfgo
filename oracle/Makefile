@@ -7,7 +7,7 @@ CPPFLAGS += -I$(LIBBPF)/include/uapi -I$(LIBBPF)/include
 
 BUILD := build
 ORACLE := $(BUILD)/oracle
-ORACLE_SRCS := main.c json.c oracle.c layout.c attr.c open.c load.c attach.c dump.c ringbuf.c perfbuf.c probe.c linker.c dedup.c core.c linfo.c zip.c usdt.c usdt_notes.c kconfig.c subprog.c sanitize.c sec.c
+ORACLE_SRCS := main.c json.c oracle.c layout.c attr.c open.c load.c attach.c dump.c ringbuf.c perfbuf.c probe.c linker.c dedup.c core.c linfo.c zip.c usdt.c usdt_notes.c kconfig.c subprog.c sanitize.c sec.c struct_ops.c
 ORACLE_HDRS := json.h oracle.h usdt_notes.h
 LIBBPF_SRC := $(BUILD)/libbpf/src
 LIBBPF_OBJ := $(BUILD)/libbpf-obj
@@ -24,7 +24,7 @@ SANITIZE_OBJECTS := $(addprefix ../testdata/progs/,kprobe.bpf.o global_data.bpf.
 # the \n escapes into lines.
 LINKER_KCONFIG := CONFIG_TEST=42\nCONFIG_GOBPFGO_LINKED=1234567890123\n
 
-.PHONY: all fixtures sec-fixture load-fixture attach-fixture ringbuf-fixture perfbuf-fixture probe-fixture linker-fixture usdt-fixture subprog-fixture clean
+.PHONY: all fixtures sec-fixture struct-ops-fixture load-fixture attach-fixture ringbuf-fixture perfbuf-fixture probe-fixture linker-fixture usdt-fixture subprog-fixture clean
 
 all: $(ORACLE)
 
@@ -83,6 +83,17 @@ sec-fixture: $(ORACLE)
 	mkdir -p ../testdata/oracle
 	$(ORACLE) sec ../testdata/progs/sec_def.bpf.o > ../testdata/oracle/sec.json
 	$(ORACLE) sec ../testdata/progs/sec_manual_struct_ops.bpf.o > ../testdata/oracle/sec-manual-struct-ops.json
+
+# The struct_ops scenario opens, loads and attaches each struct_ops object as
+# root: the attach registers each TCP congestion control for a moment, then
+# destroys the link. struct_ops_link.bpf.o needs Linux 6.4.
+STRUCT_OPS_OBJECTS := struct_ops struct_ops_link struct_ops_missing struct_ops_bad_prog struct_ops_cases
+
+struct-ops-fixture: $(ORACLE)
+	mkdir -p ../testdata/oracle
+	for obj in $(STRUCT_OPS_OBJECTS); do \
+		sudo -n $(ORACLE) struct-ops ../testdata/progs/$$obj.bpf.o > ../testdata/oracle/$$(echo $$obj | tr _ -).json || exit 1; \
+	done
 
 load-fixture: $(ORACLE)
 	mkdir -p ../testdata/oracle

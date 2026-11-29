@@ -1,0 +1,8 @@
+{
+  "case": "struct-ops",
+  "libbpf_commit": "4f05fb027a08a8a66d03916cf6a68a91e2c720ea",
+  "arch": "x86_64",
+  "kernel": "6.18.63-3-lts",
+  "object": "struct_ops_bad_prog.bpf.o",
+  "open_errno": 22
+}
