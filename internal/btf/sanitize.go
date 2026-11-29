@@ -2,7 +2,7 @@
 // libbpf-source: src/libbpf.c
 // libbpf-source: src/btf.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: bpf_object__sanitize_btf, starts_with_qmark, btf__add_int, btf_get_raw_data, btf_parse_hdr, btf_parse_layout_sec, btf_ensure_modifiable, btf_hdr_update_type_len
+// libbpf-symbols: bpf_object__sanitize_btf, starts_with_qmark, btf__add_int, btf_get_raw_data, btf_ensure_modifiable, btf_hdr_update_type_len
 
 package btf
 
@@ -55,14 +55,6 @@ const (
 // FUNC_PROTO, the four bytes the kernel requires of an ENUM.
 const sanitizedEnumSize = 4
 
-// Offsets of the layout section fields in a header of builtHdrLen bytes or
-// more, and the size of one layout entry, struct btf_layout.
-const (
-	hdrLayoutOff    = 24
-	hdrLayoutLen    = 28
-	layoutEntrySize = 4
-)
-
 // enum64Placeholder names the INT that Sanitize adds for ENUM64s.
 const enum64Placeholder = "enum64_placeholder"
 
@@ -111,19 +103,15 @@ const enum64Placeholder = "enum64_placeholder"
 //
 // The spec is not changed; its types, strings and Raw keep the original
 // kinds and names. A blob that needs no change comes back as an equal copy.
-// A split spec is an error. So is a layout section that libbpf would have
-// rejected when it parsed the blob, when Sanitize strips or moves it, and,
-// wrapping EOPNOTSUPP, a blob that needs the placeholder and has a nonzero
-// header byte past the 32 that libbpf knows.
+// A split spec is an error, and so, wrapping EOPNOTSUPP, is a blob that
+// needs the placeholder and has a nonzero header byte past the 32 that
+// libbpf knows. The layout section is the one Parse checked and kept.
 func (s *Spec) Sanitize(k KernelFeatures) ([]byte, error) {
 	if s.base != nil || s.raw == nil {
 		return nil, fmt.Errorf("btf: cannot sanitize split BTF")
 	}
 
-	z, err := s.newSanitizer(k.Layout)
-	if err != nil {
-		return nil, err
-	}
+	z := s.newSanitizer(k.Layout)
 	for i := 1; i < len(s.Types); i++ {
 		t := &s.Types[i]
 		var err error
@@ -175,6 +163,10 @@ type sanitizer struct {
 	placeholderNameOff   uint32
 	placeholderNameFound bool
 	order                binary.AppendByteOrder
+
+	// layout is the layout section the copy keeps, or nil when the blob
+	// has none or the copy strips it.
+	layout []byte
 }
 
 // typeInfo returns the info word of a type of kind with vlen and without
@@ -183,35 +175,22 @@ func typeInfo(kind Kind, vlen uint32) uint32 {
 	return uint32(kind)<<24 | vlen&0xffff
 }
 
-// layoutFields returns layout_off and layout_len from the header of raw,
-// a copy of s's blob, or zeros when the header is shorter than
-// builtHdrLen: libbpf then sees no layout section.
-func (s *Spec) layoutFields(raw []byte) (off, length uint32) {
-	if s.Header.HdrLen < builtHdrLen {
-		return 0, 0
-	}
-	return s.ByteOrder.Uint32(raw[hdrLayoutOff:]), s.ByteOrder.Uint32(raw[hdrLayoutLen:])
-}
-
 // newSanitizer returns a sanitizer on a copy of s's blob. Without
 // hasLayout, a header with layout_off or layout_len set has the layout
 // section stripped first, as libbpf does before it parses the copy: the
 // types stay where they are, the strings follow them and end the copy, and
-// the header has str_off moved and both layout fields zero.
-func (s *Spec) newSanitizer(hasLayout bool) (*sanitizer, error) {
+// the header has str_off moved and both layout fields zero. The header's
+// layout fields are 0 when it is shorter than 32 bytes, so such a header
+// keeps its bytes.
+func (s *Spec) newSanitizer(hasLayout bool) *sanitizer {
 	h := s.Header
 	z := &sanitizer{spec: s}
 	strStart := int(h.HdrLen) + int(h.StrOff)
-	layoutOff, layoutLen := s.layoutFields(s.raw)
-	if layoutOff != 0 || layoutLen != 0 {
-		if err := s.checkLayout(layoutOff, layoutLen); err != nil {
-			return nil, err
-		}
-	}
-	if hasLayout || layoutOff == 0 && layoutLen == 0 {
+	if hasLayout || h.LayoutOff == 0 && h.LayoutLen == 0 {
 		z.raw = bytes.Clone(s.raw)
 		z.strs = z.raw[strStart : strStart+int(h.StrLen)]
-		return z, nil
+		z.layout = s.layout
+		return z
 	}
 	typeEnd := int(h.HdrLen) + int(h.TypeOff) + int(h.TypeLen)
 	z.raw = make([]byte, typeEnd+int(h.StrLen))
@@ -221,41 +200,7 @@ func (s *Spec) newSanitizer(hasLayout bool) (*sanitizer, error) {
 	s.ByteOrder.PutUint32(z.raw[16:], h.TypeOff+h.TypeLen)
 	s.ByteOrder.PutUint32(z.raw[hdrLayoutOff:], 0)
 	s.ByteOrder.PutUint32(z.raw[hdrLayoutLen:], 0)
-	return z, nil
-}
-
-// checkLayout checks the sections of s's blob, whose header has the layout
-// fields off and length, as libbpf's btf_parse_hdr and btf_parse_layout_sec
-// did when libbpf parsed it: the types end at or before the strings start
-// and, unless length is 0, the layout section of whole entries starts
-// 4-byte aligned after the types and ends at or before the strings. The
-// error wraps EINVAL, as libbpf's does.
-func (s *Spec) checkLayout(off, length uint32) error {
-	h := s.Header
-	if h.TypeOff%4 != 0 {
-		return fmt.Errorf("btf: %w: BTF type section is not aligned to 4 bytes", syscall.EINVAL)
-	}
-	typeEnd := uint64(h.TypeOff) + uint64(h.TypeLen)
-	if typeEnd > uint64(h.StrOff) {
-		return fmt.Errorf("btf: %w: invalid BTF data sections layout: type data at %d + %d, strings data at %d + %d",
-			syscall.EINVAL, h.TypeOff, h.TypeLen, h.StrOff, h.StrLen)
-	}
-	if length == 0 {
-		return nil
-	}
-	switch {
-	case off%4 != 0:
-		return fmt.Errorf("btf: %w: BTF layout section is not aligned to 4 bytes", syscall.EINVAL)
-	case uint64(off) < typeEnd:
-		return fmt.Errorf("btf: %w: invalid BTF data sections layout: type data at %d + %d, layout data at %d + %d",
-			syscall.EINVAL, h.TypeOff, h.TypeLen, off, length)
-	case uint64(off)+uint64(length) > uint64(h.StrOff):
-		return fmt.Errorf("btf: %w: invalid BTF data sections layout: layout data at %d + %d, strings data at %d",
-			syscall.EINVAL, off, length, h.StrOff)
-	case length%layoutEntrySize != 0:
-		return fmt.Errorf("btf: %w: invalid BTF kind layout section", syscall.EINVAL)
-	}
-	return nil
+	return z
 }
 
 // renameDatasec replaces '_' for the '?' that starts the name of the
@@ -368,12 +313,6 @@ func (z *sanitizer) preparePlaceholder() error {
 		slices.ContainsFunc(z.raw[builtHdrLen:hdrLen], func(b byte) bool { return b != 0 }) {
 		return fmt.Errorf("btf: cannot add %s: %w: unknown BTF header data", enum64Placeholder, syscall.EOPNOTSUPP)
 	}
-	if off, length := s.layoutFields(z.raw); length != 0 {
-		if err := s.checkLayout(off, length); err != nil {
-			return err
-		}
-	}
-
 	z.order = order
 	z.placeholderID = id
 	z.placeholderNameOff, z.placeholderNameFound = findString(z.strs, enum64Placeholder)
@@ -402,12 +341,7 @@ func (z *sanitizer) appendEnum64Placeholder() []byte {
 		Int:        &Int{Encoding: sanitizedIntEnc},
 	}
 
-	var layout []byte
-	if off, length := s.layoutFields(z.raw); length != 0 {
-		start := int(h.HdrLen) + int(off)
-		layout = z.raw[start : start+int(length)]
-	}
-
+	layout := z.layout
 	out := make([]byte, 0, len(z.raw)+16+len(enum64Placeholder)+1)
 	out = append(out, z.raw[:h.HdrLen]...)
 	out = append(out, z.raw[s.typeStart:s.typeStart+int(h.TypeLen)]...)

@@ -1,0 +1,209 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+// gobpfgo-origin: original
+
+//go:build linux && (amd64 || arm64)
+
+package libbpf
+
+import (
+	"encoding/binary"
+	"math"
+	"testing"
+	"time"
+
+	"golang.org/x/sys/unix"
+)
+
+// TestEpollTimeout checks the conversion of a Go timeout to the kernel's
+// 32-bit one: values that fit stay, and larger ones keep their low 32 bits,
+// as a C caller's value does in libbpf's int timeout_ms.
+func TestEpollTimeout(t *testing.T) {
+	for _, tt := range []struct{ in, want int }{
+		{0, 0},
+		{50, 50},
+		{-1, -1},
+		{math.MaxInt32, math.MaxInt32},
+		{math.MinInt32, math.MinInt32},
+		{1 << 31, math.MinInt32},
+		{1 << 32, 0},
+		{1<<32 - 1, -1},
+		{1<<32 + 50, 50},
+		{-1 << 32, 0},
+	} {
+		if got := epollTimeout(tt.in); got != tt.want {
+			t.Errorf("epollTimeout(%d) = %d, want %d", tt.in, got, tt.want)
+		}
+	}
+}
+
+// TestRingBufferZeroValue checks that a nil, zero-value or freed
+// RingBuffer refuses every call with EINVAL, and that freeing a zero value
+// leaves descriptor 0, its epoll field, open.
+func TestRingBufferZeroValue(t *testing.T) {
+	zero := &RingBuffer{}
+	checkFD0Kept(t, func() { RingBufferFree(zero) })
+	freed, _ := newStandInRingBuffer(t)
+	RingBufferFree(freed)
+	RingBufferFree(freed)
+	RingBufferFree(nil)
+
+	sample := func(any, []byte) int { return 0 }
+	for _, rb := range []*RingBuffer{nil, zero, freed} {
+		_, err := RingBufferPoll(rb, 0)
+		checkUserRingError(t, "poll", err, "ring_buffer__poll", unix.EINVAL)
+		_, err = RingBufferConsume(rb)
+		checkUserRingError(t, "consume", err, "ring_buffer__consume", unix.EINVAL)
+		_, err = RingBufferConsumeN(rb, 1)
+		checkUserRingError(t, "consume_n", err, "ring_buffer__consume_n", unix.EINVAL)
+		checkUserRingError(t, "add", RingBufferAdd(rb, 0, sample, nil), "ring_buffer__add", unix.EINVAL)
+		if fd := RingBufferEpollFD(rb); fd != -1 {
+			t.Errorf("RingBufferEpollFD = %d, want -1", fd)
+		}
+	}
+}
+
+// TestRingBufferPollTimeout polls a stand-in ring buffer with timeouts
+// past 32 bits, which keep their low 32 bits: 1<<32 does not wait, 1<<32 +
+// 30 waits 30 ms, and 1<<32 - 1 blocks until a wakeup. The kernel's int
+// timeout would cut the value the same way, so this checks what a caller
+// sees; TestEpollTimeout checks the port's own conversion.
+func TestRingBufferPollTimeout(t *testing.T) {
+	rb, wake := newStandInRingBuffer(t)
+	checkPollTimeouts(t, wake, func(timeoutMS int) error {
+		_, err := RingBufferPoll(rb, timeoutMS)
+		return err
+	})
+}
+
+// TestPerfBufferZeroValue checks that a nil, zero-value or freed
+// PerfBuffer refuses every call with EINVAL, and that freeing a zero value
+// leaves descriptor 0, its epoll field, open.
+func TestPerfBufferZeroValue(t *testing.T) {
+	zero := &PerfBuffer{}
+	checkFD0Kept(t, func() { PerfBufferFree(zero) })
+	freed, _ := newStandInPerfBuffer(t)
+	PerfBufferFree(freed)
+	PerfBufferFree(freed)
+	PerfBufferFree(nil)
+
+	for _, pb := range []*PerfBuffer{nil, zero, freed} {
+		_, err := PerfBufferPoll(pb, 0)
+		checkUserRingError(t, "poll", err, "perf_buffer__poll", unix.EINVAL)
+		checkUserRingError(t, "consume", PerfBufferConsume(pb), "perf_buffer__consume", unix.EINVAL)
+		checkUserRingError(t, "consume_buffer", PerfBufferConsumeBuffer(pb, 0), "perf_buffer__consume_buffer", unix.EINVAL)
+		_, err = PerfBufferBufferFD(pb, 0)
+		checkUserRingError(t, "buffer_fd", err, "perf_buffer__buffer_fd", unix.EINVAL)
+		_, _, err = PerfBufferBuffer(pb, 0)
+		checkUserRingError(t, "buffer", err, "perf_buffer__buffer", unix.EINVAL)
+		if fd := PerfBufferEpollFD(pb); fd != -1 {
+			t.Errorf("PerfBufferEpollFD = %d, want -1", fd)
+		}
+		if n := PerfBufferBufferCnt(pb); n != 0 {
+			t.Errorf("PerfBufferBufferCnt = %d, want 0", n)
+		}
+	}
+}
+
+// TestPerfBufferPollTimeout polls a stand-in perf buffer with the
+// timeouts of TestRingBufferPollTimeout.
+func TestPerfBufferPollTimeout(t *testing.T) {
+	pb, wake := newStandInPerfBuffer(t)
+	checkPollTimeouts(t, wake, func(timeoutMS int) error {
+		_, err := PerfBufferPoll(pb, timeoutMS)
+		return err
+	})
+}
+
+// checkFD0Kept runs free, which must leave descriptor 0 open. When the
+// test runs without standard input, /dev/null takes descriptor 0 for the
+// check.
+func checkFD0Kept(t *testing.T, free func()) {
+	t.Helper()
+
+	if _, err := unix.FcntlInt(0, unix.F_GETFD, 0); err != nil {
+		fd, err := unix.Open("/dev/null", unix.O_RDONLY|unix.O_CLOEXEC, 0)
+		mustSucceed(t, "open /dev/null", err)
+		defer unix.Close(fd)
+		if fd != 0 {
+			t.Fatalf("/dev/null opened on descriptor %d, not 0", fd)
+		}
+	}
+	free()
+	if _, err := unix.FcntlInt(0, unix.F_GETFD, 0); err != nil {
+		t.Fatalf("free closed descriptor 0: %v", err)
+	}
+}
+
+// standInEpoll returns an epoll instance with one eventfd registered, as
+// event index 0, and a function that signals the eventfd after a delay.
+// The stand-in readers have no rings at index 0, so a wakeup consumes
+// nothing.
+func standInEpoll(t *testing.T) (int, func(time.Duration)) {
+	t.Helper()
+
+	epollFD, err := unix.EpollCreate1(unix.EPOLL_CLOEXEC)
+	mustSucceed(t, "epoll_create1", err)
+	efd, err := unix.Eventfd(0, unix.EFD_CLOEXEC)
+	mustSucceed(t, "eventfd", err)
+	t.Cleanup(func() { unix.Close(efd) })
+	event := unix.EpollEvent{Events: unix.EPOLLIN, Fd: 0}
+	mustSucceed(t, "epoll add", unix.EpollCtl(epollFD, unix.EPOLL_CTL_ADD, efd, &event))
+
+	return epollFD, func(delay time.Duration) {
+		go func() {
+			time.Sleep(delay)
+			_, _ = unix.Write(efd, binary.NativeEndian.AppendUint64(nil, 1))
+		}()
+	}
+}
+
+// newStandInRingBuffer returns a live RingBuffer without rings over
+// standInEpoll's epoll instance, and the instance's wakeup.
+func newStandInRingBuffer(t *testing.T) (*RingBuffer, func(time.Duration)) {
+	t.Helper()
+
+	epollFD, wake := standInEpoll(t)
+	rb := &RingBuffer{epollFD: epollFD, events: make([]unix.EpollEvent, 1), live: true}
+	t.Cleanup(func() { RingBufferFree(rb) })
+	return rb, wake
+}
+
+// newStandInPerfBuffer returns a live PerfBuffer without CPU buffers over
+// standInEpoll's epoll instance, and the instance's wakeup.
+func newStandInPerfBuffer(t *testing.T) (*PerfBuffer, func(time.Duration)) {
+	t.Helper()
+
+	epollFD, wake := standInEpoll(t)
+	pb := &PerfBuffer{mapFD: -1, epollFD: epollFD, events: make([]unix.EpollEvent, 1), live: true}
+	t.Cleanup(func() { PerfBufferFree(pb) })
+	return pb, wake
+}
+
+// checkPollTimeouts runs poll with timeouts past 32 bits: 1<<32 must return
+// at once, 1<<32 + 30 after 30 ms, and 1<<32 - 1, which is -1, only after
+// wake signals the epoll instance 50 ms later.
+func checkPollTimeouts(t *testing.T, wake func(time.Duration), poll func(timeoutMS int) error) {
+	t.Helper()
+
+	for _, tt := range []struct {
+		name      string
+		timeoutMS int
+		wakeAfter time.Duration
+		min, max  time.Duration
+	}{
+		{"1<<32", 1 << 32, 0, 0, time.Second},
+		{"1<<32 + 30", 1<<32 + 30, 0, 30 * time.Millisecond, 5 * time.Second},
+		{"1<<32 - 1", 1<<32 - 1, 50 * time.Millisecond, 50 * time.Millisecond, 5 * time.Second},
+	} {
+		if tt.wakeAfter > 0 {
+			wake(tt.wakeAfter)
+		}
+		start := time.Now()
+		if err := poll(tt.timeoutMS); err != nil {
+			t.Fatalf("poll with timeout %s: %v", tt.name, err)
+		}
+		if elapsed := time.Since(start); elapsed < tt.min || elapsed > tt.max {
+			t.Errorf("poll with timeout %s returned after %v, want between %v and %v", tt.name, elapsed, tt.min, tt.max)
+		}
+	}
+}

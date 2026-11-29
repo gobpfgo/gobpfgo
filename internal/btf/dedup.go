@@ -10,6 +10,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"slices"
 	"syscall"
 )
 
@@ -65,9 +66,10 @@ type dedup struct {
 // the new type IDs. On error the types, the strings and opts.Ext may be
 // partly rewritten and must be discarded. The error wraps EINVAL for a type
 // that cannot be deduplicated, ELOOP for a reference cycle that does not go
-// through a struct, union or typedef, and EOPNOTSUPP for a BTF header with a
-// layout section or unknown fields and for a spec from MergeSplit; split BTF
-// is not deduplicated against its base.
+// through a struct, union or typedef, and EOPNOTSUPP for a BTF header with
+// unknown fields and for a spec from MergeSplit or ParseSplit; split BTF is
+// not deduplicated against its base. A kind layout section is kept as it
+// is, after the types.
 func (s *Spec) Dedup(opts *DedupOpts) ([]uint32, error) {
 	d := newDedup(s, opts)
 	if err := s.checkDedup(d.ext); err != nil {
@@ -103,9 +105,10 @@ func (s *Spec) Dedup(opts *DedupOpts) ([]uint32, error) {
 }
 
 // checkDedup rejects what Dedup cannot handle before it changes anything: a
-// spec merged from split BTF, a byte order that cannot encode, a header with a layout section or nonzero
-// bytes past its known fields, a type without its kind's payload, a type ID
-// out of range in the types or in ext, and a malformed ext.
+// spec merged from split BTF, a byte order that cannot encode, a header with
+// nonzero bytes past its known fields, which libbpf does not modify, a type
+// without its kind's payload, a type ID out of range in the types or in ext,
+// and a malformed ext.
 func (s *Spec) checkDedup(ext []byte) error {
 	if s.mergedSplit {
 		return fmt.Errorf("%w: split BTF merged with its base", syscall.EOPNOTSUPP)
@@ -117,15 +120,9 @@ func (s *Spec) checkDedup(ext []byte) error {
 		return fmt.Errorf("%w: type 0 is not void", syscall.EINVAL)
 	}
 
-	if hdrLen := int(s.Header.HdrLen); hdrLen > minHdrLen && len(s.raw) >= hdrLen {
-		extra := s.raw[minHdrLen:hdrLen]
-		if len(extra) >= 8 && s.ByteOrder.Uint32(extra[4:]) != 0 {
-			return fmt.Errorf("%w: BTF layout section", syscall.EOPNOTSUPP)
-		}
-		for i := builtHdrLen - minHdrLen; i < len(extra); i++ {
-			if extra[i] != 0 {
-				return fmt.Errorf("%w: unknown BTF header fields", syscall.EOPNOTSUPP)
-			}
+	if hdrLen := int(s.Header.HdrLen); hdrLen > builtHdrLen && len(s.raw) >= hdrLen {
+		if slices.ContainsFunc(s.raw[builtHdrLen:hdrLen], func(b byte) bool { return b != 0 }) {
+			return fmt.Errorf("%w: unknown BTF header fields", syscall.EOPNOTSUPP)
 		}
 	}
 

@@ -7,7 +7,7 @@
 #include <string.h>
 
 static void usage(const char *prog) {
-	fprintf(stderr, "usage: %s layout|attr|open <object>|load <object>|attach <dir>|dump <object>|dump-decl <object>|dump-decl-strip <object>|dump-data <object>|ringbuf <object>|perfbuf <object>|probe|linker <object>...|linker-kconfig <config> <object>...|dedup <object>...|core <object>|core-reloc <object> <target>|core-match <object> <target>|linfo|zip|usdt <binary>|kconfig <object>|subprog <object>...|sanitize <object>...|sec <object>|struct-ops <object>|placeholder <object>|btf-custom <dir>|arena <dir>|user-ringbuf <object>\n", prog);
+	fprintf(stderr, "usage: %s layout|attr|open <object>|load <object>|attach <dir>|dump <object>|dump-decl <object>|dump-decl-strip <object>|dump-data <object>|ringbuf <object>|perfbuf <object>|probe|linker <object>...|linker-kconfig <config> <object>...|dedup <object>...|core <object>|core-reloc <object> <target>|core-match <object> <target>|linfo|zip|usdt <binary>|kconfig <object>|subprog <object>...|sanitize <object>...|sec <object>|struct-ops <object>|placeholder <object>|btf-custom <dir>|arena <dir>|user-ringbuf <object>|btf-parse\n", prog);
 }
 
 int main(int argc, char **argv) {
@@ -76,6 +76,8 @@ int main(int argc, char **argv) {
 		return oracle_arena(argv[2]);
 	if (strcmp(argv[1], "user-ringbuf") == 0 && argc == 3)
 		return oracle_user_ringbuf(argv[2]);
+	if (strcmp(argv[1], "btf-parse") == 0 && argc == 2)
+		return oracle_btf_parse();
 
 	usage(argv[0]);
 	return 2;

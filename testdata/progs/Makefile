@@ -40,7 +40,11 @@ BPF_OBJS := kprobe.bpf.o core.bpf.o core_kernel.bpf.o core_missing.bpf.o \
 	struct_ops_bad_prog.bpf.o struct_ops_cases.bpf.o map_autocreate.bpf.o \
 	btf_custom.bpf.o arena.bpf.o arena_no_map.bpf.o arena_two_maps.bpf.o \
 	arena_bad_reloc.bpf.o arena_small.bpf.o arena_named.bpf.o dump_data.bpf.o \
-	xdp_update.bpf.o user_ringbuf.bpf.o $(TARGET_OBJS)
+	xdp_update.bpf.o user_ringbuf.bpf.o ringbuf_size.bpf.o $(TARGET_OBJS)
+
+# A big-endian build of kprobe.bpf.c, for the linker's refusal of
+# big-endian input: libbpf's linker would write a big-endian object.
+BPFEB_OBJS := kprobe_be.bpf.o
 
 # A host program with SystemTap SDT probes for the USDT parser. It is built
 # with the host compiler, kept unstripped so .note.stapsdt and the symbols
@@ -59,10 +63,16 @@ USDT_SEMA_TARGET := usdt_sema_target
 
 .PHONY: all clean
 
-all: $(BPF_OBJS)
+all: $(BPF_OBJS) $(BPFEB_OBJS)
 
 %.bpf.o: %.bpf.c
 	$(CLANG) -O2 -g -target bpf -mcpu=v1 -D__TARGET_ARCH_x86 \
+		-fdebug-compilation-dir=$(DEBUG_DIR) \
+		-I$(LIBBPF)/include/uapi -I$(LIBBPF)/src \
+		-c $< -o $@
+
+$(BPFEB_OBJS): %_be.bpf.o: %.bpf.c
+	$(CLANG) -O2 -g -target bpfeb -mcpu=v1 -D__TARGET_ARCH_x86 \
 		-fdebug-compilation-dir=$(DEBUG_DIR) \
 		-I$(LIBBPF)/include/uapi -I$(LIBBPF)/src \
 		-c $< -o $@
@@ -81,4 +91,4 @@ $(USDT_LOOP_TARGET) $(USDT_SEMA_TARGET): %: %.c
 		-static-pie -o $@ $<
 
 clean:
-	rm -f $(BPF_OBJS) $(USDT_TARGET) $(USDT_LOOP_TARGET) $(USDT_SEMA_TARGET)
+	rm -f $(BPF_OBJS) $(BPFEB_OBJS) $(USDT_TARGET) $(USDT_LOOP_TARGET) $(USDT_SEMA_TARGET)

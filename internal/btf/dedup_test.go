@@ -551,8 +551,9 @@ func TestDedupBadExt(t *testing.T) {
 	}
 }
 
-// TestDedupMergedSplit rejects a spec merged from split BTF, whose type
-// names come from two string tables.
+// TestDedupMergedSplit rejects split BTF, which libbpf dedups against its
+// base and the port does not: a spec merged from split BTF, whose type
+// names come from two string tables, and a split spec from ParseSplit.
 func TestDedupMergedSplit(t *testing.T) {
 	base, _ := parseObjectBTF(t, "kprobe.bpf.o")
 	module, _ := parseObjectBTF(t, "kprobe.bpf.o")
@@ -561,23 +562,14 @@ func TestDedupMergedSplit(t *testing.T) {
 		t.Fatalf("MergeSplit: %v", err)
 	}
 	if _, err := merged.Dedup(nil); !errors.Is(err, syscall.EOPNOTSUPP) {
-		t.Fatalf("Dedup = %v, want EOPNOTSUPP", err)
+		t.Fatalf("Dedup of a merged spec = %v, want EOPNOTSUPP", err)
 	}
-}
 
-// TestDedupLayoutHeader rejects a header that declares a layout section,
-// which the encoder cannot carry over.
-func TestDedupLayoutHeader(t *testing.T) {
-	b := newSpecBuilder()
-	b.add(intType("int", 4, 1))
-	raw := bytes.Clone(b.spec(t).Raw())
-	binary.LittleEndian.PutUint32(raw[28:], 4)
-
-	spec, err := Parse(raw, binary.LittleEndian)
-	if err != nil {
-		t.Fatalf("Parse: %v", err)
-	}
-	if _, err := spec.Dedup(nil); !errors.Is(err, syscall.EOPNOTSUPP) {
-		t.Fatalf("Dedup = %v, want EOPNOTSUPP", err)
+	built, err := NewSpec(binary.LittleEndian, []Type{{Kind: KindVoid}, {Kind: KindPtr, SizeOrType: 1}}, []byte{0})
+	mustSucceed(t, "NewSpec", err)
+	split, err := ParseSplit(built.Raw(), binary.LittleEndian, base)
+	mustSucceed(t, "ParseSplit", err)
+	if _, err := split.Dedup(nil); !errors.Is(err, syscall.EOPNOTSUPP) {
+		t.Fatalf("Dedup of a split spec = %v, want EOPNOTSUPP", err)
 	}
 }

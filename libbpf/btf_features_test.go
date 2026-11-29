@@ -83,12 +83,9 @@ func TestBtfLayoutProbeBTF(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	want := btf.Header{Magic: 0xeb9f, Version: 1, HdrLen: rawBTFHdrLen, TypeLen: 16, StrOff: 24, StrLen: uint32(len(strs))}
+	want := btf.Header{Magic: 0xeb9f, Version: 1, HdrLen: rawBTFHdrLen, TypeLen: 16, StrOff: 24, StrLen: uint32(len(strs)), LayoutOff: 16, LayoutLen: 8}
 	if spec.Header != want {
 		t.Errorf("header = %+v, want %+v", spec.Header, want)
-	}
-	if off, length := binary.NativeEndian.Uint32(raw[24:]), binary.NativeEndian.Uint32(raw[28:]); off != 16 || length != 8 {
-		t.Errorf("layout section at %d + %d, want 16 + 8", off, length)
 	}
 	if len(raw) != rawBTFHdrLen+16+8+len(strs) || string(spec.Strings) != strs {
 		t.Errorf("%d bytes with strings %q, want %d bytes with %q", len(raw), spec.Strings, rawBTFHdrLen+16+8+len(strs), strs)

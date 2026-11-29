@@ -485,12 +485,20 @@ func TestSanitizeDatasecStruct(t *testing.T) {
 		t.Errorf("TYPEDEF is named %q, want the renamed _a_b_", typedef.Name)
 	}
 
+	// Parse refuses a DATASEC variable of a type out of range, as libbpf
+	// does when it creates the BTF. A spec built rather than parsed still
+	// reaches the sanitizer, which refuses it only when it rewrites the
+	// DATASEC.
 	types[4].DataSec[2].Type = 8
-	spec = buildSpec(t, types, string(strs))
-	if _, err := spec.Sanitize(without(func(k *KernelFeatures) { k.Datasec = false })); err == nil {
+	built, err := NewSpec(binary.LittleEndian, types, strs)
+	mustSucceed(t, "NewSpec", err)
+	if _, err := Parse(built.Raw(), binary.LittleEndian); !errors.Is(err, syscall.EINVAL) {
+		t.Errorf("Parse of a DATASEC variable of a type out of range = %v, want EINVAL", err)
+	}
+	if _, err := built.Sanitize(without(func(k *KernelFeatures) { k.Datasec = false })); err == nil {
 		t.Error("Sanitize took a DATASEC variable of a type out of range")
 	}
-	if _, err := spec.Sanitize(allFeatures); err != nil {
+	if _, err := built.Sanitize(allFeatures); err != nil {
 		t.Errorf("Sanitize without a DATASEC rewrite: %v", err)
 	}
 }
@@ -675,12 +683,12 @@ func TestSanitizeLayoutOffOnly(t *testing.T) {
 	}
 }
 
-// TestSanitizeLayoutInvalid sanitizes blobs whose header places the layout
+// TestParseLayoutInvalid parses blobs whose header places the layout
 // section where libbpf's parser rejects it: unaligned, over the types, over
 // the strings, not a whole number of entries, or with the types ending
-// after the strings start. Every feature set gets an error wrapping EINVAL,
-// whether the section is stripped, kept, or moved for the enum64 placeholder.
-func TestSanitizeLayoutInvalid(t *testing.T) {
+// after the strings start. Parse refuses each with EINVAL, so the
+// sanitizer never strips, keeps or moves such a section.
+func TestParseLayoutInvalid(t *testing.T) {
 	order := binary.LittleEndian
 	types, strs, _ := layoutSpecTypes()
 	built := buildSpecOrder(t, order, types, string(strs)).Raw()
@@ -713,16 +721,8 @@ func TestSanitizeLayoutInvalid(t *testing.T) {
 			raw := bytes.Clone(tt.raw)
 			order.PutUint32(raw[hdrLayoutOff:], tt.off)
 			order.PutUint32(raw[hdrLayoutLen:], tt.length)
-			spec := parseOrder(t, raw, order)
-
-			for _, k := range []KernelFeatures{
-				without(func(k *KernelFeatures) { k.Layout = false }),
-				allFeatures,
-				without(func(k *KernelFeatures) { k.Enum64 = false }),
-			} {
-				if _, err := spec.Sanitize(k); !errors.Is(err, syscall.EINVAL) {
-					t.Errorf("Sanitize(%+v) = %v, want EINVAL", k, err)
-				}
+			if _, err := Parse(raw, order); !errors.Is(err, syscall.EINVAL) {
+				t.Errorf("Parse = %v, want EINVAL", err)
 			}
 		})
 	}

@@ -45,9 +45,13 @@ type openFixtureKconfig struct {
 }
 
 type openFixture struct {
-	ObjectName string              `json:"object_name"`
-	Maps       []openFixtureMap    `json:"maps"`
-	Kconfig    *openFixtureKconfig `json:"kconfig"`
+	ObjectName string `json:"object_name"`
+	// PageSize is the oracle host's page size, which an object with a ring
+	// buffer or user ring buffer map records because the open rounds their
+	// sizes to it.
+	PageSize int                 `json:"page_size"`
+	Maps     []openFixtureMap    `json:"maps"`
+	Kconfig  *openFixtureKconfig `json:"kconfig"`
 	// BTF is the hex object BTF after open, before any load-time rewrite.
 	BTF      string `json:"btf"`
 	Programs []struct {

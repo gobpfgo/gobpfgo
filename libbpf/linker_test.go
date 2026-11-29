@@ -649,6 +649,24 @@ func TestBpfLinkerErrors(t *testing.T) {
 	}
 }
 
+// TestBpfLinkerBigEndian adds kprobe.bpf.c built for big-endian BPF, which
+// libbpf's linker takes, swapping the instructions to relocate them and
+// writing a big-endian object. The port refuses it with EOPNOTSUPP and a
+// message that names the byte order, and still links a little-endian
+// object afterwards.
+func TestBpfLinkerBigEndian(t *testing.T) {
+	l, err := BpfLinkerNew(filepath.Join(t.TempDir(), "out.bpf.o"), nil)
+	mustSucceed(t, "BpfLinkerNew", err)
+	defer BpfLinkerFree(l)
+
+	err = BpfLinkerAddFile(l, "../testdata/progs/kprobe_be.bpf.o", nil)
+	if !errors.Is(err, unix.EOPNOTSUPP) || !strings.Contains(err.Error(), "big-endian ELF file") {
+		t.Fatalf("add a big-endian object = %v, want EOPNOTSUPP naming the byte order", err)
+	}
+	mustSucceed(t, "add a little-endian object after it", BpfLinkerAddFile(l, linkerInputPath, nil))
+	mustSucceed(t, "finalize", BpfLinkerFinalize(l))
+}
+
 func TestBpfLinkerLifecycle(t *testing.T) {
 	if _, err := BpfLinkerNewFD(-1, nil); !errors.Is(err, unix.EINVAL) {
 		t.Fatalf("BpfLinkerNewFD(-1) = %v, want EINVAL", err)
