@@ -211,6 +211,11 @@ func TestBpfLinkUpdateProgramXDP(t *testing.T) {
 	checkLinkFdinfo(t, link, first, "xdp", ifindex)
 	checkXDPRuns(t, obj, 1, 0)
 
+	// Both programs are loaded, so an EINVAL from the update is the
+	// kernel's and not the port's own check.
+	if BpfProgramFD(second) < 0 {
+		t.Fatalf("xdp_count_second has no descriptor")
+	}
 	if err := BpfLinkUpdateProgram(link, second); err != nil {
 		if errors.Is(err, unix.EOPNOTSUPP) || errors.Is(err, unix.EINVAL) {
 			t.Skipf("the kernel does not update an XDP link: %v", err)

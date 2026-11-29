@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gobpfgo/gobpfgo/internal/btf"
 	"golang.org/x/sys/unix"
 )
 
@@ -170,6 +171,50 @@ func TestBtfDumpDumpTypeDataRefused(t *testing.T) {
 	BtfDumpFree(dump)
 	if _, err := BtfDumpDumpTypeData(dump, 1, nil, nil); !errors.Is(err, unix.EINVAL) {
 		t.Errorf("freed dumper: %v, want EINVAL", err)
+	}
+}
+
+// TestBtfDumpBadReference dumps BTFs whose types refer past the table, as
+// a pointer to type 99 or a member whose pointer does: the C library refuses
+// such a BTF with EINVAL when it is created, and every dumper call refuses it
+// with EINVAL instead of following the reference.
+func TestBtfDumpBadReference(t *testing.T) {
+	strs, off := btfStrTab("s", "p")
+	cases := map[string][]btf.Type{
+		"pointer": {{Kind: btf.KindVoid}, {ID: 1, Kind: btf.KindPtr, SizeOrType: 99}},
+		"member": {
+			{Kind: btf.KindVoid},
+			{ID: 1, NameOff: off["s"], Kind: btf.KindStruct, SizeOrType: 8, Members: []btf.Member{{NameOff: off["p"], Type: 2}}},
+			{ID: 2, Kind: btf.KindPtr, SizeOrType: 77},
+		},
+	}
+	for name, types := range cases {
+		t.Run(name, func(t *testing.T) {
+			table, err := BtfNew(newTestSpec(t, types, strs).Raw())
+			if err != nil {
+				t.Fatalf("BtfNew: %v", err)
+			}
+			defer BtfFree(table)
+			var out strings.Builder
+			dump, err := BtfDumpNew(table, func(format string, args ...any) { fmt.Fprintf(&out, format, args...) }, nil)
+			if err != nil {
+				t.Fatalf("BtfDumpNew: %v", err)
+			}
+			defer BtfDumpFree(dump)
+
+			if _, err := BtfDumpDumpTypeData(dump, 1, make([]byte, 8), nil); !errors.Is(err, unix.EINVAL) {
+				t.Errorf("BtfDumpDumpTypeData: %v, want EINVAL", err)
+			}
+			if err := BtfDumpDumpType(dump, 1); !errors.Is(err, unix.EINVAL) {
+				t.Errorf("BtfDumpDumpType: %v, want EINVAL", err)
+			}
+			if err := BtfDumpEmitTypeDecl(dump, 1, nil); !errors.Is(err, unix.EINVAL) {
+				t.Errorf("BtfDumpEmitTypeDecl: %v, want EINVAL", err)
+			}
+			if out.Len() != 0 {
+				t.Errorf("printed %q", out.String())
+			}
+		})
 	}
 }
 

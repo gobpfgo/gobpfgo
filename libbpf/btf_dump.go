@@ -186,17 +186,21 @@ func (d *BtfDump) resize() error {
 }
 
 // markReferenced marks every type referenced by t, so a top-level anonymous
-// enum can be distinguished from one embedded in a struct field.
+// enum can be distinguished from one embedded in a struct field. A reference
+// past the type table fails with EINVAL, the errno with which the C library
+// refuses such a BTF when it is created, so the dumper never follows it.
 func (d *BtfDump) markReferenced(t *btf.Type) error {
+	var badRef error
 	mark := func(id uint32) {
-		if int(id) < len(d.states) {
-			d.states[id].referenced = true
+		if int(id) >= len(d.states) {
+			badRef = &Error{Op: "btf_dump", Errno: unix.EINVAL, Log: fmt.Sprintf("type [%d] refers to type [%d] past the table", t.ID, id)}
+			return
 		}
+		d.states[id].referenced = true
 	}
 
 	switch t.Kind {
 	case btf.KindInt, btf.KindEnum, btf.KindEnum64, btf.KindFwd, btf.KindFloat:
-		return nil
 	case btf.KindVolatile, btf.KindConst, btf.KindRestrict, btf.KindPtr,
 		btf.KindTypedef, btf.KindFunc, btf.KindVar, btf.KindDeclTag, btf.KindTypeTag:
 		mark(t.SizeOrType)
@@ -221,7 +225,7 @@ func (d *BtfDump) markReferenced(t *btf.Type) error {
 	default:
 		return fmt.Errorf("btf: dump: unsupported kind %v", t.Kind)
 	}
-	return nil
+	return badRef
 }
 
 // addEmitQueue appends a type to the emission queue.
