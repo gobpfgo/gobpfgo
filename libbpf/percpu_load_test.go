@@ -295,7 +295,7 @@ func TestCreateMapRetryWithoutBTF(t *testing.T) {
 	if BpfMapBtfKeyTypeID(m) != 0 || valueID == 0 {
 		t.Fatalf(".percpu BTF ids = %d/%d, want no key and a DATASEC value", BpfMapBtfKeyTypeID(m), valueID)
 	}
-	obj.attempted = true // as BpfObjectLoad marks the object before it creates the maps
+	obj.state = objPrepared // as the prepare marks the object before it creates the maps
 	var createErr error
 	msgs := capturePrints(t, func() { createErr = createMap(m, btfFD) })
 	if createErr != nil {

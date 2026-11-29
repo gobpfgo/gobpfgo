@@ -196,6 +196,31 @@ func tracingMultiProgram(t *testing.T) *BpfProgram {
 	return prog
 }
 
+// TestCollectFuncIDsKeepsManualBTFs checks that a pattern lookup releases
+// the kernel BTFs it loaded, but keeps them, and the fd array, for an
+// object with a MANUAL program, which BpfProgramLoad may still load
+// against them.
+func TestCollectFuncIDsKeepsManualBTFs(t *testing.T) {
+	prog := tracingMultiProgram(t)
+	obj := prog.obj
+	obj.hasManualProgs = true
+	obj.fdArray = []int32{0}
+	if _, err := collectFuncIDsByGlob(prog, "vm_get*"); err != nil {
+		t.Fatalf("collect with a MANUAL program: %v", err)
+	}
+	if obj.btfVmlinux == nil || !obj.btfModulesLoaded || obj.fdArray == nil {
+		t.Errorf("kernel BTFs released for an object with a MANUAL program")
+	}
+
+	obj.hasManualProgs = false
+	if _, err := collectFuncIDsByGlob(prog, "vm_get*"); err != nil {
+		t.Fatalf("collect without a MANUAL program: %v", err)
+	}
+	if obj.btfVmlinux != nil || obj.btfModulesLoaded || obj.fdArray != nil {
+		t.Errorf("kernel BTFs kept for an object without a MANUAL program")
+	}
+}
+
 // TestTracingMultiLinkInputs checks the inputs of
 // BpfProgramAttachTracingMulti in libbpf's order and the ids and cookies
 // it sends: ids or a pattern, never both or neither, cookies only with ids

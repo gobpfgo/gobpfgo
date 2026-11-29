@@ -351,7 +351,7 @@ func TestMapAttrsSetters(t *testing.T) {
 		{"nil map", nil, unix.EINVAL},
 		{"closed object", &BpfMap{obj: &BpfObject{closed: true}}, unix.EINVAL},
 		{"reused map", &BpfMap{reused: true}, unix.EBUSY},
-		{"load attempted", &BpfMap{obj: &BpfObject{attempted: true}}, unix.EBUSY},
+		{"prepared", &BpfMap{obj: &BpfObject{state: objPrepared}}, unix.EBUSY},
 	} {
 		checkMapOpError(t, tc.what, BpfMapSetMapExtra(tc.m, 1), "bpf_map__set_map_extra", tc.errno)
 		checkMapOpError(t, tc.what, BpfMapSetNumaNode(tc.m, 1), "bpf_map__set_numa_node", tc.errno)

@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -35,17 +36,23 @@ type BpfObject struct {
 	btfFD    int
 	closed   bool
 
-	// attempted is set once BpfObjectLoad starts the work that changes the
-	// object, and stays set when that load fails: the object is then
-	// prepared, in libbpf's terms, and cannot be loaded again. loaded is
-	// set when the load succeeds.
-	attempted bool
-	loaded    bool
+	// state is where the object is in its lifetime, as objState
+	// describes.
+	state objState
 
-	// hasManualProgs is set by BpfObjectLoad when a program is MANUAL. The
+	// hasManualProgs is set by the prepare when a program is MANUAL. The
 	// load then keeps the kernel BTFs and the kfunc descriptor array for
 	// BpfProgramLoad, and BpfObjectClose releases them.
 	hasManualProgs bool
+
+	// logBuf, logSize and logLevel are BpfObjectOpenOpts.KernelLogBuf,
+	// KernelLogSize and KernelLogLevel: the buffer of every BTF and
+	// program load that asks for a log, unless the program has its own,
+	// and the level the BTF load and, from the open on, every program
+	// start with.
+	logBuf   []byte
+	logSize  uintptr
+	logLevel uint32
 
 	// kernVersion is the kern_version every BPF_PROG_LOAD of the object
 	// sends: the running kernel's KERNEL_VERSION code at open, or the
@@ -108,6 +115,20 @@ type BpfObject struct {
 	arenaDataOff int
 }
 
+// objState is where an object is in its lifetime. An object opens as
+// objOpen; BpfObjectPrepare, or the BpfObjectLoad that prepares it, makes
+// it objPrepared when its maps are created and its programs relocated, and
+// BpfObjectLoad makes it objLoaded, whether the load succeeds or not, and
+// so does a failed prepare. The state is set before the work it names, so
+// the maps count as created while the prepare creates them.
+type objState int
+
+const (
+	objOpen objState = iota
+	objPrepared
+	objLoaded
+)
+
 // BpfObjectOpenOpts controls how an object is opened. Zero is the default.
 //
 // Only Sz, ObjectName and the fields used by the current open path take
@@ -150,11 +171,26 @@ type BpfObjectOpenOpts struct {
 	// BtfParse returns. The path is copied at open.
 	BtfCustomPath *string
 
-	// KernelLogBuf receives kernel logs during load.
+	// KernelLogBuf receives the kernel's log of the object's BTF load and
+	// of each program load that asks for one, unless
+	// BpfProgramSetLogBuf gave the program its own buffer. The kernel
+	// gets its first KernelLogSize bytes, and each load overwrites what
+	// the previous one wrote. A buffer of size 0 counts as none. The
+	// slice is kept, not copied.
 	KernelLogBuf []byte
-	// KernelLogSize is the length of KernelLogBuf.
+	// KernelLogSize is how much of KernelLogBuf the kernel may write. A
+	// size without a buffer, past the buffer's length or above
+	// math.MaxUint32 fails the open with EINVAL.
 	KernelLogSize uintptr
-	// KernelLogLevel requests verifier log verbosity.
+	// KernelLogLevel is the level the object's BTF load asks for, 1 for
+	// any nonzero value, and the level every program starts with, which
+	// BpfProgramSetLogLevel changes. A load at level 0 asks for no log,
+	// and when it fails it is tried again at level 1 with a buffer,
+	// so its error carries the log; a load at a nonzero level writes the
+	// log from the first attempt on, also when it succeeds. The kernel
+	// fails a load whose log does not fit with ENOSPC, even one it
+	// verified: a caller's buffer must be large enough, and a buffer of
+	// the load's own starts at 16 MiB and doubles until the log fits.
 	KernelLogLevel uint32
 
 	// BpfTokenPath is the BPF filesystem path used to derive a token.
@@ -249,15 +285,20 @@ func BpfObjectOpenMem(data []byte, opts *BpfObjectOpenOpts) (*BpfObject, error) 
 }
 
 // validateOpenOpts rejects an options value whose Sz does not match the
-// current layout with EINVAL, and a BtfCustomPath of PATH_MAX bytes or more
-// with ENAMETOOLONG, before the object is read. A nil or zero-Sz value is
-// accepted.
+// current layout, and a KernelLogSize without a KernelLogBuf, above
+// math.MaxUint32 or past the buffer, with EINVAL, and a BtfCustomPath of
+// PATH_MAX bytes or more with ENAMETOOLONG, before the object is read. A
+// nil or zero-Sz value is accepted.
 func validateOpenOpts(opts *BpfObjectOpenOpts) error {
 	if opts == nil {
 		return nil
 	}
 	if opts.Sz != 0 && opts.Sz != bpfObjectOpenOptsSize {
 		return &Error{Op: "bpf_object__open", Errno: unix.EINVAL}
+	}
+	if opts.KernelLogSize > math.MaxUint32 || (opts.KernelLogSize != 0 && opts.KernelLogBuf == nil) ||
+		opts.KernelLogSize > uintptr(len(opts.KernelLogBuf)) {
+		return &Error{Op: "bpf_object__open", Errno: unix.EINVAL, Log: "invalid kernel log buffer or size"}
 	}
 	if opts.BtfCustomPath != nil && len(*opts.BtfCustomPath) >= unix.PathMax {
 		return &Error{Op: "bpf_object__open", Errno: unix.ENAMETOOLONG}
@@ -387,10 +428,15 @@ func openPinRootPath(opts *BpfObjectOpenOpts) *string {
 }
 
 // setOpenOpts copies the options of opts that the load reads into obj: the
-// Kconfig text and the BtfCustomPath, whose file the load reads.
+// Kconfig text, the BtfCustomPath, whose file the load reads, and the
+// kernel log buffer and level, which every program starts with.
 func setOpenOpts(obj *BpfObject, opts *BpfObjectOpenOpts) {
 	if opts == nil {
 		return
+	}
+	obj.logBuf, obj.logSize, obj.logLevel = opts.KernelLogBuf, opts.KernelLogSize, opts.KernelLogLevel
+	for _, p := range obj.programs {
+		p.logLevel = opts.KernelLogLevel
 	}
 	if opts.BtfCustomPath != nil {
 		path := *opts.BtfCustomPath

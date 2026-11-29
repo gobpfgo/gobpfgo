@@ -319,17 +319,19 @@ func btfRawFromFD(fd int) ([]byte, error) {
 // caller must keep open until the load.
 //
 // It returns EINVAL for a nil program, a negative attachProgFD, neither
-// argument, and a program whose object is loaded or closed, and for a
-// kernel function on a program without an object. A failed lookup returns
-// the error findProgBTFID or findKernelBTFID reports, such as ESRCH for a
-// function no kernel BTF has, and leaves the program unchanged.
+// argument, a program whose object is closed, had BpfObjectLoad called on
+// it, successfully or not, or failed its BpfObjectPrepare, and a kernel
+// function on a program without an object; a BpfObjectPrepare that
+// succeeded does not stop it. A failed lookup returns the error
+// findProgBTFID or findKernelBTFID reports, such as ESRCH for a function no
+// kernel BTF has, and leaves the program unchanged.
 func BpfProgramSetAttachTarget(prog *BpfProgram, attachProgFD int, attachFuncName string) error {
 	const op = "bpf_program__set_attach_target"
 
 	if prog == nil || attachProgFD < 0 {
 		return &Error{Op: op, Errno: unix.EINVAL}
 	}
-	if prog.obj != nil && (prog.obj.loaded || prog.obj.closed) {
+	if prog.obj != nil && (prog.obj.state >= objLoaded || prog.obj.closed) {
 		return &Error{Op: op, Errno: unix.EINVAL, Log: fmt.Sprintf("prog '%s': object is loaded or closed", prog.name)}
 	}
 

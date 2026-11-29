@@ -41,7 +41,7 @@ func TestCheckBpfFS(t *testing.T) {
 // the pin must not try it.
 func TestObjectPinMapsSkipsUncreated(t *testing.T) {
 	skipped := &BpfMap{name: ".percpu", fd: -1, pinPath: "/sys/fs/bpf/gobpfgo-uncreated"}
-	obj := &BpfObject{maps: []*BpfMap{skipped}, attempted: true, loaded: true}
+	obj := &BpfObject{maps: []*BpfMap{skipped}, state: objLoaded}
 
 	if err := BpfObjectPinMaps(obj, nil); err != nil {
 		t.Fatalf("BpfObjectPinMaps: %v", err)
@@ -64,10 +64,10 @@ func TestObjectPinMapsPrepared(t *testing.T) {
 
 	checkMapOpError(t, "before load", BpfObjectPinMaps(opened, nil), op, unix.ENOENT)
 	checkMapOpError(t, "nil object", BpfObjectPinMaps(nil, nil), op, unix.ENOENT)
-	checkMapOpError(t, "closed object", BpfObjectPinMaps(&BpfObject{closed: true, attempted: true}, nil), op, unix.ENOENT)
+	checkMapOpError(t, "closed object", BpfObjectPinMaps(&BpfObject{closed: true, state: objPrepared}, nil), op, unix.ENOENT)
 
 	unpinned := &BpfMap{name: "counts", fd: -1, autocreate: true}
-	failed := &BpfObject{maps: []*BpfMap{skipped, unpinned}, attempted: true}
+	failed := &BpfObject{maps: []*BpfMap{skipped, unpinned}, state: objLoaded}
 	if err := BpfObjectPinMaps(failed, nil); err != nil {
 		t.Errorf("failed load, no pin path: %v", err)
 	}

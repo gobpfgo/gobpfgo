@@ -47,7 +47,7 @@ func TestBpfMapCreateOptsSize(t *testing.T) {
 // loadedMap makes m a map of an object whose load succeeded, so it counts as
 // created, and returns it.
 func loadedMap(m *BpfMap) *BpfMap {
-	m.obj = &BpfObject{attempted: true, loaded: true}
+	m.obj = &BpfObject{state: objLoaded}
 	return m
 }
 
@@ -251,7 +251,7 @@ func TestBpfMapInitialValue(t *testing.T) {
 
 	for _, m := range []*BpfMap{
 		loadedMap(&BpfMap{name: "loaded", libbpfType: libbpfMapData, fd: 0, valueSize: 4, initialValue: make([]byte, 4)}),
-		{obj: &BpfObject{attempted: true}, name: "failed", libbpfType: libbpfMapData, fd: -1, valueSize: 4, initialValue: make([]byte, 4)},
+		{obj: &BpfObject{state: objLoaded}, name: "failed", libbpfType: libbpfMapData, fd: -1, valueSize: 4, initialValue: make([]byte, 4)},
 		{obj: &BpfObject{}, name: "reused", libbpfType: libbpfMapData, fd: 0, reused: true, valueSize: 4, initialValue: make([]byte, 4)},
 	} {
 		checkMapOpError(t, m.name+" map", BpfMapSetInitialValue(m, make([]byte, 4)), op, unix.EBUSY)
@@ -285,7 +285,7 @@ func TestBpfMapInitialValueClose(t *testing.T) {
 
 	opened := openProg(t, "link_kconfig.bpf.o")
 	loaded, reused := openProg(t, "link_kconfig.bpf.o"), openProg(t, "link_kconfig.bpf.o")
-	loaded.attempted, loaded.loaded = true, true
+	loaded.state = objLoaded
 	globalDataMap(t, reused, ".bss").reused = true
 	for name, obj := range map[string]*BpfObject{"failed": failed, "opened": opened, "loaded": loaded, "reused": reused} {
 		m := globalDataMap(t, obj, ".bss")

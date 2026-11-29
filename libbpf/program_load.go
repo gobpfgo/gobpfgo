@@ -14,19 +14,22 @@ import (
 )
 
 // BpfProgramLoad loads a MANUAL program, one in a section that starts with
-// '!' or set with BpfProgramSetLoadStrategy, after BpfObjectLoad loaded its
-// object and skipped it. It sends the code that load relocated for the
-// program, against the object's maps, BTF and kernel BTFs, which the object
-// keeps open for its MANUAL programs, and records the descriptor, which
-// BpfObjectClose closes. A load the kernel refuses leaves descriptor -1 and
-// can be tried again.
+// '!' or set with BpfProgramSetLoadStrategy, once BpfObjectPrepare or
+// BpfObjectLoad prepared its object; BpfObjectLoad skips such a program,
+// before or after it. It sends the code the prepare relocated for the
+// program, or what BpfProgramSetInsns set since, against the object's maps,
+// BTF and kernel BTFs, which the object keeps open for its MANUAL programs,
+// with the program's log level and buffer, as BpfObjectLoad does, and
+// records the descriptor, which BpfObjectClose closes. A load the kernel
+// refuses leaves descriptor -1 and can be tried again.
 //
-// It returns EINVAL for a nil program, a program whose object is closed, has
-// not been loaded or failed its load, a subprogram and a program that is not
-// MANUAL, and EBUSY for a program that is already loaded. The load itself
-// fails as BpfObjectLoad would for the program: EINVAL for a program
-// without a type, the error of the attach target lookup, or the kernel's
-// errno with the verifier log.
+// It returns EINVAL for a nil program, a program whose object is closed, is
+// not prepared or failed its prepare or load, a subprogram and a program
+// that is not MANUAL, and EBUSY for a program that is already loaded. The
+// load itself fails as BpfObjectLoad would for the program, with the
+// bpf_program__load op where BpfObjectLoad's would be bpf_object__load:
+// EINVAL for a program without a type or without instructions, the error of
+// the attach target lookup, or the kernel's errno with the verifier log.
 func BpfProgramLoad(p *BpfProgram) error {
 	const op = "bpf_program__load"
 
@@ -34,8 +37,8 @@ func BpfProgramLoad(p *BpfProgram) error {
 		return &Error{Op: op, Errno: unix.EINVAL}
 	}
 	obj := p.obj
-	if !obj.attempted {
-		return &Error{Op: op, Errno: unix.EINVAL, Log: fmt.Sprintf("prog '%s': object '%s' is not loaded", p.name, obj.name)}
+	if obj.state < objPrepared {
+		return &Error{Op: op, Errno: unix.EINVAL, Log: fmt.Sprintf("prog '%s': object '%s' is not prepared", p.name, obj.name)}
 	}
 	if progIsSubprog(obj, p) || p.loadStrategy != BPF_PROG_LOAD_STRATEGY_MANUAL {
 		return &Error{Op: op, Errno: unix.EINVAL, Log: fmt.Sprintf("prog '%s': not a manually loaded program", p.name)}
@@ -46,7 +49,7 @@ func BpfProgramLoad(p *BpfProgram) error {
 	if p.loadCode == nil {
 		return &Error{Op: op, Errno: unix.EINVAL, Log: fmt.Sprintf("prog '%s': object '%s' failed to load", p.name, obj.name)}
 	}
-	return loadProgram(obj, p.loadCode, append([]byte(obj.license), 0), nil)
+	return callerOp(loadProgram(obj, p.loadCode, append([]byte(obj.license), 0)), op)
 }
 
 // prepareProgLoad does what a program's section asks of its load: a USDT

@@ -139,7 +139,7 @@ func TestBpfObjectLoadPreconditions(t *testing.T) {
 	checkLoadError(t, "nil object", BpfObjectLoad(nil), "")
 
 	obj := openProg(t, "kprobe.bpf.o")
-	obj.attempted = true
+	obj.state = objLoaded
 	types := obj.btf.NumTypes()
 	checkLoadError(t, "attempted object", BpfObjectLoad(obj), "object 'kprobe': "+loadTwiceLog)
 	if obj.btf.NumTypes() != types {
@@ -174,8 +174,8 @@ func TestBpfObjectLoadRetry(t *testing.T) {
 	if obj.btf.NumTypes() != types {
 		t.Errorf("BTF has %d types after the second load, want %d", obj.btf.NumTypes(), types)
 	}
-	if obj.loaded || obj.btfFD != -1 {
-		t.Errorf("object loaded %v with BTF descriptor %d after the failed loads", obj.loaded, obj.btfFD)
+	if obj.state != objLoaded || obj.btfFD != -1 {
+		t.Errorf("object state %d with BTF descriptor %d after the failed loads, want the loaded state and none", obj.state, obj.btfFD)
 	}
 	for p := BpfObjectNextProgram(obj, nil); p != nil; p = BpfObjectNextProgram(obj, p) {
 		if BpfProgramFD(p) != -1 {

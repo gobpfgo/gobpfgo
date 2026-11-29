@@ -26,14 +26,14 @@ import (
 // skips creating this map and uses the reused one. The caller keeps
 // ownership of fd; the map's descriptor is closed with the object.
 //
-// Call it after BpfObjectOpenFile and before BpfObjectLoad. After a
-// successful load the reused map takes the map's descriptor number in the
-// same way, so the programs BpfProgramLoad loads afterwards use the reused
-// map, while the programs already loaded keep the map they were loaded
-// with. The kernel checks fd first, so an fd that is not a BPF map, negative
+// Call it after BpfObjectOpenFile and before BpfObjectPrepare or
+// BpfObjectLoad. After a successful prepare the reused map takes the map's
+// descriptor number in the same way, so the programs loaded afterwards use
+// the reused map, while the programs already loaded keep the map they were
+// loaded with. The kernel checks fd first, so an fd that is not a BPF map, negative
 // or closed included, returns the kernel errno: EBADFD for one that is not
 // open, or EPERM where unprivileged bpf() is refused. After a failed
-// BpfObjectLoad, which closed the map's descriptor, and after
+// prepare or load, which closed the map's descriptor, and after
 // BpfObjectClose, which closed it too, the map has no descriptor number to
 // move the duplicate onto: the call returns dup3's EBADF, closes the
 // duplicate and leaves the map as it was. A nil map returns EINVAL.

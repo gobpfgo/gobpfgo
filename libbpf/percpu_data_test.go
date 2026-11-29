@@ -297,9 +297,9 @@ func TestValidateMapOp(t *testing.T) {
 // with EPERM or EACCES.
 func TestPercpuDataPopulate(t *testing.T) {
 	obj := openPercpu(t, percpuObject)
-	// The maps count as created once a load runs, as BpfObjectLoad marks
-	// the object before it creates them.
-	obj.attempted = true
+	// The maps count as created once a prepare runs, as it marks the
+	// object before it creates them.
+	obj.state = objPrepared
 
 	for _, section := range percpuSections {
 		m := globalDataMap(t, obj, section)
