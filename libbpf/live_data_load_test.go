@@ -30,11 +30,9 @@ func liveSlot(value []byte, slot int) []byte {
 	return value[slot*8 : (slot+1)*8]
 }
 
-// runReadGlobals writes the fixture's .data and .bss values and this
-// process's tgid through the slices BpfMapInitialValue returns for the
-// loaded obj, attaches read_globals, calls getppid once and returns what
-// the program recorded in seen, the .data element as a lookup returns it,
-// and the run count the program wrote into the mapped .bss.
+// runReadGlobals writes the fixture's .data and .bss values through the
+// slices BpfMapInitialValue returns for the loaded obj and runs
+// read_globals, as runProgram describes.
 func runReadGlobals(t *testing.T, obj *BpfObject) (seen [5]uint64, dataLookup, runs uint64) {
 	t.Helper()
 
@@ -42,6 +40,18 @@ func runReadGlobals(t *testing.T, obj *BpfObject) (seen [5]uint64, dataLookup, r
 	bss := BpfMapInitialValue(globalDataMap(t, obj, ".bss"))
 	binary.NativeEndian.PutUint64(data, liveDataValue)
 	binary.NativeEndian.PutUint64(liveSlot(bss, liveBssValueSlot), liveBssValue)
+	return runProgram(t, obj)
+}
+
+// runProgram writes this process's tgid through the .bss slice
+// BpfMapInitialValue returns for the loaded obj, attaches read_globals,
+// calls getppid once and returns what the program recorded in seen, the
+// .data element as a lookup returns it, and the run count the program
+// wrote into the mapped .bss.
+func runProgram(t *testing.T, obj *BpfObject) (seen [5]uint64, dataLookup, runs uint64) {
+	t.Helper()
+
+	bss := BpfMapInitialValue(globalDataMap(t, obj, ".bss"))
 	binary.NativeEndian.PutUint64(liveSlot(bss, liveBssTgidSlot), uint64(os.Getpid()))
 
 	link, err := BpfProgramAttach(BpfObjectFindProgramByName(obj, "read_globals"))
@@ -99,8 +109,10 @@ func TestLiveDataLoadOracle(t *testing.T) {
 // BpfMapInitialValue returns after the load is another one, and the slice
 // from before the load stays the object's buffer. Writing into the old
 // .data slice changes neither the kernel map nor what read_globals reads,
-// and writing into the new one changes both. The old .data.static slice
-// keeps its bytes, while the map has no initial value from then on.
+// and writing into the new one changes both. The new slice ends at the
+// value, so an append cannot reach the rest of the mapping. The old
+// .data.static slice keeps its bytes, while the map has no initial value
+// from then on.
 func TestLiveDataPreloadSlice(t *testing.T) {
 	f := readLiveFixture(t)
 	obj := openLive(t, f)
@@ -126,12 +138,20 @@ func TestLiveDataPreloadSlice(t *testing.T) {
 	if got := lookupGlobal(t, data); !bytes.Equal(got, image) {
 		t.Errorf(".data after a write into the old slice = %x, want %x", got, image)
 	}
+	seen, _, _ := runProgram(t, obj)
+	if want := binary.NativeEndian.Uint64(image); seen[0] != want {
+		t.Errorf("read_globals read %#x after a write into the old slice, want the image's %#x", seen[0], want)
+	}
+
 	seen, dataLookup, _ := runReadGlobals(t, obj)
 	if seen[0] != liveDataValue || dataLookup != liveDataValue {
 		t.Errorf("read_globals read %#x and the lookup %#x, want the new %#x", seen[0], dataLookup, uint64(liveDataValue))
 	}
 	if !bytes.Equal(preData, stale) {
 		t.Errorf("old .data slice = %x, want the %x written into it", preData, stale)
+	}
+	if got := BpfMapInitialValue(data); cap(got) != len(got) {
+		t.Errorf(".data slice after the load has capacity %d past its %d bytes", cap(got), len(got))
 	}
 }
 

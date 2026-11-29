@@ -432,8 +432,11 @@ func BpfMapGetNextKey(m *BpfMap, curKey, nextKey []byte) error {
 // and the program crashes. A per-CPU data map, which the kernel cannot
 // map, returns a read-only copy of the value the load wrote, and any other
 // internal map, such as one whose variables are all static, returns nil.
-// The slice from before the load stays the object's buffer and no longer
-// affects the map. A map the load skipped, or that BpfMapReuseFD gave a
+// The slice ends at the value, so appending to it copies instead of
+// writing into the mapping. The slice from before the load stays the
+// object's buffer and no longer affects the map. A map BpfMapReuseFD gives
+// another kernel map after the load keeps the mapping of the map the load
+// created, cut to the smaller of its size and the new value size. A map the load skipped, or that BpfMapReuseFD gave a
 // kernel map, keeps the object's buffer. A failed BpfObjectLoad keeps what
 // the load had mapped by then, and the kernel map stays alive behind the
 // mapping although its descriptor is closed. BpfObjectClose unmaps the
@@ -468,7 +471,8 @@ func BpfMapInitialValue(m *BpfMap) []byte {
 		return m.stOps.data
 	}
 	if m.mmaped != nil {
-		return m.mmaped[:initialValueSize(m)]
+		n := min(initialValueSize(m), len(m.mmaped))
+		return m.mmaped[:n:n]
 	}
 	if m.noInitialValue {
 		return nil
