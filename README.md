@@ -8,7 +8,6 @@
 
 <p align="center">
   <a href="https://github.com/gobpfgo/gobpfgo/actions/workflows/ci.yml"><img src="https://github.com/gobpfgo/gobpfgo/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://pkg.go.dev/github.com/gobpfgo/gobpfgo"><img src="https://pkg.go.dev/badge/github.com/gobpfgo/gobpfgo.svg" alt="Go Reference"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-LGPL--2.1--only-blue" alt="License: LGPL-2.1-only"></a>
   <a href="go.mod"><img src="https://img.shields.io/badge/go-1.27-00ADD8?logo=go&logoColor=white" alt="Go 1.27"></a>
 </p>
@@ -118,7 +117,7 @@ A ratio is Go time divided by C time, so 1.00 is equal and above 1 is slower. Th
 ## Documentation
 
 - [Kernel, feature and architecture support](docs/kernel-support.md)
-- The package reference is on [pkg.go.dev](https://pkg.go.dev/github.com/gobpfgo/gobpfgo). Examples and guides will follow in `docs/`.
+- The package reference is in the godocs: `go doc github.com/gobpfgo/gobpfgo/libbpf`. Examples and guides will follow in `docs/`.
 
 ## Layout and build
 
