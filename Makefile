@@ -6,7 +6,7 @@ C_SRCS := bench/bench.c oracle/main.c oracle/json.c oracle/oracle.c oracle/layou
 	oracle/ringbuf.c oracle/perfbuf.c oracle/probe.c oracle/linker.c \
 	oracle/dedup.c oracle/core.c oracle/linfo.c oracle/zip.c oracle/usdt.c \
 	oracle/usdt_notes.c oracle/kconfig.c oracle/subprog.c oracle/sanitize.c \
-	oracle/sec.c oracle/struct_ops.c \
+	oracle/sec.c oracle/struct_ops.c oracle/placeholder.c oracle/btf_custom.c \
 	testdata/progs/kprobe.bpf.c testdata/progs/core.bpf.c \
 	testdata/progs/core_kernel.bpf.c testdata/progs/core_missing.bpf.c \
 	testdata/progs/core_module.bpf.c testdata/progs/core_module_target.bpf.c \
@@ -51,7 +51,8 @@ C_SRCS := bench/bench.c oracle/main.c oracle/json.c oracle/oracle.c oracle/layou
 	testdata/progs/load_strategy.bpf.c testdata/progs/struct_ops.bpf.c \
 	testdata/progs/struct_ops_link.bpf.c testdata/progs/struct_ops_missing.bpf.c \
 	testdata/progs/struct_ops_bad_prog.bpf.c testdata/progs/struct_ops_cases.bpf.c \
-	testdata/progs/struct_ops_target.c
+	testdata/progs/struct_ops_target.c testdata/progs/map_autocreate.bpf.c \
+	testdata/progs/btf_custom.bpf.c testdata/progs/core_custom_target.c
 C_HDRS := oracle/json.h oracle/oracle.h oracle/usdt_notes.h \
 	testdata/progs/module_target.h testdata/progs/tcp_cc.h
 

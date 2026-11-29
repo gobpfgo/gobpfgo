@@ -35,7 +35,8 @@ func BPF(cmd uint32, attr []byte) error {
 	return err
 }
 
-// MapCreate calls BPF_MAP_CREATE and returns the new map file descriptor.
+// MapCreate calls BPF_MAP_CREATE and returns the new map file descriptor,
+// which is never 0, 1 or 2, as EnsureGoodFD describes.
 //
 // When exclHash is non-empty, its address and length are passed as the
 // exclusive program hash and the slice is kept alive for the syscall.
@@ -45,12 +46,9 @@ func MapCreate(attr *MapCreateAttr, exclHash []byte) (int, error) {
 		attr.ExclProgHashSize = uint32(len(exclHash))
 	}
 
-	fd, err := bpf(BPF_MAP_CREATE, attr.Marshal())
+	fd, err := bpfFD(BPF_MAP_CREATE, attr.Marshal())
 	runtime.KeepAlive(exclHash)
-	if err != nil {
-		return -1, err
-	}
-	return int(fd), nil
+	return fd, err
 }
 
 // ObjPin calls BPF_OBJ_PIN and pins the object fd at path.

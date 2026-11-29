@@ -502,14 +502,7 @@ func TestFuncPtrMapErrors(t *testing.T) {
 		if err != nil {
 			t.Fatalf("relocateObject: %v", err)
 		}
-		for i, m := range obj.maps {
-			m.fd = i
-		}
-		t.Cleanup(func() {
-			for _, m := range obj.maps {
-				m.fd = -1
-			}
-		})
+		t.Cleanup(setMapFDs(obj.maps, func(i int) int { return i }))
 
 		err = relocateObjectData(codes, func(*BpfMap, []byte) (int, error) {
 			return -1, &Error{Op: "bpf_map_create", Errno: unix.EPERM}

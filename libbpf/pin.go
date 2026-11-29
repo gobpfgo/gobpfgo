@@ -44,7 +44,11 @@ func BpfMapSetPinPath(m *BpfMap, path *string) error {
 // Pinning an already pinned map at the stored path is a no-op. The parent
 // directory must be on bpffs; BpfMapPin creates a missing parent with mode
 // 0700, as libbpf does. The caller must unpin the map before removing bpffs
-// entries.
+// entries. A map that is not loaded, before the load or one the load
+// skipped, holds its placeholder descriptor, which the kernel refuses to
+// pin with EINVAL after the parent directory was created, as in libbpf; a
+// map after a failed load or BpfObjectClose has no descriptor and is
+// EINVAL before anything is created.
 func BpfMapPin(m *BpfMap, path *string) error {
 	const op = "bpf_map__pin"
 

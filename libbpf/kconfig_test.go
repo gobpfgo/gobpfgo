@@ -274,14 +274,11 @@ func TestKconfigOracle(t *testing.T) {
 	}
 }
 
-// TestKconfigRelocation relocates handle_kconfig with stand-in descriptors:
-// every extern load becomes a BPF_PSEUDO_MAP_VALUE load of the .kconfig map
-// at the extern's offset.
+// TestKconfigRelocation relocates handle_kconfig with the maps' placeholder
+// descriptors: every extern load becomes a BPF_PSEUDO_MAP_VALUE load of the
+// .kconfig map at the extern's offset.
 func TestKconfigRelocation(t *testing.T) {
 	obj := openKconfig(t, kconfigObject, new(kconfigTestConfig))
-	for i, m := range obj.maps {
-		m.fd = 100 + i
-	}
 	p := BpfObjectFindProgramByName(obj, "handle_kconfig")
 	if p == nil {
 		t.Fatal("program handle_kconfig not found")

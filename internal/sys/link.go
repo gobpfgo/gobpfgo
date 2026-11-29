@@ -596,12 +596,9 @@ func linkCreate(attr *LinkCreateAttr, keeps [][]byte) (int, error) {
 	if err := attr.validate(); err != nil {
 		return -1, err
 	}
-	fd, err := bpf(BPF_LINK_CREATE, attr.Marshal())
+	fd, err := bpfFD(BPF_LINK_CREATE, attr.Marshal())
 	runtime.KeepAlive(keeps)
-	if err != nil {
-		return -1, err
-	}
-	return int(fd), nil
+	return fd, err
 }
 
 func u64Bytes(vals []uint64) []byte {
@@ -700,11 +697,7 @@ func (a *IterCreateAttr) Marshal() []byte {
 // kernel's EBADF and a descriptor that is not an iterator link its EINVAL.
 func IterCreate(linkFD int) (int, error) {
 	attr := &IterCreateAttr{LinkFD: uint32(linkFD)}
-	fd, err := bpf(BPF_ITER_CREATE, attr.Marshal())
-	if err != nil {
-		return -1, err
-	}
-	return int(fd), nil
+	return bpfFD(BPF_ITER_CREATE, attr.Marshal())
 }
 
 // RawTracepointAttrSize is offsetofend(union bpf_attr, raw_tracepoint).
@@ -752,12 +745,9 @@ func rawTracepointOpen(name []byte, progFD int, cookie uint64) (int, error) {
 	binary.NativeEndian.PutUint32(buf[rawTracepointOffProgFD:], uint32(progFD))
 	binary.NativeEndian.PutUint64(buf[rawTracepointOffCookie:], cookie)
 
-	fd, err := bpf(BPF_RAW_TRACEPOINT_OPEN, buf)
+	fd, err := bpfFD(BPF_RAW_TRACEPOINT_OPEN, buf)
 	runtime.KeepAlive(name)
-	if err != nil {
-		return -1, err
-	}
-	return int(fd), nil
+	return fd, err
 }
 
 // ObjGet calls BPF_OBJ_GET and returns the descriptor pinned at path. It opens
@@ -776,12 +766,9 @@ func ObjGet(path string, fileFlags uint32) (int, error) {
 		Pathname:  uint64(addr(pathBytes)),
 		FileFlags: fileFlags,
 	}
-	fd, err := bpf(BPF_OBJ_GET, attr.Marshal())
+	fd, err := bpfFD(BPF_OBJ_GET, attr.Marshal())
 	runtime.KeepAlive(pathBytes)
-	if err != nil {
-		return -1, err
-	}
-	return int(fd), nil
+	return fd, err
 }
 
 // linkCreateFieldLayout is the Go claim about the C layout of the

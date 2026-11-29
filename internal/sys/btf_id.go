@@ -138,11 +138,7 @@ func BtfGetNextID(startID uint32) (uint32, error) {
 // meanwhile returns ENOENT.
 func BtfGetFDByID(id uint32) (int, error) {
 	attr := &BtfGetFDByIDAttr{BtfID: id}
-	fd, err := bpf(BPF_BTF_GET_FD_BY_ID, attr.Marshal())
-	if err != nil {
-		return -1, err
-	}
-	return int(fd), nil
+	return bpfFD(BPF_BTF_GET_FD_BY_ID, attr.Marshal())
 }
 
 // BtfInfoByFD returns the metadata of the BTF descriptor fd. When data is

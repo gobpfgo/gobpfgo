@@ -255,8 +255,11 @@ func TestStructOpsInitialValue(t *testing.T) {
 }
 
 // TestBpfMapAttachStructOpsRefused checks the attach's refusals before it
-// reaches the kernel: a nil map, a map that is not struct_ops and a map
-// without a descriptor, before the load.
+// reaches the kernel: a nil map, a map that is not struct_ops, and a map
+// before the load, which has its placeholder descriptor, so it passes the
+// descriptor check as in libbpf, but no kernel value: the empty value write
+// is refused with EINVAL before the system call, where libbpf passes NULL
+// to the kernel.
 func TestBpfMapAttachStructOpsRefused(t *testing.T) {
 	obj := openProg(t, "struct_ops.bpf.o")
 	for _, tc := range []struct {
@@ -266,7 +269,7 @@ func TestBpfMapAttachStructOpsRefused(t *testing.T) {
 	}{
 		{"nil", nil, ""},
 		{"bss", BpfObjectFindMapByName(obj, ".bss"), "can't attach non-struct_ops map"},
-		{"before load", BpfObjectFindMapByName(obj, "gobpfgo_cc"), "can't attach BPF map without FD"},
+		{"before load", BpfObjectFindMapByName(obj, "gobpfgo_cc"), "failed to update the struct_ops value"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			link, err := BpfMapAttachStructOps(tc.m)

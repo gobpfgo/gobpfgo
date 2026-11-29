@@ -93,11 +93,8 @@ func BtfLoad(btf []byte, logBuf []byte, logLevel uint32) (int, error) {
 		attr.BtfLogLevel = logLevel
 	}
 
-	fd, err := bpf(BPF_BTF_LOAD, attr.Marshal())
+	fd, err := bpfFD(BPF_BTF_LOAD, attr.Marshal())
 	runtime.KeepAlive(btf)
 	runtime.KeepAlive(logBuf)
-	if err != nil {
-		return -1, err
-	}
-	return int(fd), nil
+	return fd, err
 }

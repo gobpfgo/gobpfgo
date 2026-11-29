@@ -352,19 +352,12 @@ func TestPatchExternCall(t *testing.T) {
 	}
 }
 
-// relocatedProgram relocates obj with every map given a placeholder
-// descriptor and returns the code of the named main program.
+// relocatedProgram relocates obj with every map given the stand-in
+// descriptor 1000 and returns the code of the named main program.
 func relocatedProgram(t *testing.T, obj *BpfObject, name string) *progCode {
 	t.Helper()
 
-	for _, m := range obj.maps {
-		m.fd = 1000
-	}
-	t.Cleanup(func() {
-		for _, m := range obj.maps {
-			m.fd = -1
-		}
-	})
+	t.Cleanup(setMapFDs(obj.maps, func(int) int { return 1000 }))
 	codes, _, err := relocateObject(obj, nil, nil, argCtxTagSupported, declTagSupported)
 	if err != nil {
 		t.Fatalf("relocateObject: %v", err)

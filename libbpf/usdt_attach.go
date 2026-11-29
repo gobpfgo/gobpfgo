@@ -369,11 +369,13 @@ func (man *usdtManager) releaseSpecIDs(ids []int32) {
 	man.freeSpecIDs = append(man.freeSpecIDs, ids...)
 }
 
-// writeSpec stores the spec bytes under spec ID id.
+// writeSpec stores the spec bytes under spec ID id. The maps are reached
+// through BpfMapFD, so an object that is not loaded has no descriptor for
+// them, rather than its placeholders.
 func (man *usdtManager) writeSpec(id int32, spec []byte) error {
 	key := make([]byte, usdtSpecIDSize)
 	binary.NativeEndian.PutUint32(key, uint32(id))
-	if err := sys.MapUpdateElem(man.specsMap.fd, key, spec, BPF_ANY); err != nil {
+	if err := sys.MapUpdateElem(BpfMapFD(man.specsMap), key, spec, BPF_ANY); err != nil {
 		return fmt.Errorf("set USDT spec #%d: %w", id, err)
 	}
 	return nil
@@ -384,7 +386,7 @@ func (man *usdtManager) writeSpec(id int32, spec []byte) error {
 func (man *usdtManager) mapIP(ip uint64, id int32) error {
 	key, value := usdtIPKey(ip), make([]byte, usdtSpecIDSize)
 	binary.NativeEndian.PutUint32(value, uint32(id))
-	err := sys.MapUpdateElem(man.ipMap.fd, key, value, BPF_NOEXIST)
+	err := sys.MapUpdateElem(BpfMapFD(man.ipMap), key, value, BPF_NOEXIST)
 	if errors.Is(err, unix.EEXIST) {
 		return fmt.Errorf("IP collision at %#x for spec #%d: %w", ip, id, err)
 	}
@@ -395,7 +397,7 @@ func (man *usdtManager) mapIP(ip uint64, id int32) error {
 }
 
 func (man *usdtManager) unmapIP(ip uint64) {
-	_ = sys.MapDeleteElem(man.ipMap.fd, usdtIPKey(ip), 0)
+	_ = sys.MapDeleteElem(BpfMapFD(man.ipMap), usdtIPKey(ip), 0)
 }
 
 func usdtIPKey(ip uint64) []byte {

@@ -7,7 +7,7 @@ CPPFLAGS += -I$(LIBBPF)/include/uapi -I$(LIBBPF)/include
 
 BUILD := build
 ORACLE := $(BUILD)/oracle
-ORACLE_SRCS := main.c json.c oracle.c layout.c attr.c open.c load.c attach.c dump.c ringbuf.c perfbuf.c probe.c linker.c dedup.c core.c linfo.c zip.c usdt.c usdt_notes.c kconfig.c subprog.c sanitize.c sec.c struct_ops.c
+ORACLE_SRCS := main.c json.c oracle.c layout.c attr.c open.c load.c attach.c dump.c ringbuf.c perfbuf.c probe.c linker.c dedup.c core.c linfo.c zip.c usdt.c usdt_notes.c kconfig.c subprog.c sanitize.c sec.c struct_ops.c placeholder.c btf_custom.c
 ORACLE_HDRS := json.h oracle.h usdt_notes.h
 LIBBPF_SRC := $(BUILD)/libbpf/src
 LIBBPF_OBJ := $(BUILD)/libbpf-obj
@@ -24,7 +24,7 @@ SANITIZE_OBJECTS := $(addprefix ../testdata/progs/,kprobe.bpf.o global_data.bpf.
 # the \n escapes into lines.
 LINKER_KCONFIG := CONFIG_TEST=42\nCONFIG_GOBPFGO_LINKED=1234567890123\n
 
-.PHONY: all fixtures sec-fixture struct-ops-fixture load-fixture attach-fixture ringbuf-fixture perfbuf-fixture probe-fixture linker-fixture usdt-fixture subprog-fixture clean
+.PHONY: all fixtures sec-fixture struct-ops-fixture placeholder-fixture btf-custom-fixture load-fixture attach-fixture ringbuf-fixture perfbuf-fixture probe-fixture linker-fixture usdt-fixture subprog-fixture clean
 
 all: $(ORACLE)
 
@@ -94,6 +94,19 @@ struct-ops-fixture: $(ORACLE)
 	for obj in $(STRUCT_OPS_OBJECTS); do \
 		sudo -n $(ORACLE) struct-ops ../testdata/progs/$$obj.bpf.o > ../testdata/oracle/$$(echo $$obj | tr _ -).json || exit 1; \
 	done
+
+# The placeholder scenario loads map_autocreate.bpf.o and creates an array
+# for bpf_map__reuse_fd, so it runs as root.
+placeholder-fixture: $(ORACLE)
+	mkdir -p ../testdata/oracle
+	sudo -n $(ORACLE) placeholder ../testdata/progs/map_autocreate.bpf.o > ../testdata/oracle/placeholder.json
+
+# The btf_custom_path scenario loads btf_custom.bpf.o against
+# core_custom_target.bpf.o and loads the custom path cases, whose errors
+# libbpf reports after the load probe, so it runs as root.
+btf-custom-fixture: $(ORACLE)
+	mkdir -p ../testdata/oracle
+	sudo -n $(ORACLE) btf-custom ../testdata/progs > ../testdata/oracle/btf-custom.json
 
 load-fixture: $(ORACLE)
 	mkdir -p ../testdata/oracle

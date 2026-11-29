@@ -254,17 +254,14 @@ type dataRef struct {
 	variable string
 }
 
-// checkDataRelocations relocates program name of obj with stand-in map
-// descriptors and checks that its relocations are exactly want, in order:
-// each ld_imm64 becomes a BPF_PSEUDO_MAP_VALUE load of the section's internal
-// map with the variable offset in the second immediate. It returns the
-// program.
+// checkDataRelocations relocates program name of obj with the maps'
+// placeholder descriptors and checks that its relocations are exactly want,
+// in order: each ld_imm64 becomes a BPF_PSEUDO_MAP_VALUE load of the
+// section's internal map with the variable offset in the second immediate.
+// It returns the program.
 func checkDataRelocations(t *testing.T, obj *BpfObject, name string, want []dataRef) *BpfProgram {
 	t.Helper()
 
-	for i, m := range obj.maps {
-		m.fd = 100 + i
-	}
 	p := BpfObjectFindProgramByName(obj, name)
 	if p == nil {
 		t.Fatalf("program %s not found", name)
@@ -341,7 +338,6 @@ func TestMapRelocation(t *testing.T) {
 	if m == nil || p == nil || len(p.relocs) != 1 {
 		t.Fatalf("map %v, program %v", m, p)
 	}
-	m.fd = 42
 
 	insns := append([]byte(nil), p.insns...)
 	if err := relocateProgram(obj, p, insns); err != nil {
@@ -350,8 +346,8 @@ func TestMapRelocation(t *testing.T) {
 	off := int(p.relocs[0].Offset)
 	got := decodeBpfInsn(insns[off:])
 	next := decodeBpfInsn(insns[off+bpfInsnLength:])
-	if got.Src != bpfPseudoMapFD || got.Imm != 42 || next.Imm != 0 {
-		t.Fatalf("insn %+v next %+v, want BPF_PSEUDO_MAP_FD with fd 42", got, next)
+	if got.Src != bpfPseudoMapFD || got.Imm != int32(m.fd) || next.Imm != 0 {
+		t.Fatalf("insn %+v next %+v, want BPF_PSEUDO_MAP_FD with the placeholder fd %d", got, next, m.fd)
 	}
 }
 
@@ -370,9 +366,6 @@ func TestGlobalDataRelocationErrors(t *testing.T) {
 	}
 	obj.maps = maps
 
-	for i, m := range obj.maps {
-		m.fd = 100 + i
-	}
 	insns[p.relocs[0].Offset] = bpfALU64
 	err = relocateProgram(obj, p, insns)
 	if err == nil || !strings.Contains(err.Error(), "invalid relo") {

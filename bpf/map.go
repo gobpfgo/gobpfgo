@@ -82,10 +82,12 @@ func (m *Map) IsInternal() bool {
 }
 
 // FD returns the map descriptor: the one Load created, or for a map given
-// an existing map with ReuseFD, the duplicate it made, already before Load.
-// It is -1 for any other map before Load, for a map the load did not create,
-// after a failed Load, which closed the descriptors, and after the Object is
-// closed. The descriptor belongs to the Object.
+// an existing map with ReuseFD, that map, already before Load. Both take the
+// number of the placeholder descriptor the open reserved for the map, and a
+// map the load did not create keeps the placeholder, which FD returns. It
+// is -1 for any other map before Load, after a failed Load, which closed
+// the descriptors, and after the Object is closed. The descriptor belongs
+// to the Object. See libbpf.BpfMapFD.
 func (m *Map) FD() int {
 	return libbpf.BpfMapFD(m.live())
 }
@@ -95,8 +97,9 @@ func (m *Map) FD() int {
 // possible CPU for a per-CPU map without a CPU flag. It returns ErrClosed
 // after the Object is closed and the core *libbpf.Error otherwise. Before
 // Load that is ENOENT, unless ReuseFD gave the map a descriptor. Once Load
-// has run, a map without a descriptor, because the Load did not create it
-// or failed, is EINVAL, and so is a buffer of the wrong size. A missing key
+// has run, a map the Load did not create is the kernel's EINVAL for its
+// placeholder descriptor, a map after a failed Load, which has no
+// descriptor, is EINVAL, and so is a buffer of the wrong size. A missing key
 // is the kernel's ENOENT. See libbpf.BpfMapLookupElem.
 func (m *Map) Lookup(key, value []byte, flags uint64) error {
 	if m.isClosed() {
@@ -237,8 +240,9 @@ func (m *Map) AttachStructOps() (*Link, error) {
 }
 
 // ReuseFD makes Load use the existing kernel map fd instead of creating
-// this map. The Object keeps a duplicate of fd and the caller keeps fd. Call
-// it before Load. It returns ErrClosed after the Object is closed and the core
+// this map. The map's placeholder descriptor number now refers to that map,
+// through a duplicate the Object owns, and the caller keeps fd. Call it
+// before Load. It returns ErrClosed after the Object is closed and the core
 // *libbpf.Error otherwise. See libbpf.BpfMapReuseFD.
 func (m *Map) ReuseFD(fd int) error {
 	if m.isClosed() {

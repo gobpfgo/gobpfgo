@@ -183,9 +183,10 @@ func checkPercpuDataRun(t *testing.T, obj *BpfObject) {
 // TestPercpuUnusedDataLoad loads percpu_unused.bpf.o, whose program uses a
 // .bss variable and none of the .percpu ones. The object loads on every
 // kernel and the .bss map is created. On a kernel without global per-CPU
-// data the .percpu map is not created and keeps descriptor -1, yet counts as
-// created after the load: its element operations fail with EINVAL and its
-// initial value can no longer be set. With the feature it is created and
+// data the .percpu map is not created and keeps its placeholder descriptor,
+// yet counts as created after the load: the kernel refuses its element
+// operations on the placeholder with EINVAL and its initial value can no
+// longer be set. With the feature it is created and
 // every possible CPU holds the section image. It needs root or CAP_BPF and
 // skips with EPERM or EACCES.
 func TestPercpuUnusedDataLoad(t *testing.T) {
@@ -201,7 +202,7 @@ func TestPercpuUnusedDataLoad(t *testing.T) {
 
 	percpu := BpfObjectFindMapByName(obj, ".percpu")
 	if !featPercpuData.supported() {
-		checkMapWithoutFD(t, percpu)
+		checkMapOnPlaceholder(t, percpu)
 		return
 	}
 	checkPercpuSlots(t, ".percpu", lookupPercpu(t, percpu), percpuUnusedImage())

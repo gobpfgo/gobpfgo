@@ -1,0 +1,52 @@
+{
+  "case": "placeholder",
+  "libbpf_commit": "4f05fb027a08a8a66d03916cf6a68a91e2c720ea",
+  "libbpf_version": "1.9.0",
+  "arch": "x86_64",
+  "kernel": "6.18.63-3-lts",
+  "object": "map_autocreate.bpf.o",
+  "cases": [
+    {
+      "name": "skip-unused",
+      "open_placeholders": 2,
+      "open": [
+        {"name": "used", "autocreate": true, "fd": "none"},
+        {"name": "unused", "autocreate": true, "fd": "none"}
+      ],
+      "off_errno": 0,
+      "load_errno": 0,
+      "maps": [
+        {"name": "used", "autocreate": true, "fd": "bpf-map", "fd_from_open": true, "lookup_errno": 0, "update_errno": 0, "lookup_and_delete_errno": 524, "delete_errno": 22, "next_key_errno": 0, "set_autocreate_errno": 16},
+        {"name": "unused", "autocreate": false, "fd": "placeholder", "fd_from_open": true, "lookup_errno": 22, "update_errno": 22, "lookup_and_delete_errno": 22, "delete_errno": 22, "next_key_errno": 22, "set_autocreate_errno": 16}
+      ]
+    },
+    {
+      "name": "skip-used",
+      "open_placeholders": 2,
+      "open": [
+        {"name": "used", "autocreate": true, "fd": "none"},
+        {"name": "unused", "autocreate": true, "fd": "none"}
+      ],
+      "off_errno": 0,
+      "load_errno": 22,
+      "maps": [
+        {"name": "used", "autocreate": false, "fd": "none", "fd_from_open": false, "lookup_errno": 22, "update_errno": 22, "lookup_and_delete_errno": 22, "delete_errno": 22, "next_key_errno": 22, "set_autocreate_errno": 16},
+        {"name": "unused", "autocreate": true, "fd": "none", "fd_from_open": false, "lookup_errno": 22, "update_errno": 22, "lookup_and_delete_errno": 22, "delete_errno": 22, "next_key_errno": 22, "set_autocreate_errno": 16}
+      ]
+    },
+    {
+      "name": "reuse-used",
+      "open_placeholders": 2,
+      "open": [
+        {"name": "used", "autocreate": true, "fd": "none"},
+        {"name": "unused", "autocreate": true, "fd": "none"}
+      ],
+      "reuse_errno": 0,
+      "off_errno": 0,
+      "maps": [
+        {"name": "gobpfgo_reuse", "autocreate": true, "fd": "bpf-map", "fd_from_open": true, "lookup_errno": 0, "update_errno": 0, "lookup_and_delete_errno": 524, "delete_errno": 22, "next_key_errno": 0, "set_autocreate_errno": 16},
+        {"name": "unused", "autocreate": false, "fd": "none", "fd_from_open": false, "lookup_errno": 2, "update_errno": 2, "lookup_and_delete_errno": 2, "delete_errno": 2, "next_key_errno": 2, "set_autocreate_errno": 0}
+      ]
+    }
+  ]
+}

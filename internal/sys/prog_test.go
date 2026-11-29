@@ -18,7 +18,7 @@ import (
 // after the attempt limit and returns EAGAIN.
 func TestRetryProgLoad(t *testing.T) {
 	calls := 0
-	fd, err := retryProgLoad(5, func() (uintptr, error) {
+	fd, err := retryProgLoad(5, func() (int, error) {
 		calls++
 		if calls < 3 {
 			return 0, unix.EAGAIN
@@ -30,7 +30,7 @@ func TestRetryProgLoad(t *testing.T) {
 	}
 
 	calls = 0
-	fd, err = retryProgLoad(5, func() (uintptr, error) {
+	fd, err = retryProgLoad(5, func() (int, error) {
 		calls++
 		return 0, unix.EINVAL
 	})
@@ -39,7 +39,7 @@ func TestRetryProgLoad(t *testing.T) {
 	}
 
 	calls = 0
-	fd, err = retryProgLoad(5, func() (uintptr, error) {
+	fd, err = retryProgLoad(5, func() (int, error) {
 		calls++
 		return 0, unix.EAGAIN
 	})
