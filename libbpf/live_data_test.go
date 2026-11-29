@@ -309,6 +309,26 @@ func TestArrayMapMmapSize(t *testing.T) {
 	}
 }
 
+// TestBpfMapInitialValueMappedSize checks the slice of a mapped map: it is
+// the value size long and ends there, and it is cut to the mapping when
+// BpfMapReuseFD gave the map a larger value after the load.
+func TestBpfMapInitialValueMappedSize(t *testing.T) {
+	page := os.Getpagesize()
+	for _, tc := range []struct {
+		valueSize uint32
+		want      int
+	}{
+		{8, 8},
+		{uint32(page), page},
+		{uint32(2 * page), page},
+	} {
+		m := &BpfMap{libbpfType: libbpfMapData, valueSize: tc.valueSize, mmaped: make([]byte, page)}
+		if got := BpfMapInitialValue(m); len(got) != tc.want || cap(got) != tc.want {
+			t.Errorf("value size %d: slice of length %d and capacity %d, want %d", tc.valueSize, len(got), cap(got), tc.want)
+		}
+	}
+}
+
 // TestMmapInternalMapWithoutKernelMap covers the internal maps the load
 // does not map from the kernel: a per-CPU data map gets a read-only copy
 // of its initial value, which BpfMapInitialValue returns in place of the

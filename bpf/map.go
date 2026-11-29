@@ -163,12 +163,14 @@ func (m *Map) NextKey(curKey, nextKey []byte) error {
 // InitialValue returns the initial value of an internal data or .kconfig
 // map, ValueSize bytes, or nil for a .maps definition. Before Load the
 // bytes alias the Object's buffer, and changing them changes what Load
-// writes into the map. After Load it returns another slice, so fetch it
-// again: for a map Load created with BPF_F_MMAPABLE it is the kernel map's
-// memory, shared with the programs, writable for .data and .bss and
-// read-only for .rodata and .kconfig, whose bytes must not be written; a
-// per-CPU data map returns a read-only copy and any other internal map nil.
-// The slice from before Load no longer affects the map. A failed Load keeps
+// writes into the map. Once Load has created and populated the map it
+// returns another slice, so fetch it again: for a map created with
+// BPF_F_MMAPABLE it is the kernel map's memory, shared with the programs,
+// writable for .data and .bss and read-only for .rodata and .kconfig, whose
+// bytes must not be written; a per-CPU data map returns a read-only copy
+// and any other internal map nil. A map Load skipped or did not reach, and
+// one ReuseFD gave a kernel map before Load, keep the Object's buffer. The
+// slice from before Load no longer affects a map Load populated. A failed Load keeps
 // what it mapped. Close unmaps and releases everything, and InitialValue
 // returns nil from then on, so do not use a slice it returned earlier after
 // Close. The ARENA map's initial value is the Object's global __arena
@@ -182,10 +184,11 @@ func (m *Map) InitialValue() []byte {
 // copy of data, which must be ValueSize bytes, so Load writes it into the
 // map; for the ARENA map, data replaces the global __arena variables and
 // must be their size. It returns ErrClosed after the Object is closed and the core
-// *libbpf.Error otherwise: EBUSY after ReuseFD or once Load has run, even a
-// failed one, for every map, and EINVAL for a .maps definition, the .kconfig
-// map or data of another size. After Load, write a .data or .bss value
-// through InitialValue. See libbpf.BpfMapSetInitialValue.
+// *libbpf.Error otherwise: EBUSY for every map after ReuseFD or once Load
+// has run, even a failed one, and before that EINVAL for a .maps
+// definition, the .kconfig map or data of another size. After Load, write a
+// .data or .bss value through InitialValue. See
+// libbpf.BpfMapSetInitialValue.
 func (m *Map) SetInitialValue(data []byte) error {
 	if m.isClosed() {
 		return ErrClosed
