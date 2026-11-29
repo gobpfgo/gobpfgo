@@ -149,7 +149,36 @@ func funcPtrMapValue(code *progCode, m *BpfMap) ([]byte, error) {
 		}
 		binary.NativeEndian.PutUint64(value[ptr.secOff:], off)
 	}
+	warnFuncOffsetValues(code, m, value)
 	return value, nil
+}
+
+// warnFuncOffsetValues warns about each aligned 64-bit word of value that is
+// not one of m's function pointers but is nonzero and equal to the byte
+// offset of a function in code: the kernel takes any such word for a
+// pointer to that function. m's pointers are sorted by offset.
+func warnFuncOffsetValues(code *progCode, m *BpfMap, value []byte) {
+	ptrs := m.funcPtrs
+	j := 0
+	for i := 0; i+funcPtrSize <= len(value); i += funcPtrSize {
+		for j < len(ptrs) && ptrs[j].secOff < uint64(i) {
+			j++
+		}
+		if j < len(ptrs) && ptrs[j].secOff == uint64(i) {
+			continue
+		}
+		val := binary.NativeEndian.Uint64(value[i:])
+		if val == 0 || val%bpfInsnLength != 0 {
+			continue
+		}
+		for _, subInsnOff := range code.subInsnOff {
+			if uint64(subInsnOff)*bpfInsnLength == val {
+				prWarn("prog '%s': map '%s': value %d at offset %d is the offset of a function, the kernel will treat it as a pointer to it\n",
+					code.prog.name, m.name, val, i)
+				break
+			}
+		}
+	}
 }
 
 // createFuncPtrMap creates a program's copy of the read-only data map m: a

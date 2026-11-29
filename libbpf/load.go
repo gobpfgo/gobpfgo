@@ -484,6 +484,7 @@ func createMap(m *BpfMap, btfFD int) error {
 
 		fd, err := sys.MapCreate(attr, nil)
 		if err != nil && mapCreateSendsBTF(attr) {
+			prWarn("Error in bpf_create_map_xattr(%s): %s. Retrying without BTF.\n", m.name, libbpfErrstr(errnoFromError(err)))
 			clearMapBTF(attr, m)
 			fd, err = sys.MapCreate(attr, nil)
 		}

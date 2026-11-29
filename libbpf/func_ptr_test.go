@@ -570,6 +570,40 @@ func TestFuncPtrMapsClose(t *testing.T) {
 	}
 }
 
+// TestFuncPtrMapValueWarning puts handle_callx_one's offset of callx_first,
+// 20 instructions, into callx_bias, the word of .rodata that is not a
+// pointer, and checks libbpf's warning that the kernel will take it for a
+// pointer. A word that is not a multiple of an instruction, a word no
+// function starts at and the function pointers themselves print nothing.
+func TestFuncPtrMapValueWarning(t *testing.T) {
+	obj := openSubprogObject(t, "callx.bpf.o")
+	codes := relocateObjectCode(t, obj)
+	rodata := BpfObjectFindMapByName(obj, ".rodata")
+	initial := slices.Clone(rodata.initialValue)
+	t.Cleanup(func() { rodata.initialValue = initial })
+
+	warning := "libbpf: prog 'handle_callx_one': map '" + rodata.name + "': value 160 at offset 0 " +
+		"is the offset of a function, the kernel will treat it as a pointer to it\n"
+	cases := map[uint64][]printedMsg{
+		20 * 8:    {{LIBBPF_WARN, warning}},
+		20*8 + 1:  nil,
+		1000 * 8:  nil,
+		callxBias: nil,
+	}
+	for bias, want := range cases {
+		rodata.initialValue = slices.Clone(initial)
+		binary.NativeEndian.PutUint64(rodata.initialValue, bias)
+		var err error
+		msgs := capturePrints(t, func() { _, err = funcPtrMapValue(codes["handle_callx_one"], rodata) })
+		if err != nil {
+			t.Fatalf("callx_bias %d: funcPtrMapValue: %v", bias, err)
+		}
+		if !slices.Equal(msgs, want) {
+			t.Errorf("callx_bias %d: printed %v, want %v", bias, msgs, want)
+		}
+	}
+}
+
 // TestFuncPtrMapCreate creates handle_callx_one's copy of callx.bpf.o's
 // .rodata in the kernel and checks it: a single-element array without BTF,
 // named like the map and read-only for programs, holding the program's

@@ -80,6 +80,9 @@ type BtfDump struct {
 
 	typeNames  map[string]int
 	identNames map[string]int
+
+	// typed is the state of the BtfDumpDumpTypeData call in progress.
+	typed *dumpData
 }
 
 // BtfDumpNew creates a dumper for b.

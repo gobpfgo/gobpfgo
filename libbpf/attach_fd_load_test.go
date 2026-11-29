@@ -180,6 +180,63 @@ func TestBpfProgramAttachXDP(t *testing.T) {
 	destroyLink(t, link)
 }
 
+// TestBpfLinkUpdateProgramXDP attaches xdp_count_first of xdp_update.bpf.o
+// to the loopback interface through an XDP link, updates the link to
+// xdp_count_second, and with one UDP datagram before and one after the
+// update requires the first program to run only before it and the second
+// only after it, and the link's fdinfo to name the program it runs. It skips
+// when the interface already has an XDP program, when the kernel refuses an
+// XDP link on it, and, with the kernel's errno, when the kernel refuses to
+// update an XDP link.
+func TestBpfLinkUpdateProgramXDP(t *testing.T) {
+	obj := loadTestObject(t, progsDir+"/xdp_update.bpf.o")
+	defer BpfObjectClose(obj)
+	first := findProgram(t, obj, "xdp_count_first")
+	second := findProgram(t, obj, "xdp_count_second")
+	lo := loopbackIndex(t)
+
+	link, err := BpfProgramAttachXDP(first, lo)
+	if err != nil {
+		skipIfNotPermitted(t, err)
+		if errors.Is(err, unix.EEXIST) || errors.Is(err, unix.EBUSY) {
+			t.Skipf("lo already has an XDP program: %v", err)
+		}
+		if errors.Is(err, unix.EOPNOTSUPP) || errors.Is(err, unix.EINVAL) {
+			t.Skipf("the kernel refuses an XDP link on lo: %v", err)
+		}
+		t.Fatalf("attach: %v", err)
+	}
+	defer destroyLink(t, link)
+	ifindex := map[string]string{"ifindex": strconv.Itoa(lo)}
+	checkLinkFdinfo(t, link, first, "xdp", ifindex)
+	checkXDPRuns(t, obj, 1, 0)
+
+	if err := BpfLinkUpdateProgram(link, second); err != nil {
+		if errors.Is(err, unix.EOPNOTSUPP) || errors.Is(err, unix.EINVAL) {
+			t.Skipf("the kernel does not update an XDP link: %v", err)
+		}
+		t.Fatalf("update: %v", err)
+	}
+	checkLinkFdinfo(t, link, second, "xdp", ifindex)
+	checkXDPRuns(t, obj, 0, 1)
+}
+
+// checkXDPRuns sends one datagram over loopback and requires the
+// first_counts and second_counts maps of xdp_update.bpf.o to grow by first
+// and second runs.
+func checkXDPRuns(t *testing.T, obj *BpfObject, first, second uint64) {
+	t.Helper()
+
+	firstBefore, secondBefore := mapValue(t, obj, "first_counts"), mapValue(t, obj, "second_counts")
+	sendLoopbackDatagram(t)
+	gotFirst := mapValue(t, obj, "first_counts") - firstBefore
+	gotSecond := mapValue(t, obj, "second_counts") - secondBefore
+	if gotFirst != first || gotSecond != second {
+		t.Errorf("one datagram ran xdp_count_first %d and xdp_count_second %d times, want %d and %d",
+			gotFirst, gotSecond, first, second)
+	}
+}
+
 // TestBpfProgramAttachSockmap creates a sockmap, attaches the sk_msg program
 // of sockmap.bpf.o to it and checks the sockmap link. Kernels without
 // sockmap links refuse the attach and skip.
