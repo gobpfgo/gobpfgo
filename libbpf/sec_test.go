@@ -459,8 +459,9 @@ type bareSectionAttach struct {
 // exact entry. The trace, LSM and iterator attaches take their target from
 // the load, so their bare sections attach; the others name nothing and
 // return EOPNOTSUPP, as do the exact sections, lsm_cgroup and struct_ops,
-// which have no automatic attach, and the tracing multi sections until
-// their attach is ported.
+// which have no automatic attach. The bare usdt.s section is EINVAL: only
+// "usdt" is taken as bare, and libbpf's usdt parser refuses a name that does
+// not start with "usdt/".
 var bareSectionAttaches = func() []bareSectionAttach {
 	var cases []bareSectionAttach
 	add := func(op string, errno unix.Errno, sections ...string) {
@@ -474,7 +475,7 @@ var bareSectionAttaches = func() []bareSectionAttach {
 		"kprobe.multi", "kretprobe.multi", "kprobe.session",
 		"uprobe.multi", "uretprobe.multi", "uprobe.session",
 		"uprobe.multi.s", "uretprobe.multi.s", "uprobe.session.s",
-		"ksyscall", "kretsyscall", "usdt", "usdt.s",
+		"ksyscall", "kretsyscall", "usdt",
 		"tracepoint", "tp", "tracepoint.s", "tp.s",
 		"raw_tracepoint", "raw_tp", "raw_tracepoint.s", "raw_tp.s", "raw_tracepoint.w", "raw_tp.w",
 		"fsession.multi", "fsession.multi.s", "fentry.multi", "fexit.multi", "fentry.multi.s", "fexit.multi.s",
@@ -493,6 +494,7 @@ var bareSectionAttaches = func() []bareSectionAttach {
 		"cgroup/getsockname4", "cgroup/getsockname6", "cgroup/getsockname_unix",
 		"cgroup/sysctl", "cgroup/getsockopt", "cgroup/setsockopt", "cgroup/dev",
 		"struct_ops", "struct_ops.s", "sk_lookup", "netfilter")
+	add("bpf_program__attach", unix.EINVAL, "usdt.s")
 	add("bpf_program__attach_trace", 0,
 		"tp_btf", "tp_btf.s", "fentry", "fmod_ret", "fexit", "fentry.s", "fmod_ret.s", "fexit.s",
 		"fsession", "fsession.s", "freplace")

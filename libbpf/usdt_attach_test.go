@@ -476,16 +476,24 @@ func readLoopRecord(t *testing.T, obj *BpfObject, site uint32) loopRecord {
 
 // checkLoopRecords requires each call site's record to hold the arguments of
 // the given round (the site number, the round, the site's stack slot, 102 or
-// 103, and the negated round), an argument count of 4, the USDT cookie and
-// the given hit count.
+// 103, and the negated round), an argument count of 4, the test's USDT
+// cookie and the given hit count.
 func checkLoopRecords(t *testing.T, obj *BpfObject, round, hits int64) {
+	t.Helper()
+
+	checkLoopRecordsCookie(t, obj, round, hits, usdtTestCookie)
+}
+
+// checkLoopRecordsCookie is checkLoopRecords for an attachment with the
+// given USDT cookie.
+func checkLoopRecordsCookie(t *testing.T, obj *BpfObject, round, hits int64, cookie uint64) {
 	t.Helper()
 
 	for site := int64(1); site <= 2; site++ {
 		want := loopRecord{
 			args:   [4]int64{site, round, 100 + site + 1, -round},
 			argCnt: 4,
-			cookie: usdtTestCookie,
+			cookie: cookie,
 			hits:   hits,
 		}
 		if got := readLoopRecord(t, obj, uint32(site)); got != want {
@@ -539,10 +547,18 @@ func checkUsdtLoad(t *testing.T, obj *BpfObject, prog *BpfProgram) {
 	}
 }
 
-// checkUsdtMaps checks the spec map entries against the parsed probes, and
-// that the IP map maps every runtime address the link added to a spec ID of
-// the link.
+// checkUsdtMaps checks the spec map entries against the parsed probes and
+// the test's USDT cookie, and that the IP map maps every runtime address the
+// link added to a spec ID of the link.
 func checkUsdtMaps(t *testing.T, obj *BpfObject, ul *usdtLink, path string) {
+	t.Helper()
+
+	checkUsdtMapsCookie(t, obj, ul, path, usdtTestCookie)
+}
+
+// checkUsdtMapsCookie is checkUsdtMaps for an attachment with the given USDT
+// cookie.
+func checkUsdtMapsCookie(t *testing.T, obj *BpfObject, ul *usdtLink, path string, cookie uint64) {
 	t.Helper()
 
 	f, err := usdt.Open(path)
@@ -558,7 +574,7 @@ func checkUsdtMaps(t *testing.T, obj *BpfObject, ul *usdtLink, path string) {
 	}
 
 	for i, id := range ul.specIDs {
-		want, err := usdt.MarshalSpec(probes[i].Spec, usdtTestCookie)
+		want, err := usdt.MarshalSpec(probes[i].Spec, cookie)
 		if err != nil {
 			t.Fatalf("MarshalSpec: %v", err)
 		}

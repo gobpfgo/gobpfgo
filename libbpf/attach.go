@@ -558,8 +558,8 @@ func BpfProgramAttachLsm(prog *BpfProgram) (*BpfLink, error) {
 // loaded returns EINVAL. The section's definition in the SEC table decides
 // the attach: kprobe, kretprobe, kprobe.multi, kretprobe.multi,
 // kprobe.session, ksyscall, kretsyscall, uprobe, uretprobe, uprobe.multi,
-// uretprobe.multi, uprobe.session, tracepoint, tp, raw_tracepoint, raw_tp,
-// fentry, fexit, fmod_ret, fsession, tp_btf, lsm, iter, which gets the
+// uretprobe.multi, uprobe.session, usdt, tracepoint, tp, raw_tracepoint,
+// raw_tp, fentry, fexit, fmod_ret, fsession, tp_btf, lsm, iter, which gets the
 // default iterator, and freplace, which attaches to the function it was
 // loaded against, as libbpf's attach_trace does. The fentry, fexit,
 // fmod_ret, fsession, tp_btf, lsm, iter and freplace attaches use the target
@@ -587,16 +587,27 @@ func BpfProgramAttachLsm(prog *BpfProgram) (*BpfLink, error) {
 // uprobe.session. A name with a binary and no pattern, such as
 // "uprobe.multi/bin" or "uprobe.multi/bin:", returns EINVAL.
 //
+// A usdt section reads "usdt/<path>:<provider>:<name>": after "usdt/", the
+// path runs up to the first ':', the provider up to the next ':' and the
+// name up to the ':' after that or the end, so text after a third ':' is
+// ignored. The call is BpfProgramAttachUsdt for every process (pid -1) with
+// that path, provider and name and no options, so a path without a '/' is
+// searched for as there. A usdt section with a missing or empty field, such
+// as "usdt/bin:provider" or "usdt/bin::name", returns EINVAL with the
+// expected form in the error's Log. So does every usdt.s section, bare or
+// not, because its name does not start with "usdt/"; BpfProgramAttachUsdt
+// attaches a sleepable USDT program.
+//
 // A section without a definition, such as "ksyscallx" or
 // "uprobe.multix/bin:func", returns EOPNOTSUPP, and so do the sections
 // without an automatic attach: socket, sk_reuseport, tc, tcx, netkit,
 // netfilter, classifier, action, lsm_cgroup, syscall, the xdp and
 // xdp.frags forms, perf_event, the lwt forms, sockops, sk_skb, sk_msg,
-// lirc_mode2, flow_dissector, the cgroup_skb and cgroup forms, struct_ops,
-// sk_lookup and usdt. So do the other bare sections, such as "kprobe",
-// "kprobe.multi", "fentry.multi", "ksyscall", "tp" or "raw_tp", and a uprobe
-// multi section without a binary, such as "uprobe.multi/:func": libbpf's
-// section attach returns success without a link for them, and
+// lirc_mode2, flow_dissector, the cgroup_skb and cgroup forms, struct_ops
+// and sk_lookup. So do the other bare sections, such as "kprobe",
+// "kprobe.multi", "fentry.multi", "ksyscall", "usdt", "tp" or "raw_tp", and
+// a uprobe multi section without a binary, such as "uprobe.multi/:func":
+// libbpf's section attach returns success without a link for them, and
 // bpf_program__attach reports a missing link as EOPNOTSUPP.
 func BpfProgramAttach(prog *BpfProgram) (*BpfLink, error) {
 	const op = "bpf_program__attach"
@@ -626,6 +637,8 @@ func BpfProgramAttach(prog *BpfProgram) (*BpfLink, error) {
 	case "fentry.multi+", "fexit.multi+", "fsession.multi+",
 		"fentry.multi.s+", "fexit.multi.s+", "fsession.multi.s+":
 		return attachTracingMultiSection(prog, def, op)
+	case "usdt+", "usdt.s+":
+		return attachUsdtSection(prog, op)
 	}
 
 	target, bare := def.target(prog.sectionName)

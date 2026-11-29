@@ -2,7 +2,7 @@
 // libbpf-source: src/usdt.c
 // libbpf-source: src/libbpf.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: bpf_program__attach_usdt, usdt_manager_new, usdt_manager_attach_usdt, collect_usdt_targets, allocate_spec_id, bpf_link_usdt_detach
+// libbpf-symbols: bpf_program__attach_usdt, attach_usdt, usdt_manager_new, usdt_manager_attach_usdt, collect_usdt_targets, allocate_spec_id, bpf_link_usdt_detach
 
 //go:build linux && (amd64 || arm64)
 
@@ -146,6 +146,57 @@ func BpfProgramAttachUsdt(prog *BpfProgram, pid int, binaryPath, provider, name 
 		return nil, &Error{Op: op, Errno: errnoFromError(err), Path: binaryPath, Log: err.Error()}
 	}
 	return link, nil
+}
+
+// attachUsdtSection attaches prog through its usdt or usdt.s section; see
+// BpfProgramAttach. The bare "usdt" section is EOPNOTSUPP, any other name
+// without three fields EINVAL with libbpf's warning as the Log, and op
+// names the automatic attach in those two errors.
+func attachUsdtSection(prog *BpfProgram, op string) (*BpfLink, error) {
+	sec := prog.sectionName
+	if sec == "usdt" {
+		return nil, attachErr(op, unix.EOPNOTSUPP)
+	}
+	path, provider, name, n := parseUsdtSection(sec)
+	if n != 3 {
+		return nil, &Error{Op: op, Errno: unix.EINVAL, Log: fmt.Sprintf(
+			"invalid section '%s', expected SEC(\"usdt/<path>:<provider>:<name>\")", sec)}
+	}
+	return BpfProgramAttachUsdt(prog, -1, path, provider, name, nil)
+}
+
+// parseUsdtSection splits a usdt section name the way
+// sscanf(sec, "usdt/%m[^:]:%m[^:]:%m[^:]", ...) does in libbpf: the name
+// must start with "usdt/", after which the path runs up to the first ':',
+// the provider up to the next ':' and the name up to the ':' after that or
+// the end, and the rest is ignored. n is the number of fields filled. An
+// empty field ends the scan, so a name without the prefix, such as
+// "usdt.s/bin:provider:name", fills none, "usdt/bin::name" one and
+// "usdt/bin:provider:" two.
+func parseUsdtSection(sec string) (path, provider, name string, n int) {
+	rest, ok := strings.CutPrefix(sec, "usdt/")
+	if !ok {
+		return "", "", "", 0
+	}
+	path, rest, ok = scanUntil(rest, ':')
+	if path == "" {
+		return "", "", "", 0
+	}
+	if !ok {
+		return path, "", "", 1
+	}
+	provider, rest, ok = scanUntil(rest, ':')
+	if provider == "" {
+		return path, "", "", 1
+	}
+	if !ok {
+		return path, provider, "", 2
+	}
+	name, _, _ = scanUntil(rest, ':')
+	if name == "" {
+		return path, provider, "", 2
+	}
+	return path, provider, name, 3
 }
 
 // objectUsdtManager returns the object's USDT manager, creating it on first
