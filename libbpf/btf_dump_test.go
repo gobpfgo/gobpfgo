@@ -99,7 +99,7 @@ func checkBtfDumpDecl(t *testing.T, fixture string, stripMods bool) {
 
 	opts := &BtfDumpEmitTypeDeclOpts{FieldName: "field", StripMods: stripMods}
 	for id := uint32(1); id < uint32(BtfTypeCnt(table)); id++ {
-		switch table.spec.Types[id].Kind {
+		switch table.spec.Type(id).Kind {
 		case btf.KindVar, btf.KindDatasec, btf.KindFunc, btf.KindDeclTag:
 			continue
 		}

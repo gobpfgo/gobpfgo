@@ -19,7 +19,7 @@ const identicalDepth = 16
 // it; otherwise it becomes a candidate itself. An enum forward declaration
 // resolves to the full enum of the same name, whichever comes first.
 func (d *dedup) dedupPrimTypes() error {
-	for id := 1; id < len(d.spec.Types); id++ {
+	for id := 1; id < len(d.spec.types); id++ {
 		if err := d.dedupPrimType(uint32(id)); err != nil {
 			return err
 		}
@@ -91,7 +91,7 @@ func (d *dedup) dedupPrimType(id uint32) error {
 // correspondences resolve forward declarations. A type with no equivalent
 // candidate becomes one.
 func (d *dedup) dedupStructTypes() error {
-	for id := 1; id < len(d.spec.Types); id++ {
+	for id := 1; id < len(d.spec.types); id++ {
 		if err := d.dedupStructType(uint32(id)); err != nil {
 			return err
 		}
@@ -244,7 +244,7 @@ func protoTypes(t *Type) []uint32 {
 // typedef and function chains do not use up depth; a chain longer than the
 // type table is a cycle and compares as different.
 func (d *dedup) identicalTypes(id1, id2 uint32, depth int) bool {
-	for chain := 0; chain < len(d.spec.Types); chain++ {
+	for chain := 0; chain < len(d.spec.types); chain++ {
 		t1, t2 := d.typ(id1), d.typ(id2)
 		if depth <= 0 || t1.Kind != t2.Kind {
 			return false
@@ -325,10 +325,10 @@ func (d *dedup) mergeHypotMap() {
 // to the canonical struct or union of the same name and kind, when exactly
 // one canonical struct or union has that name.
 func (d *dedup) resolveFwds() error {
-	types := d.spec.Types
+	n := len(d.spec.types)
 	unique := make(map[uint32]uint32)
-	for id := 1; id < len(types); id++ {
-		t := &types[id]
+	for id := 1; id < n; id++ {
+		t := d.typ(uint32(id))
 		if (t.Kind != KindStruct && t.Kind != KindUnion) || d.canon[id] != uint32(id) {
 			continue
 		}
@@ -339,13 +339,13 @@ func (d *dedup) resolveFwds() error {
 		}
 	}
 
-	for id := 1; id < len(types); id++ {
-		t := &types[id]
+	for id := 1; id < n; id++ {
+		t := d.typ(uint32(id))
 		if t.Kind != KindFwd || d.canon[id] != uint32(id) {
 			continue
 		}
 		cand := unique[t.NameOff]
-		if cand != 0 && types[cand].Kind == fwdKind(t) {
+		if cand != 0 && d.typ(cand).Kind == fwdKind(t) {
 			d.canon[id] = cand
 		}
 	}
@@ -357,7 +357,7 @@ func (d *dedup) resolveFwds() error {
 // the types it references to their canonical IDs, recursively, and is then
 // compared with the canonical candidates including those IDs.
 func (d *dedup) dedupRefTypes() error {
-	for id := 1; id < len(d.spec.Types); id++ {
+	for id := 1; id < len(d.spec.types); id++ {
 		if _, err := d.dedupRefType(uint32(id)); err != nil {
 			return err
 		}

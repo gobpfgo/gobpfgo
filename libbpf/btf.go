@@ -9,9 +9,9 @@
 package libbpf
 
 import (
+	"bytes"
 	"encoding/binary"
 	"fmt"
-	"io"
 	"os"
 
 	"github.com/gobpfgo/gobpfgo/internal/btf"
@@ -93,8 +93,9 @@ func parseBTFFile(path string) (*btf.Spec, error) {
 	return spec, nil
 }
 
-// readBTFFile returns the contents of path. An open failure keeps its
-// errno; a read failure, such as reading a directory, is EIO, as libbpf
+// readBTFFile returns the contents of path, read into a buffer of the size
+// the file reports, as sysfs does for the kernel BTF. An open failure keeps
+// its errno; a read failure, such as reading a directory, is EIO, as libbpf
 // reports a short read.
 func readBTFFile(path string) ([]byte, error) {
 	f, err := os.Open(path)
@@ -103,11 +104,14 @@ func readBTFFile(path string) ([]byte, error) {
 	}
 	defer f.Close()
 
-	data, err := io.ReadAll(f)
-	if err != nil {
+	var buf bytes.Buffer
+	if info, err := f.Stat(); err == nil && info.Size() > 0 {
+		buf.Grow(int(info.Size()) + bytes.MinRead)
+	}
+	if _, err := buf.ReadFrom(f); err != nil {
 		return nil, fmt.Errorf("read %s: %v: %w", path, err, unix.EIO)
 	}
-	return data, nil
+	return buf.Bytes(), nil
 }
 
 // btfByteOrder reports whether data starts with the BTF magic in either
@@ -127,7 +131,7 @@ func BtfTypeCnt(b *Btf) int {
 	if b == nil || b.spec == nil {
 		return 0
 	}
-	return len(b.spec.Types)
+	return int(b.spec.TypeCnt())
 }
 
 // BtfFree releases the table. It is nil-safe and idempotent. A table borrowed

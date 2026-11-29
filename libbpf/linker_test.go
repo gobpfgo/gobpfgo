@@ -418,12 +418,12 @@ func TestBpfLinkerBTF(t *testing.T) {
 	if out.Header.HdrLen != 32 {
 		t.Fatalf("header length = %d, want 32", out.Header.HdrLen)
 	}
-	if len(out.Types) != len(in.Types) {
-		t.Fatalf("type count = %d, want %d", len(out.Types), len(in.Types))
+	if out.NumTypes() != in.NumTypes() {
+		t.Fatalf("type count = %d, want %d", out.NumTypes(), in.NumTypes())
 	}
 
 	sizes := elfSectionSizes(t, path)
-	for _, ty := range out.Types {
+	for _, ty := range out.AllTypes() {
 		if ty.Kind == btf.KindDatasec && uint64(ty.SizeOrType) != sizes[ty.Name] {
 			t.Fatalf("DATASEC %s size = %d, want %d", ty.Name, ty.SizeOrType, sizes[ty.Name])
 		}

@@ -123,7 +123,7 @@ func BtfDumpFree(d *BtfDump) {
 // BtfDumpDumpType emits the C definition of id and every dependent type that
 // has not been emitted yet.
 func BtfDumpDumpType(d *BtfDump, id uint32) error {
-	if d == nil || d.freed || d.btf == nil || int(id) >= len(d.btf.Types) {
+	if d == nil || d.freed || d.btf == nil || id >= d.btf.TypeCnt() {
 		return &Error{Op: "btf_dump__dump_type", Errno: unix.EINVAL}
 	}
 	if err := d.resize(); err != nil {
@@ -141,9 +141,10 @@ func BtfDumpDumpType(d *BtfDump, id uint32) error {
 }
 
 // resize grows the per-type state to cover the whole table and collects the
-// declaration tags once.
+// declaration tags once. It reads the types' kinds and references without
+// decoding them.
 func (d *BtfDump) resize() error {
-	lastID := len(d.btf.Types) - 1
+	lastID := int(d.btf.TypeCnt()) - 1
 	if lastID <= d.lastID {
 		return nil
 	}
@@ -162,15 +163,18 @@ func (d *BtfDump) resize() error {
 	}
 
 	tagCount := len(d.declTags)
-	for id := d.lastID + 1; id <= lastID; id++ {
-		t := &d.btf.Types[id]
-		if err := d.markReferenced(t); err != nil {
-			d.declTags = d.declTags[:tagCount]
+	err := d.btf.WalkRefs(uint32(d.lastID+1), func(id uint32, kind btf.Kind, refs []uint32) error {
+		if err := d.markReferenced(id, kind, refs); err != nil {
 			return err
 		}
-		if t.Kind == btf.KindDeclTag {
-			d.declTags = append(d.declTags, dumpDeclTag{targetID: t.SizeOrType, tagID: t.ID})
+		if kind == btf.KindDeclTag {
+			d.declTags = append(d.declTags, dumpDeclTag{targetID: refs[0], tagID: id})
 		}
+		return nil
+	})
+	if err != nil {
+		d.declTags = d.declTags[:tagCount]
+		return err
 	}
 	if len(d.declTags) != tagCount {
 		sort.Slice(d.declTags, func(i, j int) bool {
@@ -185,45 +189,39 @@ func (d *BtfDump) resize() error {
 	return nil
 }
 
-// markReferenced marks every type referenced by t, so a top-level anonymous
-// enum can be distinguished from one embedded in a struct field. A reference
-// past the type table fails with EINVAL, the errno with which the C library
-// refuses such a BTF when it is created, so the dumper never follows it.
-func (d *BtfDump) markReferenced(t *btf.Type) error {
+// markReferenced marks the types refs that type id, of kind, refers to, so
+// a top-level anonymous enum can be distinguished from one embedded in a
+// struct field. refs are in the order btf.Type.VisitTypeIDs gives them. A
+// reference past the type table fails with EINVAL, the errno with which the
+// C library refuses such a BTF when it is created, so the dumper never
+// follows it; with several, the last one marked is reported.
+func (d *BtfDump) markReferenced(id uint32, kind btf.Kind, refs []uint32) error {
 	var badRef error
-	mark := func(id uint32) {
-		if int(id) >= len(d.states) {
-			badRef = &Error{Op: "btf_dump", Errno: unix.EINVAL, Log: fmt.Sprintf("type [%d] refers to type [%d] past the table", t.ID, id)}
+	mark := func(ref uint32) {
+		if int(ref) >= len(d.states) {
+			badRef = &Error{Op: "btf_dump", Errno: unix.EINVAL, Log: fmt.Sprintf("type [%d] refers to type [%d] past the table", id, ref)}
 			return
 		}
-		d.states[id].referenced = true
+		d.states[ref].referenced = true
 	}
 
-	switch t.Kind {
+	switch kind {
 	case btf.KindInt, btf.KindEnum, btf.KindEnum64, btf.KindFwd, btf.KindFloat:
-	case btf.KindVolatile, btf.KindConst, btf.KindRestrict, btf.KindPtr,
-		btf.KindTypedef, btf.KindFunc, btf.KindVar, btf.KindDeclTag, btf.KindTypeTag:
-		mark(t.SizeOrType)
 	case btf.KindArray:
-		if t.Array != nil {
-			mark(t.Array.IndexType)
-			mark(t.Array.Type)
+		// refs holds the element type, then the index type, which is
+		// marked first.
+		if len(refs) == 2 {
+			mark(refs[1])
+			mark(refs[0])
 		}
-	case btf.KindStruct, btf.KindUnion:
-		for _, member := range t.Members {
-			mark(member.Type)
-		}
-	case btf.KindFuncProto:
-		mark(t.SizeOrType)
-		for _, param := range t.Params {
-			mark(param.Type)
-		}
-	case btf.KindDatasec:
-		for _, variable := range t.DataSec {
-			mark(variable.Type)
+	case btf.KindVolatile, btf.KindConst, btf.KindRestrict, btf.KindPtr,
+		btf.KindTypedef, btf.KindFunc, btf.KindVar, btf.KindDeclTag, btf.KindTypeTag,
+		btf.KindStruct, btf.KindUnion, btf.KindFuncProto, btf.KindDatasec:
+		for _, ref := range refs {
+			mark(ref)
 		}
 	default:
-		return fmt.Errorf("btf: dump: unsupported kind %v", t.Kind)
+		return fmt.Errorf("btf: dump: unsupported kind %v", kind)
 	}
 	return badRef
 }
@@ -242,7 +240,7 @@ func (d *BtfDump) orderType(id uint32, throughPtr bool) (bool, error) {
 		return true, nil
 	}
 
-	t := &d.btf.Types[id]
+	t := d.btf.Type(id)
 	if state.order == dumpOrdering {
 		if isComposite(t) && throughPtr && t.NameOff != 0 {
 			return false, nil
@@ -326,7 +324,7 @@ func (d *BtfDump) emitType(id, contID uint32) {
 		return
 	}
 
-	t := &d.btf.Types[id]
+	t := d.btf.Type(id)
 	topLevel := contID == 0
 
 	if state.emit == dumpEmitting {
@@ -417,7 +415,7 @@ func (d *BtfDump) print(format string, args ...any) {
 }
 
 func (d *BtfDump) blacklisted(id uint32) bool {
-	t := &d.btf.Types[id]
+	t := d.btf.Type(id)
 	return t.NameOff != 0 && t.Name == "__builtin_va_list"
 }
 

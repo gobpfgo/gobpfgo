@@ -98,10 +98,10 @@ func duplicateTypes(t *testing.T, spec *btf.Spec) []string {
 
 	seen := make(map[string]uint32)
 	var dups []string
-	for i := 1; i < len(spec.Types); i++ {
-		key := string(btf.AppendType(nil, &spec.Types[i], binary.LittleEndian))
+	for i := 1; i < spec.NumTypes(); i++ {
+		key := string(btf.AppendType(nil, spec.Type(uint32(i)), binary.LittleEndian))
 		if first, ok := seen[key]; ok {
-			dups = append(dups, fmt.Sprintf("%d duplicates %d (%v %q)", i, first, spec.Types[i].Kind, spec.Types[i].Name))
+			dups = append(dups, fmt.Sprintf("%d duplicates %d (%v %q)", i, first, spec.Type(uint32(i)).Kind, spec.Type(uint32(i)).Name))
 			continue
 		}
 		seen[key] = uint32(i)

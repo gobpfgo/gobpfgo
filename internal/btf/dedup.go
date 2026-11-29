@@ -116,7 +116,7 @@ func (s *Spec) checkDedup(ext []byte) error {
 	if _, ok := s.ByteOrder.(binary.AppendByteOrder); !ok {
 		return fmt.Errorf("%w: byte order %v cannot encode", syscall.EINVAL, s.ByteOrder)
 	}
-	if len(s.Types) == 0 || s.Types[0].Kind != KindVoid {
+	if len(s.types) == 0 || s.cached(0).Kind != KindVoid {
 		return fmt.Errorf("%w: type 0 is not void", syscall.EINVAL)
 	}
 
@@ -126,9 +126,9 @@ func (s *Spec) checkDedup(ext []byte) error {
 		}
 	}
 
-	n := uint32(len(s.Types))
-	for id := 1; id < len(s.Types); id++ {
-		t := &s.Types[id]
+	n := uint32(len(s.types))
+	for id := 1; id < len(s.types); id++ {
+		t := s.cached(id)
 		if missingPayload(t) {
 			return fmt.Errorf("%w: type %d has no %v payload", syscall.EINVAL, id, t.Kind)
 		}
@@ -173,19 +173,21 @@ func missingPayload(t *Type) bool {
 	return false
 }
 
-// newDedup sets up the maps: void is canonical, VAR and DATASEC types are
-// canonical for themselves, and every other type is unprocessed.
+// newDedup decodes every type of s and sets up the maps: void is canonical,
+// VAR and DATASEC types are canonical for themselves, and every other type
+// is unprocessed.
 func newDedup(s *Spec, opts *DedupOpts) *dedup {
+	s.loadAll()
 	d := &dedup{
 		spec:  s,
-		canon: make([]uint32, len(s.Types)),
-		hypot: make([]uint32, len(s.Types)),
+		canon: make([]uint32, len(s.types)),
+		hypot: make([]uint32, len(s.types)),
 	}
 	if opts != nil {
 		d.ext = opts.Ext
 	}
-	for id := 1; id < len(s.Types); id++ {
-		switch s.Types[id].Kind {
+	for id := 1; id < len(s.types); id++ {
+		switch s.cached(id).Kind {
 		case KindVar, KindDatasec:
 			d.canon[id] = uint32(id)
 		default:
@@ -200,7 +202,7 @@ func newDedup(s *Spec, opts *DedupOpts) *dedup {
 
 // typ returns the type with id, which the caller has checked.
 func (d *dedup) typ(id uint32) *Type {
-	return &d.spec.Types[id]
+	return d.spec.cached(int(id))
 }
 
 // isTypeMapped reports whether id already has a canonical type, possibly
@@ -305,8 +307,8 @@ func (d *dedup) dedupStrings() error {
 		return nil
 	}
 
-	for id := 1; id < len(s.Types); id++ {
-		if err := s.Types[id].visitStrOffs(remap); err != nil {
+	for id := 1; id < len(s.types); id++ {
+		if err := s.cached(id).visitStrOffs(remap); err != nil {
 			return err
 		}
 	}
@@ -316,7 +318,7 @@ func (d *dedup) dedupStrings() error {
 		}
 	}
 
-	s.Strings = set.data
+	s.setStrings(set.data)
 	s.stringsDeduped = true
 	return nil
 }
@@ -385,16 +387,17 @@ func (d *dedup) compactTypes() error {
 	}
 	d.hypot[0] = 0
 
-	types := d.spec.Types
-	kept := types[:1]
+	types := d.spec.types
+	kept := 1
 	for id := 1; id < len(types); id++ {
 		if d.canon[id] != uint32(id) {
 			continue
 		}
-		d.hypot[id] = uint32(len(kept))
-		kept = append(kept, types[id])
+		d.hypot[id] = uint32(kept)
+		types[kept].Store(types[id].Load())
+		kept++
 	}
-	d.spec.Types = kept
+	d.spec.types = types[:kept]
 	return nil
 }
 
@@ -415,9 +418,8 @@ func (d *dedup) remapTypeID(id *uint32) error {
 // remapTypes rewrites the type IDs of the kept types and of the .BTF.ext
 // records to their final IDs.
 func (d *dedup) remapTypes() error {
-	types := d.spec.Types
-	for id := 1; id < len(types); id++ {
-		if err := types[id].VisitTypeIDs(d.remapTypeID); err != nil {
+	for id := 1; id < len(d.spec.types); id++ {
+		if err := d.typ(uint32(id)).VisitTypeIDs(d.remapTypeID); err != nil {
 			return err
 		}
 	}

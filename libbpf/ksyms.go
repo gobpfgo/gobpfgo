@@ -109,10 +109,12 @@ func addDummyKsymVar(spec *btf.Spec) (uint32, error) {
 
 // findIntBtfID returns the first 32-bit INT type of spec, or 0.
 func findIntBtfID(spec *btf.Spec) uint32 {
-	for id := 1; id < len(spec.Types); id++ {
-		t := &spec.Types[id]
-		if t.Kind == btf.KindInt && t.Int != nil && t.Int.Encoding&0xff == 32 {
-			return uint32(id)
+	for id := uint32(1); id < spec.TypeCnt(); id++ {
+		if spec.TypeKind(id) != btf.KindInt {
+			continue
+		}
+		if t := spec.Type(id); t.Int != nil && t.Int.Encoding&0xff == 32 {
+			return id
 		}
 	}
 	return 0
@@ -134,7 +136,7 @@ func layoutKsyms(spec *btf.Spec, secID, dummyID uint32, externs []externDesc) er
 	}
 	dummyNameOff := dummy.NameOff
 
-	sec := &spec.Types[secID]
+	sec := spec.Type(secID)
 	off := uint32(0)
 	for j := range sec.DataSec {
 		vt, err := spec.TypeByID(sec.DataSec[j].Type)

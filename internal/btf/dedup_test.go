@@ -88,7 +88,7 @@ func TestDedupOracleCases(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Parse input: %v", err)
 			}
-			spec, err := NewSpec(binary.LittleEndian, in.Types, in.Strings)
+			spec, err := NewSpec(binary.LittleEndian, in.AllTypes(), in.Strings)
 			if err != nil {
 				t.Fatalf("NewSpec: %v", err)
 			}
@@ -294,8 +294,8 @@ func TestDedupStrings(t *testing.T) {
 	if !bytes.Equal(ext, want) {
 		t.Fatalf(".BTF.ext = %x\nwant %x", ext, want)
 	}
-	if spec.Header.StrLen != uint32(len(spec.Strings)) || len(spec.Types) != 2 {
-		t.Fatalf("header %+v with %d types", spec.Header, len(spec.Types))
+	if spec.Header.StrLen != uint32(len(spec.Strings)) || spec.NumTypes() != 2 {
+		t.Fatalf("header %+v with %d types", spec.Header, spec.NumTypes())
 	}
 }
 
@@ -360,8 +360,8 @@ func TestDedupStructs(t *testing.T) {
 	spec := b.spec(t)
 	remap := dedupSpec(t, spec, nil)
 	checkRemap(t, remap, []uint32{0, 1, 2, 3, 4, 5, 1, 2, 3, 4, 5, 6})
-	if next := spec.Types[2].Members[0].Type; next != 3 || spec.Types[3].SizeOrType != 2 {
-		t.Fatalf("struct s points to %d, pointer to %d; want 3 and 2", next, spec.Types[3].SizeOrType)
+	if next := spec.Type(2).Members[0].Type; next != 3 || spec.Type(3).SizeOrType != 2 {
+		t.Fatalf("struct s points to %d, pointer to %d; want 3 and 2", next, spec.Type(3).SizeOrType)
 	}
 }
 
@@ -394,7 +394,7 @@ func TestDedupForwardDecls(t *testing.T) {
 	spec := b.spec(t)
 	remap := dedupSpec(t, spec, nil)
 	checkRemap(t, remap, []uint32{0, 4, 1, 2, 3, 4, 1, 2, 5, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14})
-	if p := spec.Types[2]; p.Kind != KindPtr || p.SizeOrType != 4 {
+	if p := spec.Type(2); p.Kind != KindPtr || p.SizeOrType != 4 {
 		t.Fatalf("struct A's pointer = %v to %d, want a pointer to struct B (4)", p.Kind, p.SizeOrType)
 	}
 }
@@ -422,10 +422,10 @@ func TestDedupRemap(t *testing.T) {
 	checkRemap(t, remap, []uint32{0, 1, 2, 3, 4, 5, 6, 7, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10})
 
 	// Both variables stay, and both now name the first array.
-	if spec.Types[8].SizeOrType != 7 || spec.Types[9].SizeOrType != 7 {
-		t.Fatalf("variables point to %d and %d, want 7", spec.Types[8].SizeOrType, spec.Types[9].SizeOrType)
+	if spec.Type(8).SizeOrType != 7 || spec.Type(9).SizeOrType != 7 {
+		t.Fatalf("variables point to %d and %d, want 7", spec.Type(8).SizeOrType, spec.Type(9).SizeOrType)
 	}
-	if ds := spec.Types[10].DataSec; ds[0].Type != 8 || ds[1].Type != 9 {
+	if ds := spec.Type(10).DataSec; ds[0].Type != 8 || ds[1].Type != 9 {
 		t.Fatalf("data section variables = %+v", ds)
 	}
 
@@ -433,14 +433,14 @@ func TestDedupRemap(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse deduplicated blob: %v", err)
 	}
-	if len(again.Types) != len(spec.Types) {
-		t.Fatalf("reparsed %d types, want %d", len(again.Types), len(spec.Types))
+	if again.NumTypes() != spec.NumTypes() {
+		t.Fatalf("reparsed %d types, want %d", again.NumTypes(), spec.NumTypes())
 	}
 	if err := spec.SetDatasecSize(10, 32); err != nil {
 		t.Fatalf("SetDatasecSize: %v", err)
 	}
-	if again, _ = Parse(spec.Raw(), binary.LittleEndian); again.Types[10].SizeOrType != 32 {
-		t.Fatalf("data section size = %d after SetDatasecSize, want 32", again.Types[10].SizeOrType)
+	if again, _ = Parse(spec.Raw(), binary.LittleEndian); again.Type(10).SizeOrType != 32 {
+		t.Fatalf("data section size = %d after SetDatasecSize, want 32", again.Type(10).SizeOrType)
 	}
 }
 
@@ -544,7 +544,7 @@ func TestDedupBadExt(t *testing.T) {
 			if _, err := spec.Dedup(&DedupOpts{Ext: ext}); !errors.Is(err, syscall.EINVAL) {
 				t.Fatalf("Dedup = %v, want EINVAL", err)
 			}
-			if !bytes.Equal(spec.Raw(), raw) || !bytes.Equal(ext, before) || len(spec.Types) != 3 {
+			if !bytes.Equal(spec.Raw(), raw) || !bytes.Equal(ext, before) || spec.NumTypes() != 3 {
 				t.Fatal("a rejected Dedup changed the spec or the .BTF.ext")
 			}
 		})

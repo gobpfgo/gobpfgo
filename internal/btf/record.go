@@ -1,0 +1,241 @@
+// SPDX-License-Identifier: LGPL-2.1-only
+// gobpfgo-origin: original BTF record reader
+// libbpf-source: src/btf.c
+// libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
+// libbpf-symbols: btf_type_size, btf_parse_type_sec, btf_kind, btf_vlen, btf_kflag, btf_field_iter_init, btf_field_iter_next
+
+package btf
+
+import (
+	"encoding/binary"
+	"fmt"
+	"math/bits"
+)
+
+// recordHdrLen is the size of struct btf_type, the header of every type
+// record.
+const recordHdrLen = 12
+
+// record is the wire record of one type in a blob: the 12-byte header and
+// the payload of its kind. Its words are read in the blob's byte order, so a
+// walk over the types reads the blob without making a Type.
+type record struct {
+	b []byte
+	// swap is set for a big-endian blob, whose words are read
+	// little-endian and then byte-swapped.
+	swap bool
+}
+
+// word returns the 32-bit word at byte off of the record. It reads the
+// bytes without an interface call, which a walk over every record of a
+// kernel BTF would pay for each word.
+func (r record) word(off int) uint32 {
+	v := binary.LittleEndian.Uint32(r.b[off:])
+	if r.swap {
+		v = bits.ReverseBytes32(v)
+	}
+	return v
+}
+
+// header returns the three words of the record header.
+func (r record) header() (nameOff, info, sizeOrType uint32) {
+	h := (*[recordHdrLen]byte)(r.b[:recordHdrLen])
+	nameOff = binary.LittleEndian.Uint32(h[0:4])
+	info = binary.LittleEndian.Uint32(h[4:8])
+	sizeOrType = binary.LittleEndian.Uint32(h[8:12])
+	if r.swap {
+		nameOff, info, sizeOrType = bits.ReverseBytes32(nameOff), bits.ReverseBytes32(info), bits.ReverseBytes32(sizeOrType)
+	}
+	return nameOff, info, sizeOrType
+}
+
+func (r record) nameOff() uint32    { return r.word(0) }
+func (r record) info() uint32       { return r.word(4) }
+func (r record) sizeOrType() uint32 { return r.word(8) }
+func (r record) kind() Kind         { return infoKind(r.info()) }
+func (r record) vlen() int          { return int(r.info() & 0xffff) }
+
+// swapOf reports whether the words of a blob in order are read
+// little-endian and byte-swapped. An order that is neither little- nor
+// big-endian is an error.
+func swapOf(order binary.ByteOrder) (bool, error) {
+	probe := []byte{1, 2, 3, 4}
+	switch order.Uint32(probe) {
+	case binary.LittleEndian.Uint32(probe):
+		return false, nil
+	case binary.BigEndian.Uint32(probe):
+		return true, nil
+	}
+	return false, fmt.Errorf("btf: byte order %v is neither little- nor big-endian", order)
+}
+
+// infoKind returns the kind of a type's info word.
+func infoKind(info uint32) Kind {
+	return Kind((info >> 24) & 0x1f)
+}
+
+// payloads describes the payload of each kind the parser knows, after the
+// record header: a fixed length, the length of each of its vlen entries,
+// and what it holds, for the bounds errors.
+var payloads = [...]struct {
+	fixed, entry int
+	what         string
+	known        bool
+}{
+	KindVoid:      {known: true},
+	KindInt:       {fixed: 4, what: "int payload", known: true},
+	KindPtr:       {known: true},
+	KindArray:     {fixed: 12, what: "array payload", known: true},
+	KindStruct:    {entry: 12, what: "members", known: true},
+	KindUnion:     {entry: 12, what: "members", known: true},
+	KindEnum:      {entry: 8, what: "enum values", known: true},
+	KindFwd:       {known: true},
+	KindTypedef:   {known: true},
+	KindVolatile:  {known: true},
+	KindConst:     {known: true},
+	KindRestrict:  {known: true},
+	KindFunc:      {known: true},
+	KindFuncProto: {entry: 8, what: "params", known: true},
+	KindVar:       {fixed: 4, what: "var payload", known: true},
+	KindDatasec:   {entry: 12, what: "data section", known: true},
+	KindFloat:     {known: true},
+	KindDeclTag:   {fixed: 4, what: "decl tag", known: true},
+	KindTypeTag:   {known: true},
+	KindEnum64:    {entry: 12, what: "enum64 values", known: true},
+}
+
+// payloadLen returns the payload length of a type of kind with vlen
+// entries, after the record header, and what the payload holds, for the
+// bounds errors. ok is false for a kind the parser does not know.
+func payloadLen(kind Kind, vlen int) (n int, what string, ok bool) {
+	if int(kind) >= len(payloads) {
+		return 0, "", false
+	}
+	p := &payloads[kind]
+	return p.fixed + p.entry*vlen, p.what, p.known
+}
+
+// recordLen returns the length of the type record r, type id, and checks
+// that r.b holds it. A record cut short or of an unknown kind is an error.
+func recordLen(r record, id uint32) (int, error) {
+	if len(r.b) < recordHdrLen {
+		return 0, fmt.Errorf("btf: type %d: header out of bounds", id)
+	}
+	info := r.info()
+	kind := infoKind(info)
+	n, what, ok := payloadLen(kind, int(info&0xffff))
+	if !ok {
+		return 0, fmt.Errorf("btf: type %d: unknown kind %d", id, kind)
+	}
+	if len(r.b) < recordHdrLen+n {
+		return 0, fmt.Errorf("btf: type %d: %s out of bounds", id, what)
+	}
+	return recordHdrLen + n, nil
+}
+
+// decodeType returns type id from its record r, which recordLen has
+// checked, with every field but the names and rawOff. A struct, union,
+// enum, enum64, prototype or data section gets a payload slice of vlen
+// entries, empty but not nil for vlen 0.
+func decodeType(r record, id uint32) Type {
+	t := Type{
+		ID:         id,
+		NameOff:    r.nameOff(),
+		Info:       r.info(),
+		SizeOrType: r.sizeOrType(),
+	}
+	t.Kind = infoKind(t.Info)
+	t.KindFlag = t.Info>>31 != 0
+	t.Vlen = t.Info & 0xffff
+
+	const p = recordHdrLen
+	switch t.Kind {
+	case KindInt:
+		t.Int = &Int{Encoding: r.word(p)}
+	case KindArray:
+		t.Array = &Array{Type: r.word(p), IndexType: r.word(p + 4), Nelems: r.word(p + 8)}
+	case KindStruct, KindUnion:
+		t.Members = decodeMembers(r, int(t.Vlen), t.KindFlag)
+	case KindEnum:
+		t.Enums = make([]Enum, t.Vlen)
+		for i := range t.Enums {
+			t.Enums[i] = Enum{NameOff: r.word(p + 8*i), Value: int32(r.word(p + 8*i + 4))}
+		}
+	case KindFuncProto:
+		t.Params = make([]Param, t.Vlen)
+		for i := range t.Params {
+			t.Params[i] = Param{NameOff: r.word(p + 8*i), Type: r.word(p + 8*i + 4)}
+		}
+	case KindVar:
+		t.Var = &Var{Linkage: r.word(p)}
+	case KindDatasec:
+		t.DataSec = make([]VarSecInfo, t.Vlen)
+		for i := range t.DataSec {
+			off := p + 12*i
+			t.DataSec[i] = VarSecInfo{Type: r.word(off), Offset: r.word(off + 4), Size: r.word(off + 8)}
+		}
+	case KindDeclTag:
+		t.DeclTag = &DeclTag{ComponentIdx: int32(r.word(p))}
+	case KindEnum64:
+		t.Enum64s = make([]Enum64, t.Vlen)
+		for i := range t.Enum64s {
+			off := p + 12*i
+			lo, hi := r.word(off+4), r.word(off+8)
+			t.Enum64s[i] = Enum64{NameOff: r.word(off), Value: uint64(hi)<<32 | uint64(lo)}
+		}
+	}
+	return t
+}
+
+// decodeMembers returns the vlen members of a struct or union record r.
+// With the kind flag, a member's offset word holds the bitfield size in its
+// top 8 bits and the bit offset in the rest.
+func decodeMembers(r record, vlen int, kindFlag bool) []Member {
+	members := make([]Member, vlen)
+	for i := range members {
+		off := recordHdrLen + 12*i
+		m := &members[i]
+		m.NameOff = r.word(off)
+		m.Type = r.word(off + 4)
+		m.Offset = r.word(off + 8)
+		if kindFlag {
+			m.BitfieldSize = uint8(m.Offset >> 24)
+			m.Offset &= 0xffffff
+		}
+	}
+	return members
+}
+
+// appendRecordTypeIDs appends to refs every type ID of the record r, in the
+// order Type.VisitTypeIDs gives them, and returns them with r's kind.
+func appendRecordTypeIDs(refs []uint32, r record) ([]uint32, Kind) {
+	_, info, sizeOrType := r.header()
+	kind, vlen := infoKind(info), int(info&0xffff)
+	switch kind {
+	case KindFwd, KindPtr, KindTypedef, KindVolatile, KindConst, KindRestrict,
+		KindFunc, KindVar, KindTypeTag, KindDeclTag:
+		refs = append(refs, sizeOrType)
+	case KindArray:
+		refs = append(refs, r.word(recordHdrLen), r.word(recordHdrLen+4))
+	case KindStruct, KindUnion:
+		refs = r.appendEntryWords(refs, vlen, 12, 4)
+	case KindFuncProto:
+		refs = append(refs, sizeOrType)
+		refs = r.appendEntryWords(refs, vlen, 8, 4)
+	case KindDatasec:
+		refs = r.appendEntryWords(refs, vlen, 12, 0)
+	}
+	return refs, kind
+}
+
+// appendEntryWords appends to words the word at byte off of each of the
+// vlen payload entries of r, each size bytes long. It bounds the payload
+// once rather than at every word, as the reference walks call it for every
+// member and parameter of a kernel BTF.
+func (r record) appendEntryWords(words []uint32, vlen, size, off int) []uint32 {
+	entries := record{b: r.b[recordHdrLen : recordHdrLen+vlen*size], swap: r.swap}
+	for pos := off; pos+4 <= len(entries.b); pos += size {
+		words = append(words, entries.word(pos))
+	}
+	return words
+}

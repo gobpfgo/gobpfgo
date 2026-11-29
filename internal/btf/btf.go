@@ -3,7 +3,7 @@
 // libbpf-source: src/btf.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
 // libbpf-source: src/libbpf.c
-// libbpf-symbols: btf__parse, btf__type_by_id, btf__find_by_name_kind, btf_fixup_datasec, btf__new_empty, btf_ensure_modifiable, btf_get_raw_data
+// libbpf-symbols: btf__parse, btf__find_by_name_kind, btf_fixup_datasec, btf_ensure_modifiable, btf_get_raw_data
 
 // Package btf parses the BTF wire format used by BPF ELF objects.
 //
@@ -14,7 +14,10 @@
 //
 // The type model is a Go value per type with a kind-specific payload. It stays
 // close to the wire format so later stages such as CO-RE can walk it without
-// re-parsing.
+// re-parsing. Parse indexes the records of the blob and decodes a type into
+// its Go value the first time it is asked for, as libbpf reads a type from
+// the blob when it is asked for; TypeKind and TypeName read a record
+// without decoding it.
 //
 // Parse keeps a private copy of the blob. FixupDatasecSizes patches the
 // DATASEC sizes to the ELF section sizes before BPF_BTF_LOAD. Dedup merges
@@ -23,10 +26,10 @@
 package btf
 
 import (
-	"bytes"
 	"encoding/binary"
 	"fmt"
 	"sort"
+	"sync/atomic"
 	"syscall"
 )
 
@@ -61,18 +64,38 @@ type Header struct {
 	LayoutLen uint32
 }
 
-// Spec is a parsed BTF object. Types[0] is the void placeholder, so a type ID
-// is also its index in Types. Strings is the NUL-separated string table. The
-// spec owns a private copy of the blob, so FixupDatasecSizes can patch it
-// before BPF_BTF_LOAD.
+// Spec is a parsed BTF object. Type ID 0 is the void placeholder; TypeByID
+// and Type return a type and TypeCnt bounds the IDs. Strings is the
+// NUL-separated string table. The spec owns a private copy of the blob, so
+// FixupDatasecSizes can patch it before BPF_BTF_LOAD.
+//
+// A parsed spec decodes a type, with its names and payload, the first time
+// it is asked for and returns the same *Type from then on, so a change made
+// through it is seen by every later caller. The names share one copy of the
+// string table, which any of them keeps alive. Several goroutines may read
+// a spec, decoding on first use included, as long as none changes it.
 type Spec struct {
 	Header    Header
 	ByteOrder binary.ByteOrder
-	Types     []Type
 	Strings   []byte
 
 	raw       []byte
 	typeStart int
+
+	// types holds the types the spec owns, the void placeholder at index 0
+	// and then the types in ID order, a split spec's after its base's. A
+	// nil entry is a type of raw that has not been asked for; offs holds
+	// the offset of its record in the type section. A built spec has
+	// every type and no offs. An entry is set once, atomically, so that
+	// readers of a shared spec can decode types concurrently.
+	types []atomic.Pointer[Type]
+	offs  []uint32
+	// swap is set when the blob is big-endian, for reading its records.
+	swap bool
+
+	// strs is Strings as one string, which strTable makes on first use
+	// and setStrings drops.
+	strs atomic.Pointer[string]
 
 	// layout is the kind layout section, kept byte for byte as parsed, or
 	// nil. Each encode writes it back between the types and the strings.
@@ -88,7 +111,7 @@ type Spec struct {
 	mergedSplit bool
 
 	// base is the base spec of a split spec from ParseSplit, and nil
-	// otherwise. A split spec's Types hold the void placeholder and its own
+	// otherwise. A split spec's types are the void placeholder and its own
 	// types; type IDs below startID and string offsets below startStrOff
 	// belong to base.
 	base        *Spec
@@ -113,19 +136,16 @@ const (
 // with a 32-byte header and no layout section. An order that cannot append,
 // unlike the standard byte orders, is an error.
 func NewSpec(order binary.ByteOrder, types []Type, strings []byte) (*Spec, error) {
+	if len(types) == 0 {
+		types = []Type{{Kind: KindVoid}}
+	}
 	s := &Spec{
 		Header:         Header{Magic: 0xeb9f, Version: 1, HdrLen: builtHdrLen},
 		ByteOrder:      order,
-		Types:          make([]Type, len(types)),
 		Strings:        append([]byte(nil), strings...),
 		stringsDeduped: true,
 	}
-	for i := range types {
-		s.Types[i] = types[i].Clone()
-	}
-	if len(s.Types) == 0 {
-		s.Types = []Type{{Kind: KindVoid}}
-	}
+	s.setTable(cloneTypes(types))
 	if len(s.Strings) == 0 {
 		s.Strings = []byte{0}
 	}
@@ -138,19 +158,21 @@ func NewSpec(order binary.ByteOrder, types []Type, strings []byte) (*Spec, error
 // encode rebuilds the raw blob from the header, the types, the layout
 // section and the strings: the types right after the header, the layout
 // section, if any, unchanged right after the types, and the strings after
-// it. It refreshes each type's ID, info and offset and the header offsets
-// and lengths, so the Set methods patch the new blob. Header bytes past the
-// string section fields are kept from the old blob, which keeps a
-// layout_off without a layout section as it was, as libbpf does.
+// it. It decodes every type first and refreshes each type's ID, info and
+// offset and the header offsets and lengths, so the Set methods patch the
+// new blob. Header bytes past the string section fields are kept from the
+// old blob, which keeps a layout_off without a layout section as it was, as
+// libbpf does.
 func (s *Spec) encode() error {
 	order, ok := s.ByteOrder.(binary.AppendByteOrder)
 	if !ok {
 		return fmt.Errorf("btf: byte order %v cannot encode", s.ByteOrder)
 	}
 
+	s.loadAll()
 	var types []byte
-	for i := 1; i < len(s.Types); i++ {
-		t := &s.Types[i]
+	for i := 1; i < len(s.types); i++ {
+		t := s.cached(i)
 		t.ID = uint32(i)
 		t.Info = infoWord(t)
 		t.Vlen = vlenOf(t)
@@ -189,19 +211,23 @@ func (s *Spec) encode() error {
 	raw = append(append(append(raw, types...), s.layout...), s.Strings...)
 	s.raw = raw
 	s.typeStart = hdrLen
+	s.offs = nil
 	if s.layout != nil {
 		s.layout = raw[hdrLen+len(types) : hdrLen+len(types)+len(s.layout)]
 	}
+	// The table's bytes are the same, so strs stays current.
 	s.Strings = raw[hdrLen+len(types)+len(s.layout):]
 	return nil
 }
 
-// Parse validates and decodes a BTF blob. order is the byte order of the ELF
-// object that contains the blob. A kind layout section is kept as it is,
-// and Raw and every rebuilt blob carry it.
+// Parse validates and indexes a BTF blob. order is the byte order of the
+// ELF object that contains the blob. A kind layout section is kept as it
+// is, and Raw and every rebuilt blob carry it. The types are decoded when
+// they are asked for; every check below runs before Parse returns.
 //
 // Parse returns an error for a bad magic, an unsupported version, truncated
-// type records or an unknown type kind, and an error wrapping EINVAL for
+// type records, an unknown type kind or an order that is neither little-
+// nor big-endian, and an error wrapping EINVAL for
 // what libbpf refuses when it creates a BTF: sections outside the blob,
 // types that overlap the strings or are not 4-byte aligned, a layout section
 // that is not 4-byte aligned, overlaps the types or the strings or holds a
@@ -219,22 +245,16 @@ func Parse(data []byte, order binary.ByteOrder) (*Spec, error) {
 		Header:         hdr,
 		ByteOrder:      order,
 		Strings:        data[sec.strStart:sec.strEnd],
-		Types:          []Type{{Kind: KindVoid}},
 		raw:            data,
 		typeStart:      sec.typeStart,
 		layout:         sec.layout(data),
 		stringsDeduped: hdr.StrLen <= 1,
 	}
-	if err := s.parseTypes(data[sec.typeStart:sec.typeEnd], 1); err != nil {
+	if err := s.indexTypes(data[sec.typeStart:sec.typeEnd], 1); err != nil {
 		return nil, err
 	}
 	if err := s.sanityCheck(); err != nil {
 		return nil, err
-	}
-	for i := range s.Types {
-		if err := s.resolveNames(&s.Types[i]); err != nil {
-			return nil, err
-		}
 	}
 	return s, nil
 }
@@ -303,230 +323,13 @@ func parseHeader(data []byte, order binary.ByteOrder) (Header, btfSections, erro
 	return hdr, sec, nil
 }
 
-// parseTypes decodes the type records of typeData and appends them to
-// s.Types; the first one gets type ID firstID.
-func (s *Spec) parseTypes(typeData []byte, firstID uint32) error {
-	id := firstID
-	for pos := 0; pos < len(typeData); id++ {
-		t, n, err := parseType(typeData[pos:], id, s.ByteOrder)
-		if err != nil {
-			return err
-		}
-		t.rawOff = uint32(pos)
-		s.Types = append(s.Types, t)
-		pos += n
-	}
-	return nil
-}
-
-func parseType(b []byte, id uint32, order binary.ByteOrder) (Type, int, error) {
-	if len(b) < 12 {
-		return Type{}, 0, fmt.Errorf("btf: type %d: header out of bounds", id)
-	}
-
-	t := Type{
-		ID:         id,
-		NameOff:    order.Uint32(b[0:]),
-		Info:       order.Uint32(b[4:]),
-		SizeOrType: order.Uint32(b[8:]),
-	}
-	t.Kind = Kind((t.Info >> 24) & 0x1f)
-	t.KindFlag = t.Info>>31 != 0
-	t.Vlen = t.Info & 0xffff
-
-	n := 12
-	switch t.Kind {
-	case KindInt:
-		if len(b) < n+4 {
-			return Type{}, 0, fmt.Errorf("btf: type %d: int payload out of bounds", id)
-		}
-		t.Int = &Int{Encoding: order.Uint32(b[n:])}
-		n += 4
-
-	case KindArray:
-		if len(b) < n+12 {
-			return Type{}, 0, fmt.Errorf("btf: type %d: array payload out of bounds", id)
-		}
-		t.Array = &Array{
-			Type:      order.Uint32(b[n:]),
-			IndexType: order.Uint32(b[n+4:]),
-			Nelems:    order.Uint32(b[n+8:]),
-		}
-		n += 12
-
-	case KindStruct, KindUnion:
-		size := int(t.Vlen) * 12
-		if len(b) < n+size {
-			return Type{}, 0, fmt.Errorf("btf: type %d: members out of bounds", id)
-		}
-		t.Members = make([]Member, t.Vlen)
-		for i := range t.Members {
-			m := &t.Members[i]
-			m.NameOff = order.Uint32(b[n:])
-			m.Type = order.Uint32(b[n+4:])
-			rawOffset := order.Uint32(b[n+8:])
-			if t.KindFlag {
-				m.Offset = rawOffset & 0xffffff
-				m.BitfieldSize = uint8(rawOffset >> 24)
-			} else {
-				m.Offset = rawOffset
-			}
-			n += 12
-		}
-
-	case KindEnum:
-		size := int(t.Vlen) * 8
-		if len(b) < n+size {
-			return Type{}, 0, fmt.Errorf("btf: type %d: enum values out of bounds", id)
-		}
-		t.Enums = make([]Enum, t.Vlen)
-		for i := range t.Enums {
-			t.Enums[i].NameOff = order.Uint32(b[n:])
-			t.Enums[i].Value = int32(order.Uint32(b[n+4:]))
-			n += 8
-		}
-
-	case KindFuncProto:
-		size := int(t.Vlen) * 8
-		if len(b) < n+size {
-			return Type{}, 0, fmt.Errorf("btf: type %d: params out of bounds", id)
-		}
-		t.Params = make([]Param, t.Vlen)
-		for i := range t.Params {
-			t.Params[i].NameOff = order.Uint32(b[n:])
-			t.Params[i].Type = order.Uint32(b[n+4:])
-			n += 8
-		}
-
-	case KindVar:
-		if len(b) < n+4 {
-			return Type{}, 0, fmt.Errorf("btf: type %d: var payload out of bounds", id)
-		}
-		t.Var = &Var{Linkage: order.Uint32(b[n:])}
-		n += 4
-
-	case KindDatasec:
-		size := int(t.Vlen) * 12
-		if len(b) < n+size {
-			return Type{}, 0, fmt.Errorf("btf: type %d: data section out of bounds", id)
-		}
-		t.DataSec = make([]VarSecInfo, t.Vlen)
-		for i := range t.DataSec {
-			t.DataSec[i].Type = order.Uint32(b[n:])
-			t.DataSec[i].Offset = order.Uint32(b[n+4:])
-			t.DataSec[i].Size = order.Uint32(b[n+8:])
-			n += 12
-		}
-
-	case KindDeclTag:
-		if len(b) < n+4 {
-			return Type{}, 0, fmt.Errorf("btf: type %d: decl tag out of bounds", id)
-		}
-		t.DeclTag = &DeclTag{ComponentIdx: int32(order.Uint32(b[n:]))}
-		n += 4
-
-	case KindEnum64:
-		size := int(t.Vlen) * 12
-		if len(b) < n+size {
-			return Type{}, 0, fmt.Errorf("btf: type %d: enum64 values out of bounds", id)
-		}
-		t.Enum64s = make([]Enum64, t.Vlen)
-		for i := range t.Enum64s {
-			t.Enum64s[i].NameOff = order.Uint32(b[n:])
-			lo := order.Uint32(b[n+4:])
-			hi := order.Uint32(b[n+8:])
-			t.Enum64s[i].Value = uint64(hi)<<32 | uint64(lo)
-			n += 12
-		}
-
-	case KindVoid, KindPtr, KindFwd, KindTypedef, KindVolatile, KindConst,
-		KindRestrict, KindFunc, KindFloat, KindTypeTag:
-		// No payload.
-
-	default:
-		return Type{}, 0, fmt.Errorf("btf: type %d: unknown kind %d", id, t.Kind)
-	}
-
-	return t, n, nil
-}
-
-func (s *Spec) resolveNames(t *Type) error {
-	var err error
-	if t.Name, err = s.String(t.NameOff); err != nil {
-		return err
-	}
-	for i := range t.Members {
-		if t.Members[i].Name, err = s.String(t.Members[i].NameOff); err != nil {
-			return err
-		}
-	}
-	for i := range t.Enums {
-		if t.Enums[i].Name, err = s.String(t.Enums[i].NameOff); err != nil {
-			return err
-		}
-	}
-	for i := range t.Enum64s {
-		if t.Enum64s[i].Name, err = s.String(t.Enum64s[i].NameOff); err != nil {
-			return err
-		}
-	}
-	for i := range t.Params {
-		if t.Params[i].Name, err = s.String(t.Params[i].NameOff); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// String returns the NUL-terminated string at off. Offset 0 is the empty
-// string; an out-of-range or unterminated string is an error. In a split
-// spec an offset below the base string table's length is a base string.
-func (s *Spec) String(off uint32) (string, error) {
-	if s.base != nil {
-		if off < s.startStrOff {
-			return s.base.String(off)
-		}
-		return stringAt(s.Strings, off-s.startStrOff)
-	}
-	if off == 0 {
-		return "", nil
-	}
-	return stringAt(s.Strings, off)
-}
-
-// stringAt returns the NUL-terminated string at off in the string table
-// strs.
-func stringAt(strs []byte, off uint32) (string, error) {
-	if int(off) >= len(strs) {
-		return "", fmt.Errorf("btf: string offset %d out of range", off)
-	}
-	b := strs[off:]
-	i := bytes.IndexByte(b, 0)
-	if i < 0 {
-		return "", fmt.Errorf("btf: unterminated string at %d", off)
-	}
-	return string(b[:i]), nil
-}
-
-// TypeByID returns the type with id. ID 0 is the void placeholder; an
-// out-of-range ID is an error. In a split spec an ID below StartID is a base
-// type.
-func (s *Spec) TypeByID(id uint32) (*Type, error) {
-	if s.base != nil {
-		if id < s.startID {
-			return s.base.TypeByID(id)
-		}
-		id = id - s.startID + 1
-	}
-	if id >= uint32(len(s.Types)) {
-		return nil, fmt.Errorf("btf: type id %d out of range", id)
-	}
-	return &s.Types[id], nil
-}
-
 // Raw returns the BTF bytes owned by the spec. Pass it to BPF_BTF_LOAD after
-// FixupDatasecSizes; the caller must not modify the slice.
+// FixupDatasecSizes; the caller must not modify the slice. A split spec from
+// ParseSplit returns nil: its blob only serves its own types.
 func (s *Spec) Raw() []byte {
+	if s.base != nil {
+		return nil
+	}
 	return s.raw
 }
 
@@ -538,9 +341,12 @@ func (s *Spec) Raw() []byte {
 // loading BTF. The extern DATASECs .kconfig and .ksyms are skipped. Pass the
 // result of Raw to BPF_BTF_LOAD.
 func (s *Spec) FixupDatasecSizes(sectionSizes map[string]uint32) error {
-	for i := range s.Types {
-		t := &s.Types[i]
-		if t.Kind != KindDatasec || t.ID == 0 || isExternDatasec(t.Name) {
+	for i := 1; i < len(s.types); i++ {
+		if s.kindAt(i) != KindDatasec {
+			continue
+		}
+		t := s.typeAt(i)
+		if isExternDatasec(t.Name) {
 			continue
 		}
 		size, ok := sectionSizes[t.Name]
@@ -563,9 +369,12 @@ func (s *Spec) FixupDatasecSizes(sectionSizes map[string]uint32) error {
 // and the extern DATASECs .kconfig and .ksyms are skipped; a global variable
 // without a symbol is an error.
 func (s *Spec) FixupDatasecOffsets(offsets map[string]uint32) error {
-	for i := range s.Types {
-		t := &s.Types[i]
-		if t.Kind != KindDatasec || t.ID == 0 || isExternDatasec(t.Name) {
+	for i := 1; i < len(s.types); i++ {
+		if s.kindAt(i) != KindDatasec {
+			continue
+		}
+		t := s.typeAt(i)
+		if isExternDatasec(t.Name) {
 			continue
 		}
 		for j := range t.DataSec {
@@ -603,9 +412,12 @@ func (s *Spec) FixupDatasecOffsets(offsets map[string]uint32) error {
 // is not visible outside the object, so the loader treats it like a static
 // one. Static and extern variables and the extern DATASECs are left alone.
 func (s *Spec) FixupDatasecHiddenVars(hidden map[string]bool) error {
-	for i := range s.Types {
-		t := &s.Types[i]
-		if t.Kind != KindDatasec || t.ID == 0 || isExternDatasec(t.Name) {
+	for i := 1; i < len(s.types); i++ {
+		if s.kindAt(i) != KindDatasec {
+			continue
+		}
+		t := s.typeAt(i)
+		if isExternDatasec(t.Name) {
 			continue
 		}
 		for j := range t.DataSec {
@@ -652,9 +464,12 @@ func (s *Spec) SetVarLinkage(id uint32, linkage uint32) error {
 // SortDatasecVars orders each DATASEC's variables by their offset, as libbpf
 // does before BPF_BTF_LOAD. The kernel requires the offsets to be ascending.
 func (s *Spec) SortDatasecVars() error {
-	for i := range s.Types {
-		t := &s.Types[i]
-		if t.Kind != KindDatasec || t.ID == 0 || len(t.DataSec) < 2 {
+	for i := 1; i < len(s.types); i++ {
+		if s.kindAt(i) != KindDatasec {
+			continue
+		}
+		t := s.typeAt(i)
+		if len(t.DataSec) < 2 {
 			continue
 		}
 
@@ -727,11 +542,12 @@ func (s *Spec) datasec(id uint32) (*Type, error) {
 
 // Find returns the first type with the given name and kind, or nil. Names are
 // compared exactly; an empty name matches only empty names. A split spec
-// searches only its own types, not its base.
+// searches only its own types, not its base. Only the type found is
+// decoded.
 func (s *Spec) Find(name string, kind Kind) *Type {
-	for i := 1; i < len(s.Types); i++ {
-		if s.Types[i].Name == name && s.Types[i].Kind == kind {
-			return &s.Types[i]
+	for i := 1; i < len(s.types); i++ {
+		if s.kindAt(i) == kind && s.nameAt(i) == name {
+			return s.typeAt(i)
 		}
 	}
 	return nil

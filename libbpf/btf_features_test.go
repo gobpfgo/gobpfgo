@@ -36,19 +36,19 @@ func logBTFFeatures(t *testing.T, kern btf.KernelFeatures) {
 func TestBtfFuncProbeBTF(t *testing.T) {
 	for _, linkage := range []uint32{btf.FuncStatic, btf.FuncGlobal} {
 		spec := parseProbeBTF(t, funcBTF(linkage), 48, "\x00int\x00x\x00a\x00")
-		if len(spec.Types) != 4 {
-			t.Fatalf("%d types, want 4", len(spec.Types))
+		if spec.NumTypes() != 4 {
+			t.Fatalf("%d types, want 4", spec.NumTypes())
 		}
 		checkSignedInt32(t, spec, 1)
-		if i := spec.Types[1]; i.Name != "int" || i.SizeOrType != 4 {
+		if i := spec.Type(1); i.Name != "int" || i.SizeOrType != 4 {
 			t.Errorf("INT = %q of %d bytes, want int of 4", i.Name, i.SizeOrType)
 		}
-		proto := spec.Types[2]
+		proto := spec.Type(2)
 		if proto.Kind != btf.KindFuncProto || proto.Name != "" || proto.SizeOrType != 0 ||
 			len(proto.Params) != 1 || proto.Params[0].Name != "a" || proto.Params[0].Type != 1 {
 			t.Errorf("type 2 = %+v, want the prototype void (int a)", proto)
 		}
-		fn := spec.Types[3]
+		fn := spec.Type(3)
 		if fn.Kind != btf.KindFunc || fn.Name != "x" || fn.SizeOrType != 2 || fn.Vlen != linkage || fn.KindFlag {
 			t.Errorf("type 3 = %v %q of %d linkage %d, want FUNC x of 2 with linkage %d", fn.Kind, fn.Name, fn.SizeOrType, fn.Vlen, linkage)
 		}
@@ -64,10 +64,10 @@ func TestBtfDatasecProbeBTF(t *testing.T) {
 		{btf.KindInt, "", 4, 0}, {btf.KindVar, "x", 1, 0}, {btf.KindDatasec, ".data", 4, 0},
 	})
 	checkSignedInt32(t, spec, 1)
-	if v := spec.Types[2].Var; v == nil || v.Linkage != btf.VarStatic {
+	if v := spec.Type(2).Var; v == nil || v.Linkage != btf.VarStatic {
 		t.Errorf("VAR = %+v, want static linkage", v)
 	}
-	if ds := spec.Types[3].DataSec; len(ds) != 1 || ds[0] != (btf.VarSecInfo{Type: 2, Offset: 0, Size: 4}) {
+	if ds := spec.Type(3).DataSec; len(ds) != 1 || ds[0] != (btf.VarSecInfo{Type: 2, Offset: 0, Size: 4}) {
 		t.Errorf("DATASEC variables = %+v, want x at offset 0 of size 4", ds)
 	}
 }
@@ -93,8 +93,8 @@ func TestBtfLayoutProbeBTF(t *testing.T) {
 	if layout := raw[rawBTFHdrLen+16 : rawBTFHdrLen+24]; !bytes.Equal(layout, []byte{0, 0, 0, 0, 4, 0, 0, 0}) {
 		t.Errorf("layout section = %x, want UNKN without payload and INT with 4 bytes", layout)
 	}
-	if len(spec.Types) != 2 || spec.Types[1].Name != "int" {
-		t.Fatalf("types = %+v, want one INT named int", spec.Types)
+	if spec.NumTypes() != 2 || spec.Type(1).Name != "int" {
+		t.Fatalf("types = %+v, want one INT named int", spec.AllTypes())
 	}
 	checkSignedInt32(t, spec, 1)
 }
@@ -268,7 +268,7 @@ func TestSanitizeConversionsLoad(t *testing.T) {
 				t.Fatalf("open: %v", err)
 			}
 			defer BpfObjectClose(obj)
-			for _, typ := range obj.btf.Types {
+			for _, typ := range obj.btf.AllTypes() {
 				switch {
 				case typ.Kind == btf.KindVar, typ.Kind == btf.KindDatasec, typ.Kind == btf.KindFuncProto:
 					seen[typ.Kind.String()]++

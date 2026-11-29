@@ -53,7 +53,7 @@ func TestAddFuncTypes(t *testing.T) {
 func checkAddedTypes(t *testing.T, s *Spec) {
 	t.Helper()
 
-	proto, fn, st, ptr, tag := s.Types[2], s.Types[3], s.Types[4], s.Types[5], s.Types[6]
+	proto, fn, st, ptr, tag := s.Type(2), s.Type(3), s.Type(4), s.Type(5), s.Type(6)
 	if proto.Kind != KindFuncProto || proto.SizeOrType != 1 || len(proto.Params) != 2 ||
 		proto.Params[0] != (Param{NameOff: 14, Name: "x", Type: 1}) ||
 		proto.Params[1] != (Param{NameOff: 5, Name: "ctx", Type: 5}) {

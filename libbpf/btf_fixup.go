@@ -86,12 +86,14 @@ func markBtfStatic(obj *BpfObject) error {
 		if !p.markBtfStatic || !progIsSubprog(obj, p) {
 			continue
 		}
-		for id := 1; id < len(spec.Types); id++ {
-			t := &spec.Types[id]
-			if t.Kind != btf.KindFunc || t.Vlen != btf.FuncGlobal || t.Name != p.name {
+		for id := uint32(1); id < spec.TypeCnt(); id++ {
+			if spec.TypeKind(id) != btf.KindFunc {
 				continue
 			}
-			if err := spec.SetFuncLinkage(uint32(id), btf.FuncStatic); err != nil {
+			if t := spec.Type(id); t.Vlen != btf.FuncGlobal || t.Name != p.name {
+				continue
+			}
+			if err := spec.SetFuncLinkage(id, btf.FuncStatic); err != nil {
 				return err
 			}
 			break
@@ -172,7 +174,7 @@ func fixupFuncInfo(obj *BpfObject, ext *btf.ExtSpec, code *progCode, argCtxTag f
 	}
 
 	// The types the fixup adds are not visited.
-	for id, n := uint32(1), uint32(len(f.spec.Types)); id < n; id++ {
+	for id, n := uint32(1), f.spec.TypeCnt(); id < n; id++ {
 		if err := f.fixTag(id); err != nil {
 			return err
 		}
@@ -184,8 +186,11 @@ func fixupFuncInfo(obj *BpfObject, ext *btf.ExtSpec, code *progCode, argCtxTag f
 // decl tag on a global function the main program calls and the argument
 // needs it. A tag on anything else is skipped.
 func (f *argCtxFixup) fixTag(id uint32) error {
-	tag := &f.spec.Types[id]
-	if tag.Kind != btf.KindDeclTag || tag.Name != argCtxTag || tag.DeclTag == nil {
+	if f.spec.TypeKind(id) != btf.KindDeclTag {
+		return nil
+	}
+	tag := f.spec.Type(id)
+	if tag.Name != argCtxTag || tag.DeclTag == nil {
 		return nil
 	}
 	origFnID, argIdx := tag.SizeOrType, tag.DeclTag.ComponentIdx

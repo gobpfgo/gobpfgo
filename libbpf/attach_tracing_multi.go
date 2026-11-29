@@ -157,16 +157,15 @@ func collectFuncIDsByGlob(prog *BpfProgram, pattern string) ([]uint32, error) {
 // whose names match pattern and that btfTypeIsTraceableFunc accepts.
 func collectBtfFuncIDsByGlob(spec *btf.Spec, pattern string) []uint32 {
 	var ids []uint32
-	for id := uint32(1); ; id++ {
-		t, err := spec.TypeByID(id)
-		if err != nil {
-			return ids
-		}
-		if t.Kind != btf.KindFunc || !globMatch(t.Name, pattern) || !btfTypeIsTraceableFunc(spec, t) {
+	for id, n := uint32(1), spec.TypeCnt(); id < n; id++ {
+		if spec.TypeKind(id) != btf.KindFunc || !globMatch(spec.TypeName(id), pattern) {
 			continue
 		}
-		ids = append(ids, id)
+		if btfTypeIsTraceableFunc(spec, spec.Type(id)) {
+			ids = append(ids, id)
+		}
 	}
+	return ids
 }
 
 // btfTypeIsTraceableFunc reports whether t is a FUNC of spec that a tracing

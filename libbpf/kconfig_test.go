@@ -335,11 +335,11 @@ func TestKconfigOpenErrors(t *testing.T) {
 		errno  syscall.Errno
 		log    string
 	}{
-		{"allocated", func(s *btf.Spec) { s.Types[varID].Var.Linkage = btf.VarGlobalAllocated }, unix.EINVAL, "failed to find BTF for extern"},
-		{"renamed", func(s *btf.Spec) { s.Types[varID].Name = "OTHER" }, unix.ENOENT, "failed to find BTF for extern"},
-		{"no section", func(s *btf.Spec) { s.Types[secID].DataSec[0].Type = 0 }, unix.ENOENT, "section"},
-		{"other section", func(s *btf.Spec) { s.Types[secID].Name = ".extern" }, unix.ENOTSUP, "unrecognized extern section '.extern'"},
-		{"struct", func(s *btf.Spec) { s.Types[varID].SizeOrType = structID }, unix.ENOTSUP, "type is unsupported"},
+		{"allocated", func(s *btf.Spec) { s.Type(varID).Var.Linkage = btf.VarGlobalAllocated }, unix.EINVAL, "failed to find BTF for extern"},
+		{"renamed", func(s *btf.Spec) { s.Type(varID).Name = "OTHER" }, unix.ENOENT, "failed to find BTF for extern"},
+		{"no section", func(s *btf.Spec) { s.Type(secID).DataSec[0].Type = 0 }, unix.ENOENT, "section"},
+		{"other section", func(s *btf.Spec) { s.Type(secID).Name = ".extern" }, unix.ENOTSUP, "unrecognized extern section '.extern'"},
+		{"struct", func(s *btf.Spec) { s.Type(varID).SizeOrType = structID }, unix.ENOTSUP, "type is unsupported"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, err := btf.Parse(obj.elf.BTF, obj.elf.ByteOrder)
@@ -386,10 +386,10 @@ func TestFindKcfgType(t *testing.T) {
 		{Kind: btf.KindFloat, SizeOrType: 8},              // 18
 		{Kind: btf.KindPtr, SizeOrType: 1},                // 19
 	}
-	for i := range types {
-		types[i].ID = uint32(i)
+	spec := btf.NewEmpty(binary.NativeEndian)
+	for _, typ := range types[1:] {
+		spec.Append(typ)
 	}
-	spec := &btf.Spec{Types: types}
 
 	for _, tc := range []struct {
 		id     uint32

@@ -83,9 +83,12 @@ func assignExceptionCb(obj *BpfObject, prog *BpfProgram, declTag func() bool) er
 	}
 
 	spec := obj.btf
-	for id := 1; id < len(spec.Types); id++ {
-		tag := &spec.Types[id]
-		if tag.Kind != btf.KindDeclTag || tag.DeclTag == nil || tag.DeclTag.ComponentIdx != -1 {
+	for id := uint32(1); id < spec.TypeCnt(); id++ {
+		if spec.TypeKind(id) != btf.KindDeclTag {
+			continue
+		}
+		tag := spec.Type(id)
+		if tag.DeclTag == nil || tag.DeclTag.ComponentIdx != -1 {
 			continue
 		}
 		if !strings.HasPrefix(tag.Name, exceptionCbTag) {

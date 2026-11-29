@@ -140,10 +140,10 @@ func TestBpfObjectLoadPreconditions(t *testing.T) {
 
 	obj := openProg(t, "kprobe.bpf.o")
 	obj.attempted = true
-	types := len(obj.btf.Types)
+	types := obj.btf.NumTypes()
 	checkLoadError(t, "attempted object", BpfObjectLoad(obj), "object 'kprobe': "+loadTwiceLog)
-	if len(obj.btf.Types) != types {
-		t.Errorf("BTF has %d types after the refused load, want %d", len(obj.btf.Types), types)
+	if obj.btf.NumTypes() != types {
+		t.Errorf("BTF has %d types after the refused load, want %d", obj.btf.NumTypes(), types)
 	}
 
 	BpfObjectClose(obj)
@@ -169,10 +169,10 @@ func TestBpfObjectLoadRetry(t *testing.T) {
 		t.Fatalf("first load: %v, want the bpf_prog_load EINVAL for the poisoned kfunc call", err)
 	}
 
-	types := len(obj.btf.Types)
+	types := obj.btf.NumTypes()
 	checkLoadError(t, "second load", BpfObjectLoad(obj), loadTwiceLog)
-	if len(obj.btf.Types) != types {
-		t.Errorf("BTF has %d types after the second load, want %d", len(obj.btf.Types), types)
+	if obj.btf.NumTypes() != types {
+		t.Errorf("BTF has %d types after the second load, want %d", obj.btf.NumTypes(), types)
 	}
 	if obj.loaded || obj.btfFD != -1 {
 		t.Errorf("object loaded %v with BTF descriptor %d after the failed loads", obj.loaded, obj.btfFD)

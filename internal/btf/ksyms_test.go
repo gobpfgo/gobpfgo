@@ -114,12 +114,13 @@ func TestParseSplitKernel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseSplit: %v", err)
 	}
-	if split.StartID() != uint32(len(vmlinux.Types)) {
-		t.Fatalf("start ID = %d, want %d", split.StartID(), len(vmlinux.Types))
+	if split.StartID() != uint32(vmlinux.NumTypes()) {
+		t.Fatalf("start ID = %d, want %d", split.StartID(), vmlinux.NumTypes())
 	}
-	for i := 1; i < len(split.Types); i++ {
-		if split.Types[i].ID != split.StartID()+uint32(i)-1 {
-			t.Fatalf("own type %d has ID %d", i, split.Types[i].ID)
+	for i := 1; i < split.NumTypes(); i++ {
+		id := split.StartID() + uint32(i) - 1
+		if got := split.Type(id).ID; got != id {
+			t.Fatalf("own type %d has ID %d, want %d", i, got, id)
 		}
 	}
 }
@@ -135,11 +136,11 @@ func TestAddVar(t *testing.T) {
 	strs := len(spec.Strings)
 
 	id, err := spec.AddVar("dummy", VarGlobalAllocated, 1)
-	if err != nil || id != 2 || spec.Types[id].NameOff != 5 || len(spec.Strings) != strs {
-		t.Fatalf("AddVar(dummy) = %d, %v, name at %d; want 2 reusing offset 5", id, err, spec.Types[id].NameOff)
+	if err != nil || id != 2 || spec.Type(id).NameOff != 5 || len(spec.Strings) != strs {
+		t.Fatalf("AddVar(dummy) = %d, %v, name at %d; want 2 reusing offset 5", id, err, spec.Type(id).NameOff)
 	}
 	id, err = spec.AddVar("fresh", VarStatic, 0)
-	if err != nil || id != 3 || spec.Types[id].NameOff != uint32(strs) {
+	if err != nil || id != 3 || spec.Type(id).NameOff != uint32(strs) {
 		t.Fatalf("AddVar(fresh) = %d, %v, want 3 appended at %d", id, err, strs)
 	}
 
@@ -147,11 +148,11 @@ func TestAddVar(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	if len(reparsed.Types) != 4 || reparsed.Types[1].Name != "int" {
-		t.Fatalf("types = %+v", reparsed.Types)
+	if reparsed.NumTypes() != 4 || reparsed.Type(1).Name != "int" {
+		t.Fatalf("types = %+v", reparsed.AllTypes())
 	}
 	for id, want := range map[int]Type{2: {Name: "dummy", SizeOrType: 1}, 3: {Name: "fresh"}} {
-		got := reparsed.Types[id]
+		got := reparsed.Type(uint32(id))
 		if got.Kind != KindVar || got.Name != want.Name || got.SizeOrType != want.SizeOrType {
 			t.Errorf("type %d = %+v, want VAR %s of type %d", id, got, want.Name, want.SizeOrType)
 		}
@@ -198,9 +199,9 @@ func TestSetters(t *testing.T) {
 		t.Fatalf("Parse: %v", err)
 	}
 	for _, s := range []*Spec{spec, reparsed} {
-		if s.Types[2].SizeOrType != 1 || s.Types[4].Vlen != 1 || s.Types[4].Kind != KindFunc ||
-			s.Types[3].Params[0].Name != "v" || s.Types[5].DataSec[1] != (VarSecInfo{Type: 2, Offset: 4, Size: 4}) {
-			t.Fatalf("types = %+v", s.Types)
+		if s.Type(2).SizeOrType != 1 || s.Type(4).Vlen != 1 || s.Type(4).Kind != KindFunc ||
+			s.Type(3).Params[0].Name != "v" || s.Type(5).DataSec[1] != (VarSecInfo{Type: 2, Offset: 4, Size: 4}) {
+			t.Fatalf("types = %+v", s.AllTypes())
 		}
 	}
 

@@ -161,7 +161,7 @@ func newExtern(spec *btf.Spec, sym objelf.Symbol, symIdx int) (externDesc, error
 	if errno != 0 {
 		return externDesc{}, externError(errno, "failed to find BTF for extern '%s': %v", sym.Name, errno)
 	}
-	t := &spec.Types[btfID]
+	t := spec.Type(btfID)
 	ext := externDesc{
 		symIdx:     symIdx,
 		btfID:      btfID,
@@ -174,7 +174,7 @@ func newExtern(spec *btf.Spec, sym objelf.Symbol, symIdx int) (externDesc, error
 	if errno != 0 {
 		return externDesc{}, externError(errno, "failed to find BTF for extern '%s' [%d] section: %v", sym.Name, btfID, errno)
 	}
-	sec := &spec.Types[ext.secBtfID]
+	sec := spec.Type(ext.secBtfID)
 
 	switch sec.Name {
 	case btf.KconfigSec:
@@ -221,9 +221,12 @@ func newKcfgExtern(spec *btf.Spec, id uint32, name string) (kcfgExtern, error) {
 // EINVAL when that type does not have extern linkage and ENOENT when there is
 // none.
 func findExternBtfID(spec *btf.Spec, name string) (uint32, syscall.Errno) {
-	for id := 1; id < len(spec.Types); id++ {
-		t := &spec.Types[id]
-		if (t.Kind != btf.KindVar && t.Kind != btf.KindFunc) || t.Name != name {
+	for id := uint32(1); id < spec.TypeCnt(); id++ {
+		if kind := spec.TypeKind(id); kind != btf.KindVar && kind != btf.KindFunc {
+			continue
+		}
+		t := spec.Type(id)
+		if t.Name != name {
 			continue
 		}
 		if t.Kind == btf.KindVar && (t.Var == nil || t.Var.Linkage != btf.VarGlobalExtern) {
@@ -232,7 +235,7 @@ func findExternBtfID(spec *btf.Spec, name string) (uint32, syscall.Errno) {
 		if t.Kind == btf.KindFunc && t.Vlen != btfFuncExtern {
 			return 0, unix.EINVAL
 		}
-		return uint32(id), 0
+		return id, 0
 	}
 	return 0, unix.ENOENT
 }
@@ -240,14 +243,13 @@ func findExternBtfID(spec *btf.Spec, name string) (uint32, syscall.Errno) {
 // findExternSecBtfID returns the first DATASEC with a variable of type extID,
 // or ENOENT.
 func findExternSecBtfID(spec *btf.Spec, extID uint32) (uint32, syscall.Errno) {
-	for id := 1; id < len(spec.Types); id++ {
-		t := &spec.Types[id]
-		if t.Kind != btf.KindDatasec {
+	for id := uint32(1); id < spec.TypeCnt(); id++ {
+		if spec.TypeKind(id) != btf.KindDatasec {
 			continue
 		}
-		for _, vsi := range t.DataSec {
+		for _, vsi := range spec.Type(id).DataSec {
 			if vsi.Type == extID {
-				return uint32(id), 0
+				return id, 0
 			}
 		}
 	}
@@ -350,7 +352,7 @@ func layoutKconfig(spec *btf.Spec, secID uint32, externs []externDesc) error {
 		return externError(unix.EINVAL, "%v", err)
 	}
 
-	sec := &spec.Types[secID]
+	sec := spec.Type(secID)
 	for j, vsi := range sec.DataSec {
 		vt, err := spec.TypeByID(vsi.Type)
 		if err != nil {
