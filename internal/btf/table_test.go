@@ -128,6 +128,79 @@ func checkRecordReads(t *testing.T, spec *Spec) {
 	}
 }
 
+// splitWithData parses a module's split BTF with a VAR and a two-variable
+// DATASEC of its own on top of a base with a VAR and a DATASEC, and returns
+// the base, the split spec and a copy of the base blob.
+func splitWithData(t *testing.T) (base, split *Spec, baseRaw []byte) {
+	t.Helper()
+
+	base = buildSpec(t, []Type{
+		{Kind: KindVoid},
+		{NameOff: 1, Kind: KindInt, SizeOrType: 4, Int: &Int{Encoding: 32}},
+		{NameOff: 5, Kind: KindVar, SizeOrType: 1, Var: &Var{Linkage: VarGlobalAllocated}},
+		{NameOff: 14, Kind: KindDatasec, SizeOrType: 4, DataSec: []VarSecInfo{{Type: 2, Size: 4}}},
+	}, "\x00int\x00base_var\x00.data\x00")
+
+	strOff := uint32(len(base.Strings))
+	module, err := NewSpec(binary.LittleEndian, []Type{
+		{Kind: KindVoid},
+		{NameOff: strOff + 1, Kind: KindVar, SizeOrType: 1, Var: &Var{Linkage: VarGlobalAllocated}},
+		{NameOff: strOff + 9, Kind: KindDatasec, SizeOrType: 8, DataSec: []VarSecInfo{{Type: 4, Offset: 4, Size: 4}, {Type: 2, Size: 4}}},
+	}, []byte("\x00mod_var\x00.bss\x00"))
+	if err != nil {
+		t.Fatalf("module NewSpec: %v", err)
+	}
+	split, err = ParseSplit(module.Raw(), binary.LittleEndian, base)
+	if err != nil {
+		t.Fatalf("ParseSplit: %v", err)
+	}
+	return base, split, slices.Clone(base.Raw())
+}
+
+// TestSplitRecordReads checks the kind, name and reference reads of a
+// split spec, which find a base type's record in the base, against the
+// decoded types.
+func TestSplitRecordReads(t *testing.T) {
+	_, split, _ := splitWithData(t)
+	if split.TypeName(2) != "base_var" || split.TypeName(4) != "mod_var" || split.TypeKind(5) != KindDatasec {
+		t.Fatalf("split reads base_var %q, mod_var %q and a %v", split.TypeName(2), split.TypeName(4), split.TypeKind(5))
+	}
+	checkRecordReads(t, split)
+}
+
+// TestSplitSetters checks that the setters refuse to change a split spec,
+// its own types and its base's alike, and leave the base as it was: the
+// spec keeps its blob only to decode its types.
+func TestSplitSetters(t *testing.T) {
+	base, split, baseRaw := splitWithData(t)
+	baseSec := *base.Type(3)
+
+	for name, set := range map[string]func() error{
+		"base VAR linkage":      func() error { return split.SetVarLinkage(2, VarStatic) },
+		"own VAR linkage":       func() error { return split.SetVarLinkage(4, VarStatic) },
+		"base DATASEC size":     func() error { return split.SetDatasecSize(3, 99) },
+		"own DATASEC size":      func() error { return split.SetDatasecSize(5, 99) },
+		"own DATASEC offset":    func() error { return split.SetDatasecVarOffset(5, 0, 8) },
+		"DATASEC order":         split.SortDatasecVars,
+		"DATASEC size fixup":    func() error { return split.FixupDatasecSizes(map[string]uint32{".bss": 16}) },
+		"DATASEC offset fixups": func() error { return split.FixupDatasecOffsets(map[string]uint32{"mod_var": 8}) },
+	} {
+		if err := set(); err == nil {
+			t.Errorf("%s: changed split BTF", name)
+		}
+	}
+
+	if !slices.Equal(base.Raw(), baseRaw) {
+		t.Error("the base blob changed")
+	}
+	if got := base.Type(3); got.SizeOrType != baseSec.SizeOrType || base.Type(2).Var.Linkage != VarGlobalAllocated {
+		t.Errorf("base types changed: DATASEC size %d, VAR linkage %d", got.SizeOrType, base.Type(2).Var.Linkage)
+	}
+	if sec := split.Type(5); sec.SizeOrType != 8 || sec.DataSec[0].Offset != 4 {
+		t.Errorf("own DATASEC = size %d, first offset %d, want 8 and 4 unchanged", sec.SizeOrType, sec.DataSec[0].Offset)
+	}
+}
+
 // TestDecodedTypeChangesAreSeen checks that a change made through the *Type
 // a lookup returned is what later lookups, kind and name reads and Find see.
 func TestDecodedTypeChangesAreSeen(t *testing.T) {
