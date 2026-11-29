@@ -161,7 +161,7 @@ func mmapArena(m *BpfMap) error {
 	mem, err := unix.Mmap(m.fd, 0, arenaMmapSize(m), unix.PROT_READ|unix.PROT_WRITE, unix.MAP_SHARED)
 	if err != nil {
 		errno := errnoFromError(err)
-		return &Error{Op: "mmap", Errno: errno, Log: fmt.Sprintf("map '%s': failed to mmap arena: %s", m.name, errnoText(errno))}
+		return &Error{Op: "mmap", Errno: errno, Log: fmt.Sprintf("map '%s': failed to mmap arena: %s", m.name, libbpfErrstr(errno))}
 	}
 	m.mmaped = mem
 	if obj := m.obj; obj != nil && obj.arenaData != nil {
@@ -170,15 +170,6 @@ func mmapArena(m *BpfMap) error {
 		m.initialValue = nil
 	}
 	return nil
-}
-
-// errnoText formats errno as libbpf's errstr does: the negated name, such
-// as -ENOMEM, or the negated number when the name is unknown.
-func errnoText(errno unix.Errno) string {
-	if name := unix.ErrnoName(errno); name != "" {
-		return "-" + name
-	}
-	return fmt.Sprintf("%d", -int(errno))
 }
 
 // unmapArena releases the arena mapping of every map of maps that has one.

@@ -34,6 +34,7 @@ int oracle_attach(const char *path);
 int oracle_dump(const char *path);
 int oracle_dump_decl(const char *path);
 int oracle_dump_decl_strip(const char *path);
+int oracle_dump_data(const char *path);
 int oracle_ringbuf(const char *path);
 int oracle_perfbuf(const char *path);
 int oracle_probe(void);

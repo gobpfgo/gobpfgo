@@ -465,6 +465,10 @@ func TestBpfLinkPin(t *testing.T) {
 	}
 }
 
+// TestBpfLinkUpdateProgram tries to update a tracepoint link to another
+// program. The kernel updates only some link types, XDP among them, which
+// TestBpfLinkUpdateProgramXDP covers; it refuses a tracepoint's perf link,
+// and the test then skips.
 func TestBpfLinkUpdateProgram(t *testing.T) {
 	first := loadTestObject(t, "../testdata/progs/tracepoint.bpf.o")
 	defer BpfObjectClose(first)
@@ -493,7 +497,7 @@ func TestBpfLinkUpdateProgram(t *testing.T) {
 
 	if err := BpfLinkUpdateProgram(link, alt); err != nil {
 		if isAttachUnsupported(err) {
-			t.Skipf("link update is not supported by this kernel: %v", err)
+			t.Skipf("the kernel does not update a tracepoint link: %v", err)
 		}
 		t.Fatalf("update program: %v", err)
 	}

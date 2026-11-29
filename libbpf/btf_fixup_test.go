@@ -335,7 +335,8 @@ func runArgCtxFixup(t *testing.T, spec *btf.Spec, ext *btf.ExtSpec, progName str
 // context struct, a tag on a static function, on an argument out of range,
 // on the function itself or on a FUNC_PROTO, a tag with another name, a
 // subprogram the program does not call, a scalar argument, which libbpf only
-// warns about, and a pointer to the program's context struct already.
+// warns about, and a pointer to the program's context struct already. Only
+// the scalar argument prints libbpf's warning.
 func TestArgCtxFixupSkips(t *testing.T) {
 	setTag := func(f func(tag *btf.Type)) func([]btf.Type) []btf.Type {
 		return func(types []btf.Type) []btf.Type {
@@ -350,6 +351,7 @@ func TestArgCtxFixupSkips(t *testing.T) {
 		funcInfo  []byte
 		noExt     bool
 		supported bool
+		warning   string
 	}{
 		{name: "no .BTF.ext", noExt: true},
 		{name: "no function records", funcInfo: []byte{}},
@@ -364,7 +366,8 @@ func TestArgCtxFixupSkips(t *testing.T) {
 		{name: "tag on a FUNC_PROTO", edit: setTag(func(tag *btf.Type) { tag.SizeOrType = argCtxSubProto })},
 		{name: "other tag", edit: setTag(func(tag *btf.Type) { tag.NameOff = argCtxOff["arg:other"] })},
 		{name: "not called", funcInfo: funcInfoRecords([2]uint32{0, 4})},
-		{name: "scalar argument", edit: setTag(func(tag *btf.Type) { tag.DeclTag.ComponentIdx = 0 })},
+		{name: "scalar argument", edit: setTag(func(tag *btf.Type) { tag.DeclTag.ComponentIdx = 0 }),
+			warning: "libbpf: prog 'prog': subprog 'sub' arg#0 is expected to be of `struct bpf_user_pt_regs_t *` type\n"},
 		{name: "context struct pointer", progType: BPF_PROG_TYPE_SCHED_CLS, edit: func(types []btf.Type) []btf.Type {
 			skb, ptr := uint32(len(types)), uint32(len(types)+1)
 			types[argCtxSubProto].Params[1].Type = ptr
@@ -388,9 +391,19 @@ func TestArgCtxFixupSkips(t *testing.T) {
 			}
 			raw := bytes.Clone(spec.Raw())
 
-			got := runArgCtxFixup(t, spec, ext, "prog", progType, funcInfo, func() bool { return tt.supported })
+			var got []byte
+			msgs := capturePrints(t, func() {
+				got = runArgCtxFixup(t, spec, ext, "prog", progType, funcInfo, func() bool { return tt.supported })
+			})
 			if !bytes.Equal(spec.Raw(), raw) || !bytes.Equal(got, funcInfo) {
 				t.Errorf("the fixup changed the BTF or the records %x", got)
+			}
+			var want []printedMsg
+			if tt.warning != "" {
+				want = []printedMsg{{LIBBPF_WARN, tt.warning}}
+			}
+			if !slices.Equal(msgs, want) {
+				t.Errorf("printed %v, want %v", msgs, want)
 			}
 		})
 	}
@@ -523,41 +536,57 @@ func TestNeedFuncArgTypeFixup(t *testing.T) {
 	}, strs)
 	ptRegs := userPtRegsStruct() == "pt_regs"
 
+	// warn is whether libbpf warns that the argument is not a context
+	// pointer: every case without the fixup but a pointer to the context
+	// struct itself.
 	tests := []struct {
 		progType BpfProgType
 		argType  uint32
 		want     bool
+		warn     bool
 	}{
-		{BPF_PROG_TYPE_KPROBE, 10, true},
-		{BPF_PROG_TYPE_KPROBE, 11, true},
-		{BPF_PROG_TYPE_KPROBE, 12, true},
-		{BPF_PROG_TYPE_KPROBE, 14, true},
-		{BPF_PROG_TYPE_KPROBE, 16, false},
-		{BPF_PROG_TYPE_KPROBE, 15, true},
-		{BPF_PROG_TYPE_KPROBE, 17, true},
-		{BPF_PROG_TYPE_KPROBE, 18, false},
-		{BPF_PROG_TYPE_KPROBE, 19, false},
-		{BPF_PROG_TYPE_KPROBE, 22, false},
-		{BPF_PROG_TYPE_KPROBE, 1, false},
-		{BPF_PROG_TYPE_PERF_EVENT, 10, true},
-		{BPF_PROG_TYPE_PERF_EVENT, 24, false},
-		{BPF_PROG_TYPE_PERF_EVENT, 15, ptRegs},
-		{BPF_PROG_TYPE_PERF_EVENT, 17, ptRegs},
-		{BPF_PROG_TYPE_PERF_EVENT, 18, !ptRegs},
-		{BPF_PROG_TYPE_RAW_TRACEPOINT, 19, true},
-		{BPF_PROG_TYPE_RAW_TRACEPOINT, 20, false},
-		{BPF_PROG_TYPE_RAW_TRACEPOINT_WRITABLE, 19, true},
-		{BPF_PROG_TYPE_RAW_TRACEPOINT, 10, true},
-		{BPF_PROG_TYPE_SCHED_CLS, 21, false},
-		{BPF_PROG_TYPE_SCHED_CLS, 15, false},
-		{BPF_PROG_TYPE_SCHED_CLS, 19, false},
-		{BPF_PROG_TYPE_XDP, 21, false},
-		{BPF_PROG_TYPE_XDP, 10, true},
+		{BPF_PROG_TYPE_KPROBE, 10, true, false},
+		{BPF_PROG_TYPE_KPROBE, 11, true, false},
+		{BPF_PROG_TYPE_KPROBE, 12, true, false},
+		{BPF_PROG_TYPE_KPROBE, 14, true, false},
+		{BPF_PROG_TYPE_KPROBE, 16, false, false},
+		{BPF_PROG_TYPE_KPROBE, 15, true, false},
+		{BPF_PROG_TYPE_KPROBE, 17, true, false},
+		{BPF_PROG_TYPE_KPROBE, 18, false, true},
+		{BPF_PROG_TYPE_KPROBE, 19, false, true},
+		{BPF_PROG_TYPE_KPROBE, 22, false, true},
+		{BPF_PROG_TYPE_KPROBE, 1, false, true},
+		{BPF_PROG_TYPE_PERF_EVENT, 10, true, false},
+		{BPF_PROG_TYPE_PERF_EVENT, 24, false, false},
+		{BPF_PROG_TYPE_PERF_EVENT, 15, ptRegs, !ptRegs},
+		{BPF_PROG_TYPE_PERF_EVENT, 17, ptRegs, !ptRegs},
+		{BPF_PROG_TYPE_PERF_EVENT, 18, !ptRegs, ptRegs},
+		{BPF_PROG_TYPE_RAW_TRACEPOINT, 19, true, false},
+		{BPF_PROG_TYPE_RAW_TRACEPOINT, 20, false, true},
+		{BPF_PROG_TYPE_RAW_TRACEPOINT_WRITABLE, 19, true, false},
+		{BPF_PROG_TYPE_RAW_TRACEPOINT, 10, true, false},
+		{BPF_PROG_TYPE_SCHED_CLS, 21, false, false},
+		{BPF_PROG_TYPE_SCHED_CLS, 15, false, true},
+		{BPF_PROG_TYPE_SCHED_CLS, 19, false, true},
+		{BPF_PROG_TYPE_XDP, 21, false, true},
+		{BPF_PROG_TYPE_XDP, 10, true, false},
 	}
 	for _, tt := range tests {
 		ctxName := progCtxName(tt.progType)
-		if got := needFuncArgTypeFixup(spec, tt.progType, tt.argType, ctxName); got != tt.want {
+		prog := &BpfProgram{name: "main_prog", progType: tt.progType}
+		var got bool
+		msgs := capturePrints(t, func() {
+			got = needFuncArgTypeFixup(spec, prog, "callee", 2, tt.argType, ctxName)
+		})
+		if got != tt.want {
 			t.Errorf("program type %d, argument type %d, context %s: %v, want %v", tt.progType, tt.argType, ctxName, got, tt.want)
+		}
+		var want []printedMsg
+		if tt.warn {
+			want = []printedMsg{{LIBBPF_WARN, "libbpf: prog 'main_prog': subprog 'callee' arg#2 is expected to be of `struct " + ctxName + " *` type\n"}}
+		}
+		if !slices.Equal(msgs, want) {
+			t.Errorf("program type %d, argument type %d: printed %v, want %v", tt.progType, tt.argType, msgs, want)
 		}
 	}
 }

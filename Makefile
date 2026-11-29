@@ -2,7 +2,7 @@
 
 CLANG_FORMAT ?= clang-format
 C_SRCS := bench/bench.c oracle/main.c oracle/json.c oracle/oracle.c oracle/layout.c \
-	oracle/attr.c oracle/open.c oracle/load.c oracle/attach.c oracle/dump.c \
+	oracle/attr.c oracle/open.c oracle/load.c oracle/attach.c oracle/dump.c oracle/dump_data.c \
 	oracle/ringbuf.c oracle/perfbuf.c oracle/probe.c oracle/linker.c \
 	oracle/dedup.c oracle/core.c oracle/linfo.c oracle/zip.c oracle/usdt.c \
 	oracle/usdt_notes.c oracle/kconfig.c oracle/subprog.c oracle/sanitize.c \
@@ -56,7 +56,8 @@ C_SRCS := bench/bench.c oracle/main.c oracle/json.c oracle/oracle.c oracle/layou
 	testdata/progs/btf_custom.bpf.c testdata/progs/core_custom_target.c \
 	testdata/progs/arena.bpf.c testdata/progs/arena_no_map.bpf.c \
 	testdata/progs/arena_two_maps.bpf.c testdata/progs/arena_bad_reloc.bpf.c \
-	testdata/progs/arena_small.bpf.c testdata/progs/arena_named.bpf.c
+	testdata/progs/arena_small.bpf.c testdata/progs/arena_named.bpf.c \
+	testdata/progs/dump_data.bpf.c testdata/progs/xdp_update.bpf.c
 C_HDRS := oracle/json.h oracle/oracle.h oracle/usdt_notes.h \
 	testdata/progs/module_target.h testdata/progs/tcp_cc.h
 

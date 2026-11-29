@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -292,9 +293,12 @@ func TestCreateMapRetryWithoutBTF(t *testing.T) {
 		t.Fatalf(".percpu BTF ids = %d/%d, want no key and a DATASEC value", BpfMapBtfKeyTypeID(m), valueID)
 	}
 	obj.attempted = true // as BpfObjectLoad marks the object before it creates the maps
-	if err := createMap(m, btfFD); err != nil {
-		t.Fatalf("create .percpu: %v", err)
+	var createErr error
+	msgs := capturePrints(t, func() { createErr = createMap(m, btfFD) })
+	if createErr != nil {
+		t.Fatalf("create .percpu: %v", createErr)
 	}
+	checkRetryWarning(t, m, msgs, !featPercpuData.supported())
 
 	info, err := sys.MapInfoByFD(BpfMapFD(m))
 	if err != nil {
@@ -311,4 +315,22 @@ func TestCreateMapRetryWithoutBTF(t *testing.T) {
 		t.Errorf("kernel .percpu BTF ids = %d/%d, want 0/%d", info.BtfKeyTypeID, info.BtfValueTypeID, wantID)
 	}
 	checkPercpuSlots(t, ".percpu", lookupPercpu(t, m), percpuImage(".percpu"))
+}
+
+// checkRetryWarning requires msgs to be libbpf's one warning that the
+// creation of m with BTF failed and is retried without it, with the errno
+// as libbpf names it, when retried is set, and no message otherwise.
+func checkRetryWarning(t *testing.T, m *BpfMap, msgs []printedMsg, retried bool) {
+	t.Helper()
+
+	if !retried {
+		if len(msgs) != 0 {
+			t.Errorf("printed %v without a retry", msgs)
+		}
+		return
+	}
+	pattern := regexp.MustCompile(`^libbpf: Error in bpf_create_map_xattr\(` + regexp.QuoteMeta(m.name) + `\): -E[A-Z0-9]+\. Retrying without BTF\.\n$`)
+	if len(msgs) != 1 || msgs[0].Level != LIBBPF_WARN || !pattern.MatchString(msgs[0].Msg) {
+		t.Errorf("printed %v, want one warning matching %s", msgs, pattern)
+	}
 }

@@ -205,7 +205,7 @@ func (f *argCtxFixup) fixTag(id uint32) error {
 	if argIdx < 0 || int(argIdx) >= len(proto.Params) {
 		return nil
 	}
-	if !needFuncArgTypeFixup(f.spec, f.prog.progType, proto.Params[argIdx].Type, f.ctxName) {
+	if !needFuncArgTypeFixup(f.spec, f.prog, fn.Name, int(argIdx), proto.Params[argIdx].Type, f.ctxName) {
 		return nil
 	}
 
@@ -262,16 +262,22 @@ func (f *argCtxFixup) setRecTypeID(rec int, typeID uint32) {
 	binary.NativeEndian.PutUint32(f.funcInfo[rec*btf.FuncInfoMinSize+bpfFuncInfoOffTypeID:], typeID)
 }
 
-// needFuncArgTypeFixup reports whether the argument type argTypeID of a
-// global function must become a pointer to ctxName, the context struct of
-// progType, for the verifier to take it as the context. A void pointer
-// needs it. A pointer to ctxName does not. A kprobe's struct pt_regs
-// pointer, a perf_event's pointer to the architecture's register struct and
-// a raw tracepoint's 64-bit integer pointer need it. Any other type is left
-// alone; libbpf only warns that it is not a context pointer.
-func needFuncArgTypeFixup(spec *btf.Spec, progType BpfProgType, argTypeID uint32, ctxName string) bool {
+// needFuncArgTypeFixup reports whether argument argIdx of the global
+// function subprogName, of type argTypeID, must become a pointer to ctxName,
+// the context struct of prog's type, for the verifier to take it as the
+// context. A void pointer needs it. A pointer to ctxName does not. A
+// kprobe's struct pt_regs pointer, a perf_event's pointer to the
+// architecture's register struct and a raw tracepoint's 64-bit integer
+// pointer need it. Any other type is left alone with a warning that it is
+// not a context pointer.
+func needFuncArgTypeFixup(spec *btf.Spec, prog *BpfProgram, subprogName string, argIdx int, argTypeID uint32, ctxName string) bool {
+	progType := prog.progType
 	t, _ := skipModsAndTypedefs(spec, argTypeID)
-	if t == nil || t.Kind != btf.KindPtr {
+	if t == nil {
+		return false
+	}
+	if t.Kind != btf.KindPtr {
+		warnArgCtxType(prog, subprogName, argIdx, ctxName)
 		return false
 	}
 
@@ -303,13 +309,26 @@ func needFuncArgTypeFixup(spec *btf.Spec, progType BpfProgType, argTypeID uint32
 
 	switch progType {
 	case BPF_PROG_TYPE_KPROBE:
-		return isStruct && t.Name == "pt_regs"
+		if isStruct && t.Name == "pt_regs" {
+			return true
+		}
 	case BPF_PROG_TYPE_PERF_EVENT:
-		return isStruct && t.Name == userPtRegsStruct()
+		if isStruct && t.Name == userPtRegsStruct() {
+			return true
+		}
 	case BPF_PROG_TYPE_RAW_TRACEPOINT, BPF_PROG_TYPE_RAW_TRACEPOINT_WRITABLE:
-		return t.Kind == btf.KindInt && t.SizeOrType == 8
+		if t.Kind == btf.KindInt && t.SizeOrType == 8 {
+			return true
+		}
 	}
+	warnArgCtxType(prog, subprogName, argIdx, ctxName)
 	return false
+}
+
+// warnArgCtxType warns that the arg:ctx argument argIdx of subprogName,
+// called by prog, is not a pointer to the context struct ctxName.
+func warnArgCtxType(prog *BpfProgram, subprogName string, argIdx int, ctxName string) {
+	prWarn("prog '%s': subprog '%s' arg#%d is expected to be of `struct %s *` type\n", prog.name, subprogName, argIdx, ctxName)
 }
 
 // isBtfMod reports whether t is a type modifier: volatile, const, restrict
