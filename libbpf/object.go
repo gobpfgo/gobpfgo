@@ -37,8 +37,10 @@ type BpfObject struct {
 	closed   bool
 
 	// state is where the object is in its lifetime, as objState
-	// describes.
-	state objState
+	// describes. loadFailed is set when the prepare or the load failed,
+	// which leaves the object loaded with its descriptors closed.
+	state      objState
+	loadFailed bool
 
 	// hasManualProgs is set by the prepare when a program is MANUAL. The
 	// load then keeps the kernel BTFs and the kfunc descriptor array for

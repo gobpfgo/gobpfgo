@@ -50,8 +50,8 @@ type BpfProgram struct {
 	// BpfProgramAttach attaches it through that entry only. loadCode is the
 	// code the prepare relocated for a program that is not DISABLED, with
 	// its function and line records; BpfObjectLoad loads it, or
-	// BpfProgramLoad for a MANUAL program, which keeps it after the
-	// object load.
+	// BpfProgramLoad for a MANUAL program, and BpfProgramClone sends its
+	// records. It stays until BpfObjectClose or a failed prepare or load.
 	sectionName  string
 	loadStrategy BpfProgLoadStrategy
 	secDef       *secDef

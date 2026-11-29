@@ -490,8 +490,8 @@ func TestLayoutArena(t *testing.T) {
 // TestBindArena checks the arena binding of a program load: the ARENA map
 // takes slot 0 of the object's fd array, kfunc slots stay, and the count is
 // the array's length; nothing is bound without an ARENA map, which skips
-// the probe, without fd_array_cnt, or for a map the load does not create or
-// that has no descriptor.
+// the probe, without fd_array_cnt, for a map the load does not create or
+// that has no descriptor, or for a program loaded for an interface.
 func TestBindArena(t *testing.T) {
 	probed := false
 	plain := openProg(t, "kprobe.bpf.o")
@@ -508,12 +508,14 @@ func TestBindArena(t *testing.T) {
 		fdArrayCnt bool
 		autocreate bool
 		fd         int
+		ifindex    uint32
 		fdArray    []int32
 		want       []int32
 	}{
 		{name: "no fd_array_cnt", autocreate: true, fd: m.fd},
 		{name: "not created", fdArrayCnt: true, fd: m.fd},
 		{name: "no descriptor", fdArrayCnt: true, autocreate: true, fd: -1},
+		{name: "interface", fdArrayCnt: true, autocreate: true, fd: m.fd, ifindex: 1},
 		{name: "bound", fdArrayCnt: true, autocreate: true, fd: m.fd, want: []int32{int32(m.fd)}},
 		{name: "kfunc slots", fdArrayCnt: true, autocreate: true, fd: m.fd, fdArray: []int32{0, 77}, want: []int32{int32(m.fd), 77}},
 	} {
@@ -522,7 +524,7 @@ func TestBindArena(t *testing.T) {
 			defer func() { m.fd, m.autocreate, obj.fdArray = fd, autocreate, nil }()
 			m.fd, m.autocreate, obj.fdArray = tc.fd, tc.autocreate, tc.fdArray
 
-			attr := &sys.ProgLoadAttr{}
+			attr := &sys.ProgLoadAttr{ProgIfindex: tc.ifindex}
 			bindArena(obj, attr, func() bool { return tc.fdArrayCnt })
 			wantCnt := uint32(len(tc.want))
 			if tc.want == nil {
