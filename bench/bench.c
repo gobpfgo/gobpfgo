@@ -16,6 +16,7 @@
 
 #include <errno.h>
 #include <limits.h>
+#include <malloc.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -45,6 +46,7 @@
 #define LOAD_ITERS 200
 #define MAP_ITERS 200000
 #define BTF_PARSE_ITERS 20
+#define BTF_ACCESS_STRIDE 16
 #define BTF_DEDUP_ITERS 3
 #define LINKER_ITERS 200
 #define ATTACH_ITERS 50
@@ -226,6 +228,112 @@ static int btf_parse_op(void *ctx) {
 	return 0;
 }
 
+/* btf_access_sum is what one btf_parse_access_op read: the bytes of the
+ * names of the types it looked up, the sum of their sizes, and how many of
+ * its two lookups by name found a type. libbpf/bench_test.go reports the same
+ * values.
+ */
+struct btf_access_sum {
+	__u64 names;
+	__u64 sizes;
+	int found;
+};
+
+struct btf_access_ctx {
+	const char *path;
+	struct btf_access_sum sum;
+};
+
+/* access_sized_kind reports whether btf_parse_access_op asks for the size of
+ * a type of kind: the kinds that have a size, and the modifiers and arrays
+ * that lead to one.
+ */
+static bool access_sized_kind(int kind) {
+	switch (kind) {
+	case BTF_KIND_INT:
+	case BTF_KIND_PTR:
+	case BTF_KIND_ARRAY:
+	case BTF_KIND_STRUCT:
+	case BTF_KIND_UNION:
+	case BTF_KIND_ENUM:
+	case BTF_KIND_ENUM64:
+	case BTF_KIND_FLOAT:
+	case BTF_KIND_TYPEDEF:
+	case BTF_KIND_VOLATILE:
+	case BTF_KIND_CONST:
+	case BTF_KIND_RESTRICT:
+	case BTF_KIND_TYPE_TAG:
+		return true;
+	}
+	return false;
+}
+
+/* btf_access reads btf the way benchAccess in libbpf/bench_test.go does: the
+ * type count, every BTF_ACCESS_STRIDE-th type from ID 1 with its name and,
+ * for a kind that has a size, the size btf__resolve_size gives, and two
+ * lookups by name and kind, DUMP_TYPE as a struct and KPROBE_FUNC as a
+ * function.
+ */
+static struct btf_access_sum btf_access(const struct btf *btf) {
+	struct btf_access_sum sum = {0};
+	const struct btf_type *t;
+	__u32 id, n;
+	__s64 size;
+
+	n = btf__type_cnt(btf);
+	for (id = 1; id < n; id += BTF_ACCESS_STRIDE) {
+		t = btf__type_by_id(btf, id);
+		sum.names += strlen(btf__name_by_offset(btf, t->name_off));
+		if (!access_sized_kind(btf_kind(t)))
+			continue;
+		size = btf__resolve_size(btf, id);
+		if (size >= 0)
+			sum.sizes += size;
+	}
+	sum.found += btf__find_by_name_kind(btf, DUMP_TYPE, BTF_KIND_STRUCT) > 0;
+	sum.found += btf__find_by_name_kind(btf, KPROBE_FUNC, BTF_KIND_FUNC) > 0;
+	return sum;
+}
+
+static int btf_parse_access_op(void *ctx) {
+	struct btf_access_ctx *c = ctx;
+	struct btf *btf;
+
+	btf = btf__parse(c->path, NULL);
+	if (!btf)
+		return neg_errno();
+	c->sum = btf_access(btf);
+	btf__free(btf);
+	return 0;
+}
+
+/* heap_in_use is the malloc heap in use: the arena bytes and the mmapped
+ * chunks.
+ */
+static size_t heap_in_use(void) {
+	struct mallinfo2 mi = mallinfo2();
+
+	return mi.uordblks + mi.hblkhd;
+}
+
+/* print_live_heap parses path, with the btf_access reads when access is set,
+ * and prints on stderr the malloc heap the table keeps in use, as the Go
+ * benchmarks report live-B.
+ */
+static int print_live_heap(const char *name, const char *path, bool access) {
+	size_t before = heap_in_use();
+	struct btf *btf;
+
+	btf = btf__parse(path, NULL);
+	if (!btf)
+		return neg_errno();
+	if (access)
+		btf_access(btf);
+	fprintf(stderr, "%s %s live bytes %zu\n", name, path, heap_in_use() - before);
+	btf__free(btf);
+	return 0;
+}
+
 /* bench_btf_dedup parses path untimed in every iteration and times only
  * btf__dedup on the parsed table, the way the Go benchmark stops its timer
  * around BtfParse.
@@ -256,10 +364,28 @@ static int bench_btf_dedup(const char *path) {
 	return 0;
 }
 
+/* bench_btf_parse_access times btf_parse_access_op and prints what it read
+ * on stderr.
+ */
+static int bench_btf_parse_access(const char *path) {
+	struct btf_access_ctx c = {.path = path};
+	int err;
+
+	err = run_bench("btf-parse-access", BTF_PARSE_ITERS, btf_parse_access_op, &c);
+	if (err)
+		return err;
+	fprintf(stderr, "btf-parse-access %s name bytes %llu size sum %llu found %d\n", path, (unsigned long long)c.sum.names, (unsigned long long)c.sum.sizes, c.sum.found);
+	return print_live_heap("btf-parse-access", path, true);
+}
+
 static int bench_btf(const char *path) {
 	int err;
 
 	err = finish("btf-parse", run_bench("btf-parse", BTF_PARSE_ITERS, btf_parse_op, (void *)path), false);
+	if (!err)
+		err = finish("btf-parse", print_live_heap("btf-parse", path, false), false);
+	if (!err)
+		err = finish("btf-parse-access", bench_btf_parse_access(path), false);
 	if (err)
 		return err;
 	return finish("btf-dedup", bench_btf_dedup(path), false);

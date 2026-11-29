@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -186,7 +187,7 @@ func BenchmarkMapUpdateElem(b *testing.B) {
 }
 
 // BenchmarkBtfParse parses and frees benchBTFPath, as the btf-parse line of
-// `bench btf` does.
+// `bench btf` does. It reports the heap one parsed table keeps alive.
 func BenchmarkBtfParse(b *testing.B) {
 	path := benchBTFPath()
 	b.SetBytes(benchFileSize(b, path))
@@ -198,6 +199,117 @@ func BenchmarkBtfParse(b *testing.B) {
 		BtfFree(table)
 		return nil
 	})
+	b.ReportMetric(float64(benchLiveHeap(b, func() (*Btf, error) { return BtfParse(path) })), "live-B")
+}
+
+// BenchmarkBtfParseAccess parses benchBTFPath, reads it with benchAccess and
+// frees it, as the btf-parse-access line of `bench btf` does. It reports
+// what benchAccess read, which bench.c prints on stderr, and the heap one
+// table keeps alive after the access.
+func BenchmarkBtfParseAccess(b *testing.B) {
+	path := benchBTFPath()
+	b.SetBytes(benchFileSize(b, path))
+
+	var sum benchAccessSum
+	parseAccess := func() (*Btf, error) {
+		table, err := BtfParse(path)
+		if err != nil {
+			return nil, err
+		}
+		sum, err = benchAccess(table)
+		return table, err
+	}
+	benchRun(b, false, func() error {
+		table, err := parseAccess()
+		BtfFree(table)
+		return err
+	})
+	live := benchLiveHeap(b, parseAccess)
+	b.ReportMetric(float64(sum.names), "name-bytes")
+	b.ReportMetric(float64(sum.sizes), "size-sum")
+	b.ReportMetric(float64(sum.found), "found")
+	b.ReportMetric(float64(live), "live-B")
+}
+
+// benchAccessStride is the distance between the type IDs benchAccess reads,
+// BTF_ACCESS_STRIDE in bench.c.
+const benchAccessStride = 16
+
+// benchAccessSum is what one benchAccess call read: the bytes of the names
+// of the types it looked up, the sum of their sizes, and how many of its two
+// lookups by name found a type.
+type benchAccessSum struct {
+	names, sizes uint64
+	found        int
+}
+
+// benchAccess reads table the way btf_parse_access_op in bench.c does: the
+// type count, every benchAccessStride-th type from ID 1 with its name and,
+// for a kind that has a size, the size SizeOf resolves, and two lookups by
+// name and kind, benchDumpType as a struct and benchKprobeFunc as a function.
+func benchAccess(table *Btf) (benchAccessSum, error) {
+	var sum benchAccessSum
+	spec := table.spec
+	n := uint32(BtfTypeCnt(table))
+	for id := uint32(1); id < n; id += benchAccessStride {
+		t, err := spec.TypeByID(id)
+		if err != nil {
+			return sum, err
+		}
+		sum.names += uint64(len(t.Name))
+		if !benchSizedKind(t.Kind) {
+			continue
+		}
+		if size, err := spec.SizeOf(id); err == nil {
+			sum.sizes += uint64(size)
+		}
+	}
+	for _, find := range []struct {
+		name string
+		kind btf.Kind
+	}{{benchDumpType, btf.KindStruct}, {benchKprobeFunc, btf.KindFunc}} {
+		if spec.Find(find.name, find.kind) != nil {
+			sum.found++
+		}
+	}
+	return sum, nil
+}
+
+// benchSizedKind reports whether benchAccess asks for the size of a type of
+// kind: the kinds that have a size, and the modifiers and arrays that lead
+// to one.
+func benchSizedKind(kind btf.Kind) bool {
+	switch kind {
+	case btf.KindInt, btf.KindPtr, btf.KindArray, btf.KindStruct, btf.KindUnion, btf.KindEnum,
+		btf.KindEnum64, btf.KindFloat, btf.KindTypedef, btf.KindVolatile, btf.KindConst,
+		btf.KindRestrict, btf.KindTypeTag:
+		return true
+	}
+	return false
+}
+
+// benchLiveHeap returns the heap bytes that the table op returns keeps
+// alive: the heap in use after a collection, op and another collection,
+// less the heap in use after the first collection. It stops b's timer.
+func benchLiveHeap(b *testing.B, op func() (*Btf, error)) uint64 {
+	b.Helper()
+	b.StopTimer()
+
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	table, err := op()
+	if err != nil {
+		b.Fatal(err)
+	}
+	runtime.GC()
+	runtime.ReadMemStats(&after)
+	runtime.KeepAlive(table)
+	BtfFree(table)
+	if after.HeapAlloc < before.HeapAlloc {
+		return 0
+	}
+	return after.HeapAlloc - before.HeapAlloc
 }
 
 // BenchmarkBtfDedup dedups benchBTFPath, as the btf-dedup line of `bench btf`
