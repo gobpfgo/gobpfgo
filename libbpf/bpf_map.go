@@ -40,9 +40,18 @@ type BpfMap struct {
 	mapFlags       uint32
 	btfKeyTypeID   uint32
 	btfValueTypeID uint32
-	pinPath        string
-	pinned         bool
-	reused         bool
+
+	// numaNode and mapExtra go to BPF_MAP_CREATE, except an ARENA map's
+	// mapExtra. pinning is the definition's pinning member, which the
+	// linker compares; the open turns LIBBPF_PIN_BY_NAME into pinPath,
+	// which the load reuses a map at, or pins the map at after it creates
+	// it. pinned is set while the map is pinned at pinPath.
+	numaNode uint32
+	mapExtra uint64
+	pinning  uint32
+	pinPath  string
+	pinned   bool
+	reused   bool
 
 	// autocreate is set when the load creates the map; the open sets it
 	// and BpfMapSetAutocreate changes it. The load clears it for a map the
@@ -273,8 +282,10 @@ func BpfMapSetAutocreate(m *BpfMap, autocreate bool) error {
 	return nil
 }
 
-// BpfMapPinPath returns the pin path set on the map, or an empty string. The
-// path is empty at open time unless the map definition or the caller set it.
+// BpfMapPinPath returns the pin path set on the map, or an empty string.
+// After the open it is the path a LIBBPF_PIN_BY_NAME definition gives the
+// map under BpfObjectOpenOpts.PinRootPath, and empty for any other map;
+// BpfMapSetPinPath and BpfMapPin change it.
 func BpfMapPinPath(m *BpfMap) string {
 	if m == nil {
 		return ""

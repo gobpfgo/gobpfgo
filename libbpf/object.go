@@ -121,10 +121,15 @@ type BpfObjectOpenOpts struct {
 	// ObjectName overrides the object name. When nil, the name comes from
 	// the file basename up to the first dot.
 	ObjectName *string
-	// RelaxedMaps allows extra map definition fields. The current parser is
-	// strict.
+	// RelaxedMaps has no effect: the parser ignores map definition
+	// members it does not know, as libbpf does only with relaxed_maps.
 	RelaxedMaps bool
-	// PinRootPath is the base directory for maps that request pinning.
+	// PinRootPath is the directory under which a map whose definition
+	// asks for LIBBPF_PIN_BY_NAME gets its pin path at open: PinRootPath,
+	// a slash and the map name, with nothing cleaned or replaced. When it
+	// is nil the directory is /sys/fs/bpf. BpfObjectLoad takes the map
+	// pinned at that path, or pins the map it creates there. A pin path
+	// of PATH_MAX bytes or more fails the open with ENAMETOOLONG.
 	PinRootPath *string
 
 	// Kconfig is extra kernel config text for the CONFIG_ externs of the
@@ -184,8 +189,12 @@ func NewBpfObjectOpenOpts() *BpfObjectOpenOpts {
 // map definition without a type is EINVAL; a values member, which only an
 // array or hash of maps or a program array may have, as its last member,
 // is EINVAL in the wrong place or of the wrong type and EOPNOTSUPP in
-// another type of map or in an inner map's definition; these refusals
-// carry libbpf's message.
+// another type of map or in an inner map's definition; a pinning member
+// other than LIBBPF_PIN_NONE or LIBBPF_PIN_BY_NAME, or in an inner map's
+// definition, and a numa_node or map_extra member of the wrong shape, are
+// EINVAL; these refusals carry libbpf's message. A map whose definition
+// asks for LIBBPF_PIN_BY_NAME gets its pin path, as
+// BpfObjectOpenOpts.PinRootPath describes.
 //
 // Global __arena variables, which clang puts in the .addr_space.1 section,
 // become the initial value of the object's ARENA map. The .maps section may
@@ -281,7 +290,7 @@ func openBytes(path string, data []byte, name string, opts *BpfObjectOpenOpts) (
 	if err := fixupObjectBTF(e, spec); err != nil {
 		return nil, openError(path, err)
 	}
-	maps, err := parseMaps(spec)
+	maps, err := parseMaps(spec, openPinRootPath(opts))
 	if err != nil {
 		return nil, withPath(err, path)
 	}
@@ -367,6 +376,14 @@ func initObjectPrograms(obj *BpfObject, stOpsMaps []*BpfMap) error {
 		p.obj = obj
 	}
 	return nil
+}
+
+// openPinRootPath returns the PinRootPath of opts, which may be nil.
+func openPinRootPath(opts *BpfObjectOpenOpts) *string {
+	if opts == nil {
+		return nil
+	}
+	return opts.PinRootPath
 }
 
 // setOpenOpts copies the options of opts that the load reads into obj: the
@@ -466,9 +483,11 @@ func variableOffsets(syms map[string]elf.Symbol) map[string]uint32 {
 // parseMaps turns the .maps BTF data section into map specs. Each variable's
 // struct members encode the map type, sizes and key and value types. A ring
 // buffer or user ring buffer map, and such an inner map of a map-in-map,
-// gets its max_entries rounded as adjustRingbufSz describes. Each map
-// starts without an inner map descriptor, which BpfMapSetInnerMapFD sets.
-func parseMaps(spec *btf.Spec) ([]*BpfMap, error) {
+// gets its max_entries rounded as adjustRingbufSz describes. A map whose
+// definition asks for LIBBPF_PIN_BY_NAME gets its pin path under
+// pinRootPath, as buildMapPinPath describes. Each map starts without an
+// inner map descriptor, which BpfMapSetInnerMapFD sets.
+func parseMaps(spec *btf.Spec, pinRootPath *string) ([]*BpfMap, error) {
 	ds := spec.Find(".maps", btf.KindDatasec)
 	if ds == nil {
 		return nil, nil
@@ -499,6 +518,11 @@ func parseMaps(spec *btf.Spec) ([]*BpfMap, error) {
 		// The open rounds a ring buffer's size; the linker compares the
 		// sizes as declared, so fillMapDef, which it shares, does not.
 		adjustMapRingbufSz(m)
+		if m.pinning == libbpfPinByName {
+			if err := buildMapPinPath(m, pinRootPath); err != nil {
+				return nil, err
+			}
+		}
 		if m.innerMap != nil {
 			adjustMapRingbufSz(m.innerMap)
 		}
@@ -516,13 +540,14 @@ func adjustMapRingbufSz(m *BpfMap) {
 }
 
 // fillMapDef reads the BTF map definition st of m, whose name its errors
-// carry: the type, max_entries, key, value, key_size, value_size and
-// map_flags members, and the values member of a map-in-map or program
-// array, which parseMapValues reads. A map-in-map's inner map definition
-// becomes m.innerMap. A member the definition leaves out stays 0, and a
-// definition without a type, or with type 0, is EINVAL. A refusal with
-// libbpf's message is an *Error with libbpf's errno; the other refusals
-// are plain errors.
+// carry: the type, max_entries, key, value, key_size, value_size,
+// map_flags, numa_node, pinning and map_extra members, and the values
+// member of a map-in-map or program array, which parseMapValues reads. A
+// map-in-map's inner map definition becomes m.innerMap. A member the
+// definition leaves out stays 0, and a definition without a type, or with
+// type 0, is EINVAL. pinning must be LIBBPF_PIN_NONE or LIBBPF_PIN_BY_NAME.
+// A refusal with libbpf's message is an *Error with libbpf's errno; the
+// other refusals are plain errors.
 func fillMapDef(spec *btf.Spec, st *btf.Type, m *BpfMap) error {
 	return parseBtfMapDef(spec, st, m, false)
 }
@@ -532,17 +557,17 @@ func fillMapDef(spec *btf.Spec, st *btf.Type, m *BpfMap) error {
 // map, which may not have a values member of its own or be pinned.
 func parseBtfMapDef(spec *btf.Spec, st *btf.Type, m *BpfMap, isInner bool) error {
 	if typeMember := spec.Member(st, "type"); typeMember != nil {
-		v, err := mapUintValue(spec, typeMember.Type)
+		v, err := getMapFieldInt(spec, m.name, *typeMember)
 		if err != nil {
-			return fmt.Errorf("type: %w", err)
+			return err
 		}
 		m.mapType = BpfMapType(v)
 	}
 
 	if maxMember := spec.Member(st, "max_entries"); maxMember != nil {
-		v, err := mapUintValue(spec, maxMember.Type)
+		v, err := getMapFieldInt(spec, m.name, *maxMember)
 		if err != nil {
-			return fmt.Errorf("max_entries: %w", err)
+			return err
 		}
 		m.maxEntries = v
 	}
@@ -552,27 +577,51 @@ func parseBtfMapDef(spec *btf.Spec, st *btf.Type, m *BpfMap, isInner bool) error
 	}
 
 	if flags := spec.Member(st, "map_flags"); flags != nil {
-		v, err := mapUintValue(spec, flags.Type)
+		v, err := getMapFieldInt(spec, m.name, *flags)
 		if err != nil {
-			return fmt.Errorf("map_flags: %w", err)
+			return err
 		}
 		m.mapFlags = v
 	}
 
 	for i, member := range st.Members {
-		switch {
-		case member.Name == "pinning" && isInner:
-			return mapDefError(unix.EINVAL, "map '%s': inner def can't be pinned.", m.name)
-		case member.Name == "values":
-			if err := parseMapValues(spec, st, i, m, isInner); err != nil {
-				return err
-			}
+		var err error
+		switch member.Name {
+		case "numa_node":
+			m.numaNode, err = getMapFieldInt(spec, m.name, member)
+		case "pinning":
+			err = parseMapPinning(spec, member, m, isInner)
+		case "map_extra":
+			m.mapExtra, err = getMapFieldLong(spec, m.name, member)
+		case "values":
+			err = parseMapValues(spec, st, i, m, isInner)
+		}
+		if err != nil {
+			return err
 		}
 	}
 
 	if m.mapType == BPF_MAP_TYPE_UNSPEC {
 		return mapDefError(unix.EINVAL, "map '%s': map type isn't specified.", m.name)
 	}
+	return nil
+}
+
+// parseMapPinning reads the pinning member of m's definition, which must
+// be LIBBPF_PIN_NONE or LIBBPF_PIN_BY_NAME. An inner map's definition may
+// not have one. Each refusal is EINVAL with libbpf's message.
+func parseMapPinning(spec *btf.Spec, member btf.Member, m *BpfMap, isInner bool) error {
+	if isInner {
+		return mapDefError(unix.EINVAL, "map '%s': inner def can't be pinned.", m.name)
+	}
+	v, err := getMapFieldInt(spec, m.name, member)
+	if err != nil {
+		return err
+	}
+	if v != libbpfPinNone && v != libbpfPinByName {
+		return mapDefError(unix.EINVAL, "map '%s': invalid pinning value %d.", m.name, v)
+	}
+	m.pinning = v
 	return nil
 }
 
@@ -603,9 +652,9 @@ func fillMapKeyValue(spec *btf.Spec, st *btf.Type, m *BpfMap) error {
 	}
 
 	if keySize := spec.Member(st, "key_size"); keySize != nil {
-		v, err := mapUintValue(spec, keySize.Type)
+		v, err := getMapFieldInt(spec, m.name, *keySize)
 		if err != nil {
-			return fmt.Errorf("key_size: %w", err)
+			return err
 		}
 		if m.keySize != 0 && m.keySize != v {
 			return fmt.Errorf("conflicting key size %d != %d", m.keySize, v)
@@ -613,9 +662,9 @@ func fillMapKeyValue(spec *btf.Spec, st *btf.Type, m *BpfMap) error {
 		m.keySize = v
 	}
 	if valueSize := spec.Member(st, "value_size"); valueSize != nil {
-		v, err := mapUintValue(spec, valueSize.Type)
+		v, err := getMapFieldInt(spec, m.name, *valueSize)
 		if err != nil {
-			return fmt.Errorf("value_size: %w", err)
+			return err
 		}
 		if m.valueSize != 0 && m.valueSize != v {
 			return fmt.Errorf("conflicting value size %d != %d", m.valueSize, v)
@@ -623,24 +672,6 @@ func fillMapKeyValue(spec *btf.Spec, st *btf.Type, m *BpfMap) error {
 		m.valueSize = v
 	}
 	return nil
-}
-
-func mapUintValue(spec *btf.Spec, id uint32) (uint32, error) {
-	t, err := spec.TypeByID(id)
-	if err != nil {
-		return 0, err
-	}
-	if t.Kind != btf.KindPtr {
-		return 0, fmt.Errorf("kind %v, want ptr", t.Kind)
-	}
-	a, err := spec.TypeByID(t.SizeOrType)
-	if err != nil {
-		return 0, err
-	}
-	if a.Kind != btf.KindArray || a.Array == nil {
-		return 0, fmt.Errorf("kind %v, want array", a.Kind)
-	}
-	return a.Array.Nelems, nil
 }
 
 func mapTypeID(spec *btf.Spec, id uint32) (uint32, error) {

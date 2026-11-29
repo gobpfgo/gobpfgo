@@ -24,6 +24,8 @@ static void map_json(struct json *j, const struct bpf_map *map) {
 	json_u32(j, "btf_key_type_id", bpf_map__btf_key_type_id(map));
 	json_u32(j, "btf_value_type_id", bpf_map__btf_value_type_id(map));
 	json_str(j, "pin_path", bpf_map__pin_path(map));
+	json_u32(j, "numa_node", bpf_map__numa_node(map));
+	json_u64(j, "map_extra", bpf_map__map_extra(map));
 	json_obj_end(j);
 }
 

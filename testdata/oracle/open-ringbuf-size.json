@@ -7,16 +7,16 @@
   "object_name": "ringbuf_size",
   "page_size": 4096,
   "maps": [
-    {"name": "rb_pow2", "type": 27, "key_size": 0, "value_size": 0, "max_entries": 16384, "map_flags": 0, "btf_key_type_id": 0, "btf_value_type_id": 0, "pin_path": ""},
-    {"name": "rb_odd", "type": 27, "key_size": 0, "value_size": 0, "max_entries": 8192, "map_flags": 0, "btf_key_type_id": 0, "btf_value_type_id": 0, "pin_path": ""},
-    {"name": "rb_pages3", "type": 27, "key_size": 0, "value_size": 0, "max_entries": 16384, "map_flags": 0, "btf_key_type_id": 0, "btf_value_type_id": 0, "pin_path": ""},
-    {"name": "rb_one", "type": 27, "key_size": 0, "value_size": 0, "max_entries": 4096, "map_flags": 0, "btf_key_type_id": 0, "btf_value_type_id": 0, "pin_path": ""},
-    {"name": "rb_zero", "type": 27, "key_size": 0, "value_size": 0, "max_entries": 0, "map_flags": 0, "btf_key_type_id": 0, "btf_value_type_id": 0, "pin_path": ""},
-    {"name": "rb_top", "type": 27, "key_size": 0, "value_size": 0, "max_entries": 2147483648, "map_flags": 0, "btf_key_type_id": 0, "btf_value_type_id": 0, "pin_path": ""},
-    {"name": "rb_past", "type": 27, "key_size": 0, "value_size": 0, "max_entries": 2147483649, "map_flags": 0, "btf_key_type_id": 0, "btf_value_type_id": 0, "pin_path": ""},
-    {"name": "rb_max", "type": 27, "key_size": 0, "value_size": 0, "max_entries": 4294967295, "map_flags": 0, "btf_key_type_id": 0, "btf_value_type_id": 0, "pin_path": ""},
-    {"name": "urb_odd", "type": 31, "key_size": 0, "value_size": 0, "max_entries": 32768, "map_flags": 0, "btf_key_type_id": 0, "btf_value_type_id": 0, "pin_path": ""},
-    {"name": "array_odd", "type": 2, "key_size": 4, "value_size": 4, "max_entries": 5000, "map_flags": 0, "btf_key_type_id": 47, "btf_value_type_id": 47, "pin_path": ""}
+    {"name": "rb_pow2", "type": 27, "key_size": 0, "value_size": 0, "max_entries": 16384, "map_flags": 0, "btf_key_type_id": 0, "btf_value_type_id": 0, "pin_path": "", "numa_node": 0, "map_extra": 0},
+    {"name": "rb_odd", "type": 27, "key_size": 0, "value_size": 0, "max_entries": 8192, "map_flags": 0, "btf_key_type_id": 0, "btf_value_type_id": 0, "pin_path": "", "numa_node": 0, "map_extra": 0},
+    {"name": "rb_pages3", "type": 27, "key_size": 0, "value_size": 0, "max_entries": 16384, "map_flags": 0, "btf_key_type_id": 0, "btf_value_type_id": 0, "pin_path": "", "numa_node": 0, "map_extra": 0},
+    {"name": "rb_one", "type": 27, "key_size": 0, "value_size": 0, "max_entries": 4096, "map_flags": 0, "btf_key_type_id": 0, "btf_value_type_id": 0, "pin_path": "", "numa_node": 0, "map_extra": 0},
+    {"name": "rb_zero", "type": 27, "key_size": 0, "value_size": 0, "max_entries": 0, "map_flags": 0, "btf_key_type_id": 0, "btf_value_type_id": 0, "pin_path": "", "numa_node": 0, "map_extra": 0},
+    {"name": "rb_top", "type": 27, "key_size": 0, "value_size": 0, "max_entries": 2147483648, "map_flags": 0, "btf_key_type_id": 0, "btf_value_type_id": 0, "pin_path": "", "numa_node": 0, "map_extra": 0},
+    {"name": "rb_past", "type": 27, "key_size": 0, "value_size": 0, "max_entries": 2147483649, "map_flags": 0, "btf_key_type_id": 0, "btf_value_type_id": 0, "pin_path": "", "numa_node": 0, "map_extra": 0},
+    {"name": "rb_max", "type": 27, "key_size": 0, "value_size": 0, "max_entries": 4294967295, "map_flags": 0, "btf_key_type_id": 0, "btf_value_type_id": 0, "pin_path": "", "numa_node": 0, "map_extra": 0},
+    {"name": "urb_odd", "type": 31, "key_size": 0, "value_size": 0, "max_entries": 32768, "map_flags": 0, "btf_key_type_id": 0, "btf_value_type_id": 0, "pin_path": "", "numa_node": 0, "map_extra": 0},
+    {"name": "array_odd", "type": 2, "key_size": 4, "value_size": 4, "max_entries": 5000, "map_flags": 0, "btf_key_type_id": 47, "btf_value_type_id": 47, "pin_path": "", "numa_node": 0, "map_extra": 0}
   ],
   "programs": [
   ],

@@ -30,6 +30,25 @@ type openFixtureMap struct {
 	BtfKeyTypeID   uint32 `json:"btf_key_type_id"`
 	BtfValueTypeID uint32 `json:"btf_value_type_id"`
 	PinPath        string `json:"pin_path"`
+	NumaNode       uint32 `json:"numa_node"`
+	MapExtra       uint64 `json:"map_extra"`
+}
+
+// openFixtureMapOf records m as the open scenario prints a map.
+func openFixtureMapOf(m *BpfMap) openFixtureMap {
+	return openFixtureMap{
+		Name:           BpfMapName(m),
+		Type:           uint32(BpfMapTypeOf(m)),
+		KeySize:        BpfMapKeySize(m),
+		ValueSize:      BpfMapValueSize(m),
+		MaxEntries:     BpfMapMaxEntries(m),
+		MapFlags:       BpfMapMapFlags(m),
+		BtfKeyTypeID:   BpfMapBtfKeyTypeID(m),
+		BtfValueTypeID: BpfMapBtfValueTypeID(m),
+		PinPath:        BpfMapPinPath(m),
+		NumaNode:       BpfMapNumaNode(m),
+		MapExtra:       BpfMapMapExtra(m),
+	}
 }
 
 // openFixtureKconfig is the .kconfig DATASEC of an open scenario fixture
@@ -180,6 +199,12 @@ func TestBpfObjectOpenKprobe(t *testing.T) {
 	}
 	if got := BpfMapPinPath(m); got != wantMap.PinPath {
 		t.Fatalf("pin path = %q, want %q", got, wantMap.PinPath)
+	}
+	if got := BpfMapNumaNode(m); got != wantMap.NumaNode {
+		t.Fatalf("numa node = %d, want %d", got, wantMap.NumaNode)
+	}
+	if got := BpfMapMapExtra(m); got != wantMap.MapExtra {
+		t.Fatalf("map extra = %d, want %d", got, wantMap.MapExtra)
 	}
 	if BpfObjectNextMap(obj, m) != nil {
 		t.Fatal("extra map in object")
@@ -385,9 +410,10 @@ func TestOpenMapsPointAtObject(t *testing.T) {
 		// covers it. The open refuses arena_no_map.bpf.o,
 		// arena_two_maps.bpf.o and arena_bad_reloc.bpf.o for their ARENA
 		// maps; TestArenaOpenErrors covers them. The open refuses each
-		// map_in_map_err_*.bpf.o for its map definition;
-		// TestMapInMapOpenErrors covers them.
-		if strings.HasPrefix(name, "map_in_map_err_") {
+		// map_in_map_err_*.bpf.o and map_attrs_err_*.bpf.o for its map
+		// definition; TestMapInMapOpenErrors and TestMapAttrsErrorsOracle
+		// cover them.
+		if strings.HasPrefix(name, "map_in_map_err_") || strings.HasPrefix(name, "map_attrs_err_") {
 			continue
 		}
 		switch name {

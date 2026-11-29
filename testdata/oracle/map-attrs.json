@@ -1,0 +1,122 @@
+{
+  "case": "map-attrs",
+  "libbpf_commit": "4f05fb027a08a8a66d03916cf6a68a91e2c720ea",
+  "libbpf_version": "1.9.0",
+  "arch": "x86_64",
+  "kernel": "6.18.63-3-lts",
+  "first": {
+    "load_errno": 0,
+    "maps": [
+      {"name": "pinned", "pin_path": "<root>/pinned", "is_pinned": true, "pin_exists": true},
+      {"name": "plain", "pin_path": "", "is_pinned": false, "pin_exists": false},
+      {"name": "unpinned", "pin_path": "", "is_pinned": false, "pin_exists": false},
+      {"name": "map_pin.rodata", "pin_path": "", "is_pinned": false, "pin_exists": false}
+    ],
+    "set_map_extra_errno": 16,
+    "set_numa_node_errno": 16,
+    "count": 4097
+  },
+  "reuse": {
+    "load_errno": 0,
+    "maps": [
+      {"name": "pinned", "pin_path": "<root>/pinned", "is_pinned": true, "pin_exists": true},
+      {"name": "plain", "pin_path": "", "is_pinned": false, "pin_exists": false},
+      {"name": "unpinned", "pin_path": "", "is_pinned": false, "pin_exists": false},
+      {"name": "map_pin.rodata", "pin_path": "", "is_pinned": false, "pin_exists": false}
+    ],
+    "pinned": {"name": "pinned", "type": 2, "key_size": 4, "value_size": 8, "max_entries": 4, "map_flags": 0, "numa_node": 0, "map_extra": 0},
+    "same_map": true,
+    "count": 4097,
+    "count_after_run": 4098
+  },
+  "mismatch": {
+    "object": "map_pin_mismatch.bpf.o",
+    "load_errno": 22,
+    "load_warning": "couldn't reuse pinned map at '<root>/pinned': parameter mismatch",
+    "maps": [
+      {"name": "fresh", "pin_path": "<root>/fresh", "is_pinned": false, "pin_exists": false},
+      {"name": "pinned", "pin_path": "<root>/pinned", "is_pinned": false, "pin_exists": true}
+    ]
+  },
+  "reused_mismatch": {
+    "load_errno": 22,
+    "load_warning": "couldn't reuse pinned map at '<root>/pinned': parameter mismatch",
+    "maps": [
+      {"name": "fresh", "pin_path": "<root>/fresh", "is_pinned": true, "pin_exists": true},
+      {"name": "pinned", "pin_path": "<root>/pinned", "is_pinned": false, "pin_exists": true}
+    ]
+  },
+  "set_pin_path": {
+    "load_errno": 0,
+    "maps": [
+      {"name": "pinned", "pin_path": "", "is_pinned": false, "pin_exists": false},
+      {"name": "plain", "pin_path": "", "is_pinned": false, "pin_exists": false},
+      {"name": "unpinned", "pin_path": "<root>/unpinned_custom", "is_pinned": true, "pin_exists": true},
+      {"name": "map_pin.rodata", "pin_path": "", "is_pinned": false, "pin_exists": false}
+    ],
+    "same_map": false,
+    "pin_maps": {
+      "own_errno": 0,
+      "maps": [
+        {"name": "pinned", "pin_path": "", "is_pinned": false, "pin_exists": false},
+        {"name": "plain", "pin_path": "", "is_pinned": false, "pin_exists": false},
+        {"name": "unpinned", "pin_path": "<root>/unpinned_custom", "is_pinned": true, "pin_exists": true},
+        {"name": "map_pin.rodata", "pin_path": "", "is_pinned": false, "pin_exists": false}
+      ],
+      "all_errno": 22,
+      "after_all": {
+        "maps": [
+          {"name": "pinned", "pin_path": "<root>/all/pinned", "is_pinned": false, "pin_exists": false},
+          {"name": "plain", "pin_path": "<root>/all/plain", "is_pinned": false, "pin_exists": false},
+          {"name": "unpinned", "pin_path": "<root>/unpinned_custom", "is_pinned": true, "pin_exists": true},
+          {"name": "map_pin.rodata", "pin_path": "", "is_pinned": false, "pin_exists": false}
+        ]
+      }
+    }
+  },
+  "not_bpffs": {
+    "load_errno": 22,
+    "load_warning": "specified path <tmp>/pinned is not on BPF FS",
+    "is_pinned": false
+  },
+  "attrs": {
+    "set_map_extra_errno": 0,
+    "maps": [
+      {"name": "numa", "type": 1, "key_size": 4, "value_size": 4, "max_entries": 4, "map_flags": 4, "numa_node": 0, "map_extra": 0},
+      {"name": "numa_far", "type": 1, "key_size": 4, "value_size": 4, "max_entries": 4, "map_flags": 0, "numa_node": 3, "map_extra": 0},
+      {"name": "bloom", "type": 30, "key_size": 0, "value_size": 4, "max_entries": 16, "map_flags": 0, "numa_node": 0, "map_extra": 3},
+      {"name": "bloom_ulong", "type": 30, "key_size": 0, "value_size": 4, "max_entries": 16, "map_flags": 0, "numa_node": 0, "map_extra": 7},
+      {"name": "far_arena", "type": 33, "key_size": 0, "value_size": 0, "max_entries": 1, "map_flags": 1024, "numa_node": 0, "map_extra": 17592186044416}
+    ],
+    "load_errno": 0,
+    "kernel_maps": [
+      {"name": "numa", "type": 1, "map_flags": 4, "map_extra": 0},
+      {"name": "numa_far", "type": 1, "map_flags": 0, "map_extra": 0},
+      {"name": "bloom", "type": 30, "map_flags": 0, "map_extra": 3},
+      {"name": "bloom_ulong", "type": 30, "map_flags": 0, "map_extra": 7}
+    ],
+    "set_map_extra_after_errno": 16,
+    "set_numa_node_after_errno": 16
+  },
+  "extra_reuse": {
+    "same": {"load_errno": 0, "load_warning": "", "is_pinned": true},
+    "other": {"load_errno": 22, "load_warning": "couldn't reuse pinned map at '<root>/bloom_other': parameter mismatch", "is_pinned": false}
+  },
+  "reuse_fd": {
+    "reuse_errno": 0,
+    "map_extra": 9,
+    "set_map_extra_errno": 16
+  },
+  "numa": {
+    "set_numa_node_errno": 0,
+    "numa_node": 255,
+    "load_errno": 22
+  },
+  "errors": [
+    {"object": "map_attrs_err_pinning_value.bpf.o", "open_errno": 22, "open_warning": "map 'refused': invalid pinning value 2."},
+    {"object": "map_attrs_err_numa_ulong.bpf.o", "open_errno": 22, "open_warning": "map 'refused': attr 'numa_node': expected PTR, got enum."},
+    {"object": "map_attrs_err_extra_int.bpf.o", "open_errno": 22, "open_warning": "map 'refused': attr 'map_extra': expected ENUM or ENUM64, got int."},
+    {"object": "map_attrs_err_extra_pair.bpf.o", "open_errno": 22, "open_warning": "map 'refused': attr 'map_extra': invalid __ulong"},
+    {"object": "map_attrs_err_extra_ptr.bpf.o", "open_errno": 22, "open_warning": "map 'refused': attr 'map_extra': expected ARRAY, got int."}
+  ]
+}

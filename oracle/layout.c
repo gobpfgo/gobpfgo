@@ -186,6 +186,7 @@ int oracle_layout(void) {
 		FMAP(btf_vmlinux_value_type_id),
 		FMAP(btf_key_type_id),
 		FMAP(btf_value_type_id),
+		FMAP(map_extra),
 	};
 	static const struct oracle_field prog_info_fields[] = {
 		FPROG(type),

@@ -21,8 +21,10 @@ import (
 // BpfMapSetPinPath sets or clears the pin path stored on a map.
 //
 // A nil path clears the stored path; a non-nil path is copied. It does not
-// touch bpffs; BpfMapPin uses the stored path later. The map does not need to
-// be loaded.
+// touch bpffs: BpfMapPin uses the stored path later, and BpfObjectLoad takes
+// the map pinned there or pins the map there, as for the path a
+// LIBBPF_PIN_BY_NAME definition gives the map. The map does not need to be
+// loaded.
 func BpfMapSetPinPath(m *BpfMap, path *string) error {
 	const op = "bpf_map__set_pin_path"
 
@@ -79,7 +81,8 @@ func BpfMapPin(m *BpfMap, path *string) error {
 		return pinError(op, err)
 	}
 	if err := sys.ObjPin(m.fd, m.pinPath, 0); err != nil {
-		return pinError(op, err)
+		errno := errnoFromError(err)
+		return pinError(op, &pinStepError{errno: errno, msg: "failed to pin map: " + libbpfErrstr(errno)})
 	}
 
 	m.pinned = true
@@ -119,7 +122,9 @@ func BpfMapUnpin(m *BpfMap, path *string) error {
 	return nil
 }
 
-// BpfMapIsPinned reports whether the map was pinned with BpfMapPin.
+// BpfMapIsPinned reports whether the map is pinned at its pin path: by
+// BpfMapPin, or by BpfObjectLoad, which pins a map at its pin path or takes
+// the map pinned there. BpfMapUnpin clears it.
 func BpfMapIsPinned(m *BpfMap) bool {
 	return m != nil && m.pinned
 }
@@ -343,27 +348,44 @@ func sanitizePinPath(path string) string {
 	return strings.ReplaceAll(path, ".", "_")
 }
 
+// pinStepError is a failed step of a pin or unpin, with libbpf's warning
+// for it as its text and the errno it unwraps to.
+type pinStepError struct {
+	errno unix.Errno
+	msg   string
+}
+
+func (e *pinStepError) Error() string { return e.msg }
+
+func (e *pinStepError) Unwrap() error { return e.errno }
+
 // makeParentDir creates the immediate parent directory of path with mode
-// 0700, ignoring an existing directory, the same rule libbpf uses.
+// 0700, ignoring an existing directory, the same rule libbpf uses. A
+// failure carries libbpf's warning.
 func makeParentDir(path string) error {
 	dir := filepath.Dir(path)
 
 	if err := os.Mkdir(dir, 0700); err != nil && !errors.Is(err, os.ErrExist) {
-		return err
+		errno := errnoFromError(err)
+		return &pinStepError{errno: errno, msg: fmt.Sprintf("failed to mkdir %s: %s", path, libbpfErrstr(errno))}
 	}
 	return nil
 }
 
 // checkBpfFS requires the parent directory of path to be a BPF filesystem,
-// the same guard libbpf applies before pinning.
+// the same guard libbpf applies before pinning, and fails with libbpf's
+// warning: EINVAL when the directory is on another filesystem, or the
+// errno of statfs.
 func checkBpfFS(path string) error {
 	var stat unix.Statfs_t
 
-	if err := unix.Statfs(filepath.Dir(path), &stat); err != nil {
-		return err
+	dir := filepath.Dir(path)
+	if err := unix.Statfs(dir, &stat); err != nil {
+		errno := errnoFromError(err)
+		return &pinStepError{errno: errno, msg: fmt.Sprintf("failed to statfs %s: %s", dir, libbpfErrstr(errno))}
 	}
 	if stat.Type != unix.BPF_FS_MAGIC {
-		return fmt.Errorf("%s is not on BPF FS: %w", path, unix.EINVAL)
+		return &pinStepError{errno: unix.EINVAL, msg: fmt.Sprintf("specified path %s is not on BPF FS", path)}
 	}
 	return nil
 }
