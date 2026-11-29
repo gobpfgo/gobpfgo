@@ -136,8 +136,8 @@ func addPrograms(e *objelf.Object, sec objelf.Program, textShndx int, s progSect
 }
 
 // newProgram builds the program for the function sym of section sec with
-// the section name and load strategy of s and the type, attach type and
-// flags of its definition. A subprogram in .text, and a program whose
+// the section name and load strategy of s, the type, attach type and flags
+// of its definition, and autoattach on. A subprogram in .text, and a program whose
 // section has no definition, keeps the zero program type. A global or weak
 // function with hidden or internal visibility is marked so the load gives
 // its BTF FUNC static linkage if it is a subprogram.
@@ -158,6 +158,7 @@ func newProgram(sec objelf.Program, sym objelf.Symbol, s progSection) *BpfProgra
 		exceptionCbIdx: -1,
 		insns:          sec.Insns[sym.Value:end:end],
 		fd:             -1,
+		autoattach:     true,
 	}
 	if def := s.def; def != nil {
 		prog.progType = def.progType

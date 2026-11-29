@@ -230,16 +230,17 @@ func BpfMapBtfValueTypeID(m *BpfMap) uint32 {
 }
 
 // BpfMapFD returns the map descriptor once the map counts as created: after
-// BpfObjectLoad ran, or BpfMapReuseFD gave it a kernel map. Before that it
-// returns -1, although the map already holds the descriptor number it will
-// keep: the open gives every map a placeholder memfd named
-// libbpf-placeholder-fd, and the load creates the kernel map on that
-// number. A map the load did not create, because BpfMapSetAutocreate turned
-// it off or the kernel cannot use it, such as a per-CPU data map on a
-// kernel without global per-CPU data, keeps the placeholder, and BpfMapFD
-// returns it; element operations on it get the kernel's EINVAL. A failed
-// load and BpfObjectClose close every descriptor, placeholders included,
-// and BpfMapFD returns -1 from then on, as it does for a nil map.
+// BpfObjectPrepare or BpfObjectLoad ran, or BpfMapReuseFD gave it a kernel
+// map. Before that it returns -1, although the map already holds the
+// descriptor number it will keep: the open gives every map a placeholder
+// memfd named libbpf-placeholder-fd, and the prepare creates the kernel map
+// on that number. A map the prepare did not create, because
+// BpfMapSetAutocreate turned it off or the kernel cannot use it, such as a
+// per-CPU data map on a kernel without global per-CPU data, keeps the
+// placeholder, and BpfMapFD returns it; element operations on it get the
+// kernel's EINVAL. A failed prepare or load and BpfObjectClose close every
+// descriptor, placeholders included, and BpfMapFD returns -1 from then on,
+// as it does for a nil map.
 func BpfMapFD(m *BpfMap) int {
 	if m == nil || !mapIsCreated(m) {
 		return -1
@@ -247,11 +248,11 @@ func BpfMapFD(m *BpfMap) int {
 	return m.fd
 }
 
-// BpfMapAutocreate reports whether BpfObjectLoad creates m. It is true
-// after the open, except for the first map of a struct_ops section whose
-// name starts with '?', and BpfMapSetAutocreate changes it. The load clears
-// it for a per-CPU data map on a kernel without global per-CPU data. A nil
-// map reports false.
+// BpfMapAutocreate reports whether BpfObjectPrepare, or the prepare
+// BpfObjectLoad runs, creates m. It is true after the open, except for the
+// first map of a struct_ops section whose name starts with '?', and
+// BpfMapSetAutocreate changes it. The prepare clears it for a per-CPU data
+// map on a kernel without global per-CPU data. A nil map reports false.
 func BpfMapAutocreate(m *BpfMap) bool {
 	if m == nil {
 		return false
@@ -259,16 +260,17 @@ func BpfMapAutocreate(m *BpfMap) bool {
 	return m.autocreate
 }
 
-// BpfMapSetAutocreate sets whether BpfObjectLoad creates m. A map the load
-// does not create keeps its placeholder descriptor, is not pinned, and each
-// program reference to it is replaced with calls the verifier rejects only
-// when they are reachable, so a program that uses the map fails the load.
+// BpfMapSetAutocreate sets whether BpfObjectPrepare, or the prepare
+// BpfObjectLoad runs, creates m. A map the prepare does not create keeps
+// its placeholder descriptor, is not pinned, and each program reference to
+// it is replaced with calls the verifier rejects only when they are
+// reachable, so a program that uses the map fails the load.
 // A struct_ops map that is not created does not load the programs only it
 // refers to.
 //
 // It fails with EBUSY once the map counts as created: after BpfMapReuseFD,
-// and once BpfObjectLoad has run, even when the load failed. It fails with
-// EINVAL for a nil map and for a map of a closed object.
+// and once BpfObjectPrepare or BpfObjectLoad has run, even when it failed.
+// It fails with EINVAL for a nil map and for a map of a closed object.
 func BpfMapSetAutocreate(m *BpfMap, autocreate bool) error {
 	const op = "bpf_map__set_autocreate"
 
@@ -308,11 +310,12 @@ func BpfMapPinPath(m *BpfMap) string {
 // unchanged. A map with key size 0, such as a queue or stack, takes an empty
 // key.
 //
-// Before BpfObjectLoad the call fails with ENOENT, unless BpfMapReuseFD gave
-// the map a descriptor. After a failed load or BpfObjectClose the map has
-// no descriptor, and the call fails with EINVAL after the key size check.
-// A map the load did not create, such as
-// one BpfMapSetAutocreate turned off, keeps its placeholder descriptor, so
+// Before BpfObjectPrepare or BpfObjectLoad the call fails with ENOENT,
+// unless BpfMapReuseFD gave the map a descriptor; a prepared map works
+// before its programs are loaded. After a failed prepare or load, or
+// BpfObjectClose, the map has no descriptor, and the call fails with EINVAL
+// after the key size check. A map the prepare did not create, such as one
+// BpfMapSetAutocreate turned off, keeps its placeholder descriptor, so
 // the call reaches the kernel, which returns EINVAL for a descriptor that is
 // not a BPF map. A failed lookup returns an *Error with the kernel errno, for
 // example ENOENT when the key is absent, or EINVAL for BPF_F_CPU and
@@ -427,14 +430,15 @@ func BpfMapGetNextKey(m *BpfMap, curKey, nextKey []byte) error {
 // .maps section, which has no initial value, other than the ARENA map, and
 // for a nil map.
 //
-// Before BpfObjectLoad the slice aliases the object's buffer and is
-// BpfMapValueSize bytes long: changing its bytes changes what the load
-// writes into the map, as BpfMapSetInitialValue does. The load writes the
-// resolved extern values into the .kconfig map's buffer.
+// Before the prepare, by BpfObjectPrepare or BpfObjectLoad, the slice
+// aliases the object's buffer and is BpfMapValueSize bytes long: changing
+// its bytes changes what the prepare writes into the map, as
+// BpfMapSetInitialValue does. The prepare writes the resolved extern
+// values into the .kconfig map's buffer.
 //
-// Once the load has created and populated the map, the call returns
-// another slice, so a caller must fetch it again after the load. A map the
-// load created with BPF_F_MMAPABLE, which an internal map gets when a
+// Once the prepare has created and populated the map, the call returns
+// another slice, so a caller must fetch it again after the prepare. A map
+// the prepare created with BPF_F_MMAPABLE, which an internal map gets when a
 // variable in it is visible outside the object, is mapped into the process
 // and the slice is the kernel map's own memory, which programs and user
 // space share: writing to the slice of a .data or .bss map changes what
@@ -464,7 +468,7 @@ func BpfMapGetNextKey(m *BpfMap, curKey, nextKey []byte) error {
 // value's.
 //
 // For the ARENA map it returns the global __arena variables, as many bytes
-// as the object's .addr_space.1 section has. Before BpfObjectLoad that is
+// as the object's .addr_space.1 section has. Before the prepare that is
 // the object's copy of the section, which the load copies into the arena,
 // or nil when the object has no such variables. Once the load has created
 // and mapped the arena, it is the arena's live memory from its start, which
@@ -509,10 +513,11 @@ func initialValueSize(m *BpfMap) int {
 //
 // data must be exactly the map value size, or for the ARENA map the size
 // of the object's .addr_space.1 section. The call fails with EBUSY once
-// the map counts as created: after BpfMapReuseFD, and once BpfObjectLoad has
-// run on the object, even when the load failed or did not create this map,
-// whatever the map's protection: after the load a writable data map is
-// changed through the slice BpfMapInitialValue returns. It fails with
+// the map counts as created: after BpfMapReuseFD, and once BpfObjectPrepare
+// or BpfObjectLoad has run on the object, even when it failed or did not
+// create this map, whatever the map's protection: after the prepare a
+// writable data map is changed through the slice BpfMapInitialValue
+// returns. It fails with
 // EINVAL for a nil map, a map without an initial value, such as one
 // defined in the .maps section other than an ARENA map with global
 // __arena variables, or a struct_ops map, whose local value
@@ -542,12 +547,13 @@ func BpfMapSetInitialValue(m *BpfMap, data []byte) error {
 }
 
 // mapIsCreated reports whether m is past the point where its definition can
-// change: the caller gave it a kernel map with BpfMapReuseFD, or a load of
-// its object has run, successfully or not. A created map may still have no
-// kernel map: the load skipped it, which keeps the placeholder, or failed,
-// which closed the descriptor.
+// change: the caller gave it a kernel map with BpfMapReuseFD, or a prepare
+// of its object has run, through BpfObjectPrepare or BpfObjectLoad,
+// successfully or not. A created map may still have no kernel map: the
+// prepare skipped it, which keeps the placeholder, or failed, which closed
+// the descriptor.
 func mapIsCreated(m *BpfMap) bool {
-	return m.reused || (m.obj != nil && m.obj.attempted)
+	return m.reused || (m.obj != nil && m.obj.state >= objPrepared)
 }
 
 // validateMapOp checks an element operation op on m with keySize and

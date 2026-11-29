@@ -178,8 +178,10 @@ func BpfProgramUnpin(p *BpfProgram, path string) error {
 // by this call are unpinned.
 //
 // The call fails with ENOENT for a nil or closed object and before
-// BpfObjectLoad, even when no map would be pinned. After a failed load the
-// maps have no descriptor, so pinning one fails with EINVAL.
+// BpfObjectPrepare or BpfObjectLoad, even when no map would be pinned; a
+// prepared object pins its maps before its programs are loaded. After a
+// failed prepare or load the maps have no descriptor, so pinning one fails
+// with EINVAL.
 func BpfObjectPinMaps(obj *BpfObject, path *string) error {
 	const op = "bpf_object__pin_maps"
 
@@ -243,14 +245,15 @@ func BpfObjectUnpinMaps(obj *BpfObject, path *string) error {
 // BpfObjectPinPrograms pins every program of obj at path/<program-name>.
 // Dots in the resulting path become underscores, matching libbpf. If a pin
 // fails, the programs pinned by this call are unpinned. Subprograms have no
-// descriptor of their own and are skipped. Before BpfObjectLoad, and after
-// BpfObjectClose, it returns ENOENT; a program without a descriptor, such
-// as a DISABLED program, a MANUAL program BpfProgramLoad has not loaded
-// or any program after a failed load, fails the pin with EINVAL.
+// descriptor of their own and are skipped. Before BpfObjectLoad, also
+// after a BpfObjectPrepare that succeeded, and after BpfObjectClose, it
+// returns ENOENT; a program without a descriptor, such as a DISABLED
+// program, a MANUAL program BpfProgramLoad has not loaded or any program
+// after a failed prepare or load, fails the pin with EINVAL.
 func BpfObjectPinPrograms(obj *BpfObject, path string) error {
 	const op = "bpf_object__pin_programs"
 
-	if !objectPrepared(obj) {
+	if !objectLoaded(obj) {
 		return &Error{Op: op, Errno: unix.ENOENT}
 	}
 	if path == "" {
@@ -336,10 +339,16 @@ func BpfObjectUnpin(obj *BpfObject, path string) error {
 	return BpfObjectUnpinMaps(obj, &path)
 }
 
-// objectPrepared reports whether obj is open and BpfObjectLoad has run on
-// it, successfully or not.
+// objectPrepared reports whether obj is open and BpfObjectPrepare or
+// BpfObjectLoad has prepared it, successfully or not.
 func objectPrepared(obj *BpfObject) bool {
-	return obj != nil && !obj.closed && obj.attempted
+	return obj != nil && !obj.closed && obj.state >= objPrepared
+}
+
+// objectLoaded reports whether obj is open and BpfObjectLoad has run on it,
+// successfully or not, or a BpfObjectPrepare failed.
+func objectLoaded(obj *BpfObject) bool {
+	return obj != nil && !obj.closed && obj.state >= objLoaded
 }
 
 // sanitizePinPath replaces periods with underscores, the same rule libbpf

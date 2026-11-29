@@ -121,9 +121,9 @@ func BpfMapInnerMap(m *BpfMap) (*BpfMap, error) {
 //
 // It fails with EINVAL for a nil map, a map of a closed object and a map
 // that is not an array or hash of maps, and once m has an inner map
-// descriptor: after an earlier call, and after BpfObjectLoad created m from
-// its inner map. It does not check whether m was created, so it succeeds
-// after a load that did not create m.
+// descriptor: after an earlier call, and after the prepare of BpfObjectPrepare
+// or BpfObjectLoad created m from its inner map. It does not check whether m
+// was created, so it succeeds after a prepare that did not create m.
 func BpfMapSetInnerMapFD(m *BpfMap, fd int) error {
 	const op = "bpf_map__set_inner_map_fd"
 

@@ -1,0 +1,149 @@
+{
+  "case": "prepare",
+  "libbpf_commit": "4f05fb027a08a8a66d03916cf6a68a91e2c720ea",
+  "libbpf_version": "1.9.0",
+  "arch": "x86_64",
+  "kernel": "6.18.63-3-lts",
+  "prepare": {
+    "object": "load_strategy.bpf.o",
+    "open_setters": {
+      "xdp_auto": {"set_load_strategy": 0, "set_type": 0, "set_expected_attach_type": 0, "set_flags": 0, "set_log_level": 0, "set_log_buf": 0, "set_insns": 0},
+      "tp_manual": {"set_load_strategy": 0, "set_type": 0, "set_expected_attach_type": 0, "set_flags": 0, "set_log_level": 0, "set_log_buf": 0, "set_insns": 0},
+      "map_set_autocreate": 0,
+      "pin_programs": 2
+    },
+    "prepare_errno": 0,
+    "prepared": {
+      "maps": [
+        {"name": "target_tgid", "fd": "bpf-map"},
+        {"name": "counts", "fd": "bpf-map"},
+        {"name": "load_str.bss", "fd": "bpf-map"}
+      ],
+      "programs": [
+        {"name": "xdp_auto", "loaded": false, "insn_cnt": 2},
+        {"name": "xdp_disabled", "loaded": false, "insn_cnt": 2},
+        {"name": "xdp_rejected", "loaded": false, "insn_cnt": 3},
+        {"name": "tp_manual", "loaded": false, "insn_cnt": 28},
+        {"name": "xdp_untyped", "loaded": false, "insn_cnt": 2}
+      ]
+    },
+    "prepared_setters": {
+      "xdp_auto": {"set_load_strategy": 22, "set_type": 0, "set_expected_attach_type": 0, "set_flags": 0, "set_log_level": 0, "set_log_buf": 0, "set_insns": 0},
+      "tp_manual": {"set_load_strategy": 22, "set_type": 0, "set_expected_attach_type": 0, "set_flags": 0, "set_log_level": 0, "set_log_buf": 0, "set_insns": 0},
+      "map_set_autocreate": 16,
+      "pin_programs": 2
+    },
+    "prepare_again": {"errno": 22, "warning": "object 'load_strategy': prepare loading can't be attempted twice"},
+    "manual_load_errno": 0,
+    "load_errno": 0,
+    "loaded": {
+      "maps": [
+        {"name": "target_tgid", "fd": "bpf-map"},
+        {"name": "counts", "fd": "bpf-map"},
+        {"name": "load_str.bss", "fd": "bpf-map"}
+      ],
+      "programs": [
+        {"name": "xdp_auto", "loaded": true, "insn_cnt": 2},
+        {"name": "xdp_disabled", "loaded": false, "insn_cnt": 2},
+        {"name": "xdp_rejected", "loaded": false, "insn_cnt": 3},
+        {"name": "tp_manual", "loaded": true, "insn_cnt": 28},
+        {"name": "xdp_untyped", "loaded": false, "insn_cnt": 2}
+      ]
+    },
+    "loaded_setters": {
+      "xdp_auto": {"set_load_strategy": 22, "set_type": 16, "set_expected_attach_type": 16, "set_flags": 16, "set_log_level": 16, "set_log_buf": 16, "set_insns": 16},
+      "tp_manual": {"set_load_strategy": 22, "set_type": 16, "set_expected_attach_type": 16, "set_flags": 16, "set_log_level": 0, "set_log_buf": 0, "set_insns": 16},
+      "map_set_autocreate": 16,
+      "pin_programs": 22
+    },
+    "prepare_after_load": {"errno": 22, "warning": "object 'load_strategy': prepare loading can't be attempted twice"},
+    "load_again": {"errno": 22, "warning": "object 'load_strategy': load can't be attempted twice"}
+  },
+  "pin": {
+    "prepare_errno": 0,
+    "prepared_pins": [
+      {"name": "pinned", "pin_path": "<root>/pinned", "is_pinned": true, "pin_exists": true},
+      {"name": "plain", "pin_path": "", "is_pinned": false, "pin_exists": false},
+      {"name": "unpinned", "pin_path": "", "is_pinned": false, "pin_exists": false},
+      {"name": "map_pin.rodata", "pin_path": "", "is_pinned": false, "pin_exists": false}
+    ],
+    "pin_kept_after_close": true,
+    "reuse": {
+      "prepare_errno": 0,
+      "same_map": true,
+      "load_errno": 0
+    },
+    "mismatch": {
+      "prepare": {"errno": 22, "warning": "couldn't reuse pinned map at '<root>/pinned': parameter mismatch"},
+      "pins": [
+        {"name": "fresh", "pin_path": "<root>/fresh", "is_pinned": false, "pin_exists": false},
+        {"name": "pinned", "pin_path": "<root>/pinned", "is_pinned": false, "pin_exists": true}
+      ],
+      "state": {
+        "maps": [
+          {"name": "fresh", "fd": "none"},
+          {"name": "pinned", "fd": "none"}
+        ],
+        "programs": [
+        ]
+      },
+      "load_after_errno": 22,
+      "prepare_after_errno": 22
+    },
+    "reused_mismatch": {
+      "prepare": {"errno": 22, "warning": "couldn't reuse pinned map at '<root>/pinned': parameter mismatch"},
+      "pins": [
+        {"name": "fresh", "pin_path": "<root>/fresh", "is_pinned": true, "pin_exists": true},
+        {"name": "pinned", "pin_path": "<root>/pinned", "is_pinned": false, "pin_exists": true}
+      ],
+      "state": {
+        "maps": [
+          {"name": "fresh", "fd": "none"},
+          {"name": "pinned", "fd": "none"}
+        ],
+        "programs": [
+        ]
+      },
+      "load_after_errno": 22,
+      "prepare_after_errno": 22
+    }
+  },
+  "insns": {
+    "compiled_load_errno": 0,
+    "compiled_received": 4,
+    "prepare_errno": 0,
+    "set_insns_errno": 0,
+    "load_errno": 0,
+    "insns": "b7000000020000009500000000000000",
+    "received": 2,
+    "set_after_load_errno": 16
+  },
+  "log": {
+    "refused": {
+      "set_autoload_errno": 0,
+      "set_log_buf_errno": 0,
+      "log_level": 0,
+      "load_errno": 13,
+      "prog_log_written": true,
+      "obj_log_written": false
+    },
+    "level": {
+      "auto_log_level": 1,
+      "set_log_buf_errno": 0,
+      "auto_log_size": 65536,
+      "set_log_level_errno": 0,
+      "manual_log_level": 2,
+      "load_errno": 0,
+      "obj_log_has_btf": true,
+      "obj_log_has_stats": false,
+      "prog_log_has_stats": true,
+      "manual_load_errno": 0,
+      "obj_log_has_stats_after_manual": true
+    }
+  },
+  "close": {
+    "prepare_errno": 0,
+    "maps_created": true,
+    "fds_released": true
+  }
+}

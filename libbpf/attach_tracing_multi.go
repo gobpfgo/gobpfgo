@@ -126,9 +126,10 @@ func tracingMultiLink(prog *BpfProgram, pattern string, opts *BpfTracingMultiOpt
 // matches for prog: in the BTF of the module a "module:pattern" names, the
 // text before the first ':' matched exactly and the rest the pattern, or in
 // the vmlinux BTF. It loads the object's vmlinux BTF and module registry and
-// releases them before it returns. A module that is not loaded, and a plain
-// pattern for a program loaded against a module, are EINVAL; a missing
-// vmlinux BTF is forceVmlinuxBTF's error.
+// releases them before it returns, unless the object keeps them for a
+// MANUAL program, as cleanupKernelBTFs describes. A module that is not
+// loaded, and a plain pattern for a program loaded against a module, are
+// EINVAL; a missing vmlinux BTF is forceVmlinuxBTF's error.
 func collectFuncIDsByGlob(prog *BpfProgram, pattern string) ([]uint32, error) {
 	obj := prog.obj
 	if obj == nil {
@@ -137,7 +138,7 @@ func collectFuncIDsByGlob(prog *BpfProgram, pattern string) ([]uint32, error) {
 	if err := forceVmlinuxBTF(obj); err != nil {
 		return nil, err
 	}
-	defer obj.closeModuleBTFs()
+	defer obj.cleanupKernelBTFs()
 
 	spec := obj.btfVmlinux
 	if _, funcs, ok := strings.Cut(pattern, ":"); ok {

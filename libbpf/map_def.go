@@ -106,14 +106,14 @@ func BpfMapMapExtra(m *BpfMap) uint64 {
 	return m.mapExtra
 }
 
-// BpfMapSetMapExtra sets the map_extra BpfObjectLoad passes to
+// BpfMapSetMapExtra sets the map_extra the prepare passes to
 // BPF_MAP_CREATE for the map. The kernel takes a nonzero value only for a
 // bloom filter, since Linux 5.16, and an arena. An ARENA map is created
 // without it, so its arena is mapped where the kernel places it.
 //
 // It fails with EBUSY once the map counts as created: after BpfMapReuseFD,
-// and once BpfObjectLoad has run, even when the load failed. It fails with
-// EINVAL for a nil map and for a map of a closed object.
+// and once BpfObjectPrepare or BpfObjectLoad has run, even when it failed.
+// It fails with EINVAL for a nil map and for a map of a closed object.
 func BpfMapSetMapExtra(m *BpfMap, mapExtra uint64) error {
 	const op = "bpf_map__set_map_extra"
 

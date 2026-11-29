@@ -567,7 +567,7 @@ func TestLoadProgramUnspec(t *testing.T) {
 		t.Fatal("program sec_ksyscallx not found")
 	}
 
-	err := loadProgram(obj, &progCode{prog: prog, insns: prog.insns}, []byte("GPL\x00"), nil)
+	err := loadProgram(obj, &progCode{prog: prog, insns: prog.insns}, []byte("GPL\x00"))
 	var e *Error
 	if !errors.As(err, &e) || e.Op != "bpf_object__load" || e.Errno != unix.EINVAL {
 		t.Fatalf("load error = %#v, want bpf_object__load and EINVAL", err)
@@ -591,7 +591,7 @@ func TestLoadProgramStructOps(t *testing.T) {
 			t.Fatalf("program %s not found", name)
 		}
 
-		err := loadProgram(obj, &progCode{prog: prog, insns: prog.insns}, []byte("GPL\x00"), nil)
+		err := loadProgram(obj, &progCode{prog: prog, insns: prog.insns}, []byte("GPL\x00"))
 		var e *Error
 		if !errors.As(err, &e) || e.Op != "bpf_object__load" || e.Errno != unix.EINVAL {
 			t.Fatalf("%s: load error = %#v, want bpf_object__load and EINVAL", name, err)

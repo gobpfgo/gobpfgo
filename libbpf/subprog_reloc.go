@@ -139,7 +139,7 @@ func relocateObject(obj *BpfObject, ext *btf.ExtSpec, kernels []*btf.Spec, argCt
 func relocateObjectData(codes []*progCode, newMap funcPtrMapCreator) error {
 	for _, code := range codes {
 		if err := relocateData(code, newMap); err != nil {
-			return &Error{Op: "bpf_prog_load", Errno: errnoFromError(err), Log: err.Error()}
+			return &Error{Op: "bpf_object__relocate", Errno: errnoFromError(err), Log: err.Error()}
 		}
 	}
 	return nil
@@ -152,7 +152,7 @@ func (r *relocator) prepare(p *BpfProgram) error {
 	insns := r.insns[p]
 	relocs, err := recordRelocs(r.obj, p, p.insns)
 	if err != nil {
-		return &Error{Op: "bpf_prog_load", Errno: unix.EINVAL, Log: err.Error()}
+		return &Error{Op: "bpf_object__relocate", Errno: unix.EINVAL, Log: err.Error()}
 	}
 	for _, rel := range relocs {
 		if rel.kind == relocSubprogAddr {
@@ -214,8 +214,12 @@ func (r *relocator) relocCode(code *progCode, prog *BpfProgram) error {
 		return err
 	}
 
+	// The loop covers the function's instructions in the object file, as
+	// libbpf's does, but stops at the end of prog's copy, which
+	// BpfProgramSetInsns may have made shorter.
 	base := code.subInsnOff[prog]
-	for insnIdx := 0; insnIdx < prog.secInsnCnt; insnIdx++ {
+	insnCnt := min(prog.secInsnCnt, len(r.insns[prog])/bpfInsnLength)
+	for insnIdx := 0; insnIdx < insnCnt; insnIdx++ {
 		off := (base + insnIdx) * bpfInsnLength
 		insn := decodeBpfInsn(code.insns[off:])
 		if !insnIsSubprogCall(insn) && !insnIsPseudoFunc(insn) {

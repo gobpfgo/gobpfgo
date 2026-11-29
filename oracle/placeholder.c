@@ -35,12 +35,12 @@ static const struct placeholder_case placeholder_cases[] = {
 };
 
 /*
- * fd_kind names what a map descriptor refers to: "none" for a negative
+ * oracle_fd_kind names what a map descriptor refers to: "none" for a negative
  * descriptor, "bpf-map" for a kernel map, "placeholder" for libbpf's
  * placeholder memfd, "closed" for a number that is not open and "other"
  * for anything else.
  */
-static const char *fd_kind(int fd) {
+const char *oracle_fd_kind(int fd) {
 	char path[64], target[PATH_MAX];
 	ssize_t len;
 
@@ -100,7 +100,7 @@ static void placeholder_scan(struct placeholder_set *set, const struct placehold
 			continue;
 
 		fd = atoi(ent->d_name);
-		if (fd == dirfd(dir) || strcmp(fd_kind(fd), "placeholder") != 0)
+		if (fd == dirfd(dir) || strcmp(oracle_fd_kind(fd), "placeholder") != 0)
 			continue;
 		if (skip && placeholder_has(skip, fd))
 			continue;
@@ -134,7 +134,7 @@ static void map_state_json(struct json *j, const struct bpf_map *map) {
 	json_obj_begin_compact(j, NULL);
 	json_str(j, "name", bpf_map__name(map));
 	json_bool(j, "autocreate", bpf_map__autocreate(map));
-	json_str(j, "fd", fd_kind(bpf_map__fd(map)));
+	json_str(j, "fd", oracle_fd_kind(bpf_map__fd(map)));
 	json_obj_end(j);
 }
 
@@ -151,7 +151,7 @@ static void map_ops_json(struct json *j, struct bpf_map *map, const struct place
 	json_obj_begin_compact(j, NULL);
 	json_str(j, "name", bpf_map__name(map));
 	json_bool(j, "autocreate", bpf_map__autocreate(map));
-	json_str(j, "fd", fd_kind(bpf_map__fd(map)));
+	json_str(j, "fd", oracle_fd_kind(bpf_map__fd(map)));
 	json_bool(j, "fd_from_open", placeholder_has(opened, bpf_map__fd(map)));
 	json_s32(j, "lookup_errno", op_errno(bpf_map__lookup_elem(map, key, key_sz, value, value_sz, 0)));
 	json_s32(j, "update_errno", op_errno(bpf_map__update_elem(map, key, key_sz, value, value_sz, 0)));

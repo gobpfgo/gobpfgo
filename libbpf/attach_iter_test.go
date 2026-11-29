@@ -290,7 +290,7 @@ func TestBpfProgramSetAttachTarget(t *testing.T) {
 		"nil program":         {nil, 3, "xdp_pass"},
 		"negative descriptor": {&BpfProgram{}, -1, "xdp_pass"},
 		"neither":             {&BpfProgram{}, 0, ""},
-		"loaded object":       {&BpfProgram{obj: &BpfObject{loaded: true}}, 3, ""},
+		"loaded object":       {&BpfProgram{obj: &BpfObject{state: objLoaded}}, 3, ""},
 		"closed object":       {&BpfProgram{obj: &BpfObject{closed: true}}, 3, ""},
 	}
 	for name, c := range refused {

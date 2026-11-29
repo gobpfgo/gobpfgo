@@ -377,7 +377,7 @@ func TestBpfProgramLoadErrors(t *testing.T) {
 	// A subprogram cannot be made MANUAL through the setters, so the
 	// strategy is set directly to reach the subprogram check.
 	sub := openSubprogObject(t, "subprog.bpf.o")
-	sub.attempted = true
+	sub.state = objPrepared
 	i := slices.IndexFunc(sub.programs, func(p *BpfProgram) bool { return progIsSubprog(sub, p) })
 	sub.programs[i].loadStrategy = BPF_PROG_LOAD_STRATEGY_MANUAL
 	err := BpfProgramLoad(sub.programs[i])
