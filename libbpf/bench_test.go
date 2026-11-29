@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/gobpfgo/gobpfgo/internal/btf"
 	"golang.org/x/sys/unix"
@@ -30,10 +31,15 @@ const (
 	benchLinkAObject  = "../testdata/progs/link_a.bpf.o"
 	benchLinkBObject  = "../testdata/progs/link_b.bpf.o"
 
-	benchMapName    = "counts"
-	benchProgName   = "handle_open"
-	benchKprobeFunc = "do_sys_openat2"
-	benchDumpType   = "task_struct"
+	benchMapName  = "counts"
+	benchProgName = "handle_open"
+	benchDumpType = "task_struct"
+
+	// benchKprobeFunc is the attach benchmark's target: a traceable kernel
+	// function every kernel since 5.5 has on every architecture, which only
+	// BPF_PROG_TEST_RUN of a tracing program calls, so the program never
+	// runs while the benchmark attaches and detaches it.
+	benchKprobeFunc = "bpf_fentry_test1"
 )
 
 // benchBTFPath is the BTF that the BTF benchmarks parse, dedup and dump:
@@ -257,22 +263,43 @@ func BenchmarkLinker(b *testing.B) {
 }
 
 // BenchmarkKprobeAttach attaches kprobe.bpf.o's handle_open to
-// do_sys_openat2 in the default mode and destroys the link, as `bench attach`
-// does. The object is loaded once, outside the loop. It needs bpf().
+// benchKprobeFunc in the default mode and destroys the link, as `bench
+// attach` does. The open, load and program lookup are setup and run once,
+// untimed; the warmup also runs the one-time perf link probe. ns/op is the
+// whole iteration, and the create-ns/op and destroy-ns/op metrics are its
+// halves, BpfProgramAttachKprobe and BpfLinkDestroy, which bench.c prints as
+// attach-create and attach-destroy. It needs bpf().
 func BenchmarkKprobeAttach(b *testing.B) {
 	obj := benchLoad(b, benchKprobeObject)
 	prog := BpfObjectFindProgramByName(obj, benchProgName)
 	if prog == nil {
 		b.Fatalf("program %s not found in %s", benchProgName, benchKprobeObject)
 	}
-	benchRun(b, true, func() error {
+
+	var create, destroy time.Duration
+	attachDetach := func() {
+		start := time.Now()
 		link, err := BpfProgramAttachKprobe(prog, false, benchKprobeFunc)
+		created := time.Now()
 		if err != nil {
-			return err
+			benchFatal(b, true, err)
 		}
 		BpfLinkDestroy(link)
-		return nil
-	})
+		create += created.Sub(start)
+		destroy += time.Since(created)
+	}
+
+	for range benchWarmup(b.N) {
+		attachDetach()
+	}
+	create, destroy = 0, 0
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		attachDetach()
+	}
+	b.ReportMetric(float64(create.Nanoseconds())/float64(b.N), "create-ns/op")
+	b.ReportMetric(float64(destroy.Nanoseconds())/float64(b.N), "destroy-ns/op")
 }
 
 // BenchmarkBtfDump dumps task_struct and the types it depends on from

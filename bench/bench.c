@@ -5,9 +5,10 @@
  * port, with the same fixtures, map and program names, iteration counts and
  * warmup. Each operation runs warmup_iters() times untimed, then its
  * iteration count timed with CLOCK_MONOTONIC, and prints one line,
- * "<name> ns/op <mean>", on stdout. A root-only operation that bpf() refuses
- * with EPERM or EACCES prints "<name> skip errno <n> (<text>)" instead.
- * Details such as type and byte counts go to stderr.
+ * "<name> ns/op <mean>", on stdout; attach prints one more line for each half
+ * of its iteration. A root-only operation that bpf() refuses with EPERM or
+ * EACCES prints "<name> skip errno <n> (<text>)" instead. Details such as type
+ * and byte counts go to stderr.
  */
 
 #include "btf.h"
@@ -32,7 +33,12 @@
 
 #define MAP_NAME "counts"
 #define PROG_NAME "handle_open"
-#define KPROBE_FUNC "do_sys_openat2"
+/* KPROBE_FUNC is the attach benchmark's target: a traceable kernel function
+ * every kernel since 5.5 has on every architecture, which only
+ * BPF_PROG_TEST_RUN of a tracing program calls, so the program never runs
+ * while the benchmark attaches and detaches it.
+ */
+#define KPROBE_FUNC "bpf_fentry_test1"
 #define DUMP_TYPE "task_struct"
 
 #define OPEN_ITERS 2000
@@ -41,7 +47,7 @@
 #define BTF_PARSE_ITERS 20
 #define BTF_DEDUP_ITERS 3
 #define LINKER_ITERS 200
-#define ATTACH_ITERS 200
+#define ATTACH_ITERS 50
 #define DUMP_ITERS 200
 
 /* bench_fn runs one iteration. It returns 0 or a negative errno. */
@@ -305,32 +311,89 @@ static int bench_linker(const char *a, const char *b) {
 
 /* attach */
 
-static int attach_op(void *ctx) {
-	struct bpf_link *link;
+/* attach_ctx is the program to attach and the time the timed iterations
+ * spent in each half: create_ns in bpf_program__attach_kprobe and destroy_ns
+ * in bpf_link__destroy.
+ */
+struct attach_ctx {
+	struct bpf_program *prog;
+	uint64_t create_ns;
+	uint64_t destroy_ns;
+};
 
-	link = bpf_program__attach_kprobe(ctx, false, KPROBE_FUNC);
-	if (!link)
-		return neg_errno();
-	return bpf_link__destroy(link);
+/* attach_op attaches the program to KPROBE_FUNC in the default mode, destroys
+ * the link and adds the time of each half to the context.
+ */
+static int attach_op(struct attach_ctx *c) {
+	uint64_t start, created;
+	struct bpf_link *link;
+	int err;
+
+	start   = now_ns();
+	link    = bpf_program__attach_kprobe(c->prog, false, KPROBE_FUNC);
+	err     = link ? 0 : neg_errno();
+	created = now_ns();
+
+	if (err)
+		return err;
+
+	err = bpf_link__destroy(link);
+	c->create_ns += created - start;
+	c->destroy_ns += now_ns() - created;
+	return err;
 }
 
+/* run_attach runs attach_op warmup_iters(ATTACH_ITERS) times untimed, which
+ * also runs libbpf's one-time perf link probe, then ATTACH_ITERS times timed,
+ * and prints the mean of the whole iteration as "attach" and of its halves as
+ * "attach-create" and "attach-destroy".
+ */
+static int run_attach(struct attach_ctx *c) {
+	uint64_t start;
+	int i, err;
+
+	for (i = 0; i < warmup_iters(ATTACH_ITERS); i++) {
+		err = attach_op(c);
+		if (err)
+			return err;
+	}
+
+	c->create_ns  = 0;
+	c->destroy_ns = 0;
+	start         = now_ns();
+
+	for (i = 0; i < ATTACH_ITERS; i++) {
+		err = attach_op(c);
+		if (err)
+			return err;
+	}
+
+	print_result("attach", now_ns() - start, ATTACH_ITERS);
+	print_result("attach-create", c->create_ns, ATTACH_ITERS);
+	print_result("attach-destroy", c->destroy_ns, ATTACH_ITERS);
+	return 0;
+}
+
+/* bench_attach opens and loads path and finds PROG_NAME, untimed, then runs
+ * the attach benchmark on that program.
+ */
 static int bench_attach(const char *path) {
+	struct attach_ctx c    = {0};
 	struct bpf_object *obj = NULL;
-	struct bpf_program *prog;
 	int err;
 
 	err = open_loaded(path, &obj);
 	if (err)
 		return finish("attach", err, true);
 
-	prog = bpf_object__find_program_by_name(obj, PROG_NAME);
-	if (!prog) {
+	c.prog = bpf_object__find_program_by_name(obj, PROG_NAME);
+	if (!c.prog) {
 		fprintf(stderr, "program %s not found in %s\n", PROG_NAME, path);
 		bpf_object__close(obj);
 		return 1;
 	}
 
-	err = finish("attach", run_bench("attach", ATTACH_ITERS, attach_op, prog), true);
+	err = finish("attach", run_attach(&c), true);
 	bpf_object__close(obj);
 	return err;
 }
