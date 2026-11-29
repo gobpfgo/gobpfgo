@@ -117,6 +117,7 @@ A ratio is Go time divided by C time, so 1.00 is equal and above 1 is slower. Th
 ## Documentation
 
 - [Kernel, feature and architecture support](docs/kernel-support.md)
+- [Differences from libbpf](docs/differences.md)
 - The package reference is in the godocs: `go doc github.com/gobpfgo/gobpfgo/libbpf`. Examples and guides will follow in `docs/`.
 
 ## Layout and build
