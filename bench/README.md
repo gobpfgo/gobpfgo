@@ -1,13 +1,15 @@
 # Benchmarks
 
-A benchmark suite that times the Go port against C libbpf on the same host and kernel. It covers the operations where the port could cost something. `bench.c` is the C half. It is one binary linked against the pinned libbpf, the way `oracle/Makefile` links the oracle. `libbpf/bench_test.go` is the Go half. Both halves use the same fixtures, the same map and program names, the same warmup rule and the same iteration counts. Nothing here is part of the default build or of `go test ./...`, which never runs benchmarks.
+<!-- anchors-ok: create-ns/op destroy-ns/op | benchmark metric names, not citations -->
+
+A benchmark suite that times the Go port against C libbpf on the same host and kernel. It covers the operations where the port could cost something. `bench.c` is the C half. It is one binary linked against the pinned libbpf, the way [`oracle/Makefile`](../oracle/Makefile) links the oracle. `libbpf/bench_test.go` is the Go half. Both halves use the same fixtures, the same map and program names, the same warmup rule and the same iteration counts. Nothing here is part of the default build or of `go test ./...`, which never runs benchmarks.
 
 ## Requirements
 
 - Linux on x86-64 or arm64, with kernel BTF at `/sys/kernel/btf/vmlinux`. The attach benchmark also needs the kprobe PMU and BPF perf links (5.15 or newer), and its target, `bpf_fentry_test1`, which every kernel since 5.5 has.
 - Root for `load`, `map` and `attach`. Without it they print a skip line with the errno on both sides. `open`, `btf`, `linker` and `dump` need no privileges.
 - A C compiler, `make`, `pkg-config` and the libelf and zlib development files, as for the oracle.
-- A libbpf source checkout at the commit the port pins, `4f05fb0`. The default `LIBBPF=../libbpf` is the Go package when make runs in `bench/`, the same as for the oracle, so always pass the checkout. The build stops with a message if `LIBBPF` is not a libbpf tree.
+- A libbpf source checkout at the commit the port pins, [`4f05fb0`](https://github.com/libbpf/libbpf/commit/4f05fb027a08a8a66d03916cf6a68a91e2c720ea). The default `LIBBPF=../libbpf` is the Go package when make runs in `bench/`, the same as for the oracle, so always pass the checkout. The build stops with a message if `LIBBPF` is not a libbpf tree.
 - The Go toolchain from `go.mod`. The Go half runs with `GOMAXPROCS=1`; `GOGC` defaults to 100 and can be set to `off` for a GC control run.
 - `taskset` from util-linux.
 
