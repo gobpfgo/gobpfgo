@@ -19,12 +19,15 @@ import (
 // descriptor attached with PERF_EVENT_IOC_SET_BPF, or a BPF perf link and its
 // perf event descriptor; a probe created through tracefs also owns its tracefs
 // event. A USDT link owns the links of its call sites instead and has no
-// descriptor. BpfLinkDestroy releases them.
+// descriptor. A struct_ops map's link owns a BPF_STRUCT_OPS link, or, for a
+// map registered without one, holds the map's descriptor without owning
+// it. BpfLinkDestroy releases them.
 type BpfLink struct {
 	fd           int
 	perfFD       int
 	legacy       *legacyEvent
 	usdt         *usdtLink
+	structOps    *structOpsLink
 	pinPath      string
 	disconnected bool
 	detached     bool
@@ -55,7 +58,9 @@ func BpfLinkPinPath(link *BpfLink) string {
 // BpfLinkDetach detaches the program and releases the descriptors the link
 // owns. The link stays allocated until BpfLinkDestroy. A second call is a
 // no-op; when a step fails, Detach still releases what it can and returns the
-// first error.
+// first error. A struct_ops map's link unregisters the map: it closes its
+// BPF link, or deletes the value of a map registered without one and leaves
+// the map's descriptor to its object.
 func BpfLinkDetach(link *BpfLink) error {
 	if link == nil || link.detached {
 		return nil
@@ -65,6 +70,8 @@ func BpfLinkDetach(link *BpfLink) error {
 	switch {
 	case link.usdt != nil:
 		link.usdt.detach()
+	case link.structOps != nil:
+		firstErr = link.structOps.detach(link.fd)
 	case link.legacy != nil:
 		// The tracefs event can only be removed after its perf event is
 		// closed, whether the program is attached to it by ioctl or

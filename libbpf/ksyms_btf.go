@@ -2,7 +2,7 @@
 // libbpf-source: src/libbpf.c
 // libbpf-source: src/btf.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: obj_needs_vmlinux_btf, find_ksym_btf_id, bpf_object__resolve_ksym_var_btf_id, bpf_object__resolve_ksym_func_btf_id, bpf_object__resolve_ksyms_btf_id, btf_find_by_name_kind
+// libbpf-symbols: find_ksym_btf_id, bpf_object__resolve_ksym_var_btf_id, bpf_object__resolve_ksym_func_btf_id, bpf_object__resolve_ksyms_btf_id, btf_find_by_name_kind
 
 //go:build linux && (amd64 || arm64)
 

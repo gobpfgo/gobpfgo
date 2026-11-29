@@ -376,9 +376,12 @@ func TestOpenMapsPointAtObject(t *testing.T) {
 		// their own. The linker tests cover them.
 		// sec_manual_struct_ops.bpf.o has a MANUAL struct_ops program,
 		// which the open refuses; TestOpenManualStructOps covers it.
+		// struct_ops_bad_prog.bpf.o points a struct_ops member at an XDP
+		// program, which the open refuses too; TestStructOpsOpenOracle
+		// covers it.
 		switch name {
 		case "link_extern_a.bpf.o", "link_extern_weak.bpf.o", "link_map_extern.bpf.o",
-			"sec_manual_struct_ops.bpf.o":
+			"sec_manual_struct_ops.bpf.o", "struct_ops_bad_prog.bpf.o":
 			continue
 		}
 		data, err := os.ReadFile(path)

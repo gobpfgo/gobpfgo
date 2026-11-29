@@ -239,6 +239,11 @@ func openBytes(path string, data []byte, name string, opts *BpfObjectOpenOpts) (
 	if kconfigMap != nil {
 		maps = append(maps, kconfigMap)
 	}
+	stOpsMaps, err := initStructOpsMaps(e, spec)
+	if err != nil {
+		return nil, withPath(err, path)
+	}
+	maps = append(maps, stOpsMaps...)
 	programs, textShndx, err := parsePrograms(e)
 	if err != nil {
 		return nil, withPath(err, path)
@@ -248,6 +253,9 @@ func openBytes(path string, data []byte, name string, opts *BpfObjectOpenOpts) (
 		return nil, openError(path, err)
 	}
 	assignFuncPtrs(maps, funcPtrs)
+	if err := collectStOpsRelos(e, spec, stOpsMaps, programs); err != nil {
+		return nil, withPath(err, path)
+	}
 	kernVersion, err := objectKernVersion(e, getKernelVersion())
 	if err != nil {
 		return nil, withPath(err, path)
@@ -522,8 +530,9 @@ func errnoFromError(err error) syscall.Errno {
 
 // BpfObjectClose releases the object, closes any loaded descriptors and
 // invalidates its maps and programs. A map's initial value is released too,
-// so BpfMapInitialValue returns nil for it afterwards. It is safe to call
-// more than once and on a nil object.
+// so BpfMapInitialValue returns nil for it afterwards, and so is a
+// struct_ops map's local and kernel value. It is safe to call more than once
+// and on a nil object.
 func BpfObjectClose(obj *BpfObject) {
 	if obj == nil {
 		return
@@ -531,6 +540,7 @@ func BpfObjectClose(obj *BpfObject) {
 	obj.closeLoadFDs()
 	for _, m := range obj.maps {
 		m.initialValue = nil
+		m.stOps = nil
 	}
 	obj.closed = true
 	obj.maps = nil
@@ -546,8 +556,9 @@ func BpfObjectClose(obj *BpfObject) {
 
 // closeLoadFDs closes the BTF, map and program descriptors created by
 // BpfObjectLoad and BpfProgramLoad, including the programs' copies of the
-// maps with function pointers, and drops the code kept for BpfProgramLoad.
-// It is idempotent and ignores close errors.
+// maps with function pointers, and drops the code kept for BpfProgramLoad
+// and the kernel values of the struct_ops maps, which name those
+// descriptors. It is idempotent and ignores close errors.
 func (obj *BpfObject) closeLoadFDs() {
 	obj.closeModuleBTFs()
 	obj.closeFuncPtrMaps()
@@ -559,6 +570,9 @@ func (obj *BpfObject) closeLoadFDs() {
 		if m.fd >= 0 {
 			unix.Close(m.fd)
 			m.fd = -1
+		}
+		if m.stOps != nil {
+			m.stOps.kernVData = nil
 		}
 	}
 	for _, p := range obj.programs {
@@ -580,9 +594,9 @@ func BpfObjectName(obj *BpfObject) string {
 
 // BpfObjectNextMap returns the next map. The maps defined in the .maps BTF
 // data section come first, in their declaration order, followed by the global
-// data maps in ELF section order and then the .kconfig map. Pass nil to
-// start; it returns nil after the last map. The order is stable for the
-// lifetime of the object.
+// data maps in ELF section order, the .kconfig map and then the struct_ops
+// maps, in section and variable order. Pass nil to start; it returns nil
+// after the last map. The order is stable for the lifetime of the object.
 func BpfObjectNextMap(obj *BpfObject, prev *BpfMap) *BpfMap {
 	if obj == nil {
 		return nil

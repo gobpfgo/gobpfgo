@@ -1,0 +1,47 @@
+{
+  "case": "struct-ops",
+  "libbpf_commit": "4f05fb027a08a8a66d03916cf6a68a91e2c720ea",
+  "arch": "x86_64",
+  "kernel": "6.18.63-3-lts",
+  "object": "struct_ops_missing.bpf.o",
+  "maps": [
+    {
+      "name": "struct_o.bss",
+      "type": 2,
+      "key_size": 4,
+      "value_size": 8,
+      "max_entries": 1,
+      "map_flags": 1024,
+      "btf_key_type_id": 0,
+      "btf_value_type_id": 28,
+      "autocreate": true,
+      "internal": true
+    },
+    {
+      "name": "gobpfgo_cc_bad",
+      "type": 26,
+      "key_size": 4,
+      "value_size": 48,
+      "max_entries": 1,
+      "map_flags": 0,
+      "btf_key_type_id": 0,
+      "btf_value_type_id": 13,
+      "autocreate": true,
+      "internal": false,
+      "value_type": "tcp_congestion_ops___missing",
+      "funcs": [
+        {"member": "ssthresh", "prog": "gobpfgo_ssthresh"},
+        {"member": "cong_avoid", "prog": "gobpfgo_cong_avoid"},
+        {"member": "undo_cwnd", "prog": "gobpfgo_undo_cwnd"}
+      ],
+      "image": "0000000000000000000000000000000000000000000000000100000000000000676f627066676f5f63635f6261640000"
+    }
+  ],
+  "programs": [
+    {"name": "gobpfgo_ssthresh", "section": "struct_ops/gobpfgo_ssthresh", "type": 27, "expected_attach_type": 0, "autoload": true, "load_strategy": 1},
+    {"name": "gobpfgo_cong_avoid", "section": "struct_ops/gobpfgo_cong_avoid", "type": 27, "expected_attach_type": 0, "autoload": true, "load_strategy": 1},
+    {"name": "gobpfgo_undo_cwnd", "section": "struct_ops/gobpfgo_undo_cwnd", "type": 27, "expected_attach_type": 0, "autoload": true, "load_strategy": 1},
+    {"name": "gobpfgo_init", "section": "struct_ops/gobpfgo_init", "type": 27, "expected_attach_type": 0, "autoload": true, "load_strategy": 1}
+  ],
+  "load_errno": 95
+}

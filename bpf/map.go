@@ -223,6 +223,19 @@ func (m *Map) IsPinned() bool {
 	return libbpf.BpfMapIsPinned(m.live())
 }
 
+// AttachStructOps registers a loaded struct_ops map with the kernel, through
+// a BPF_STRUCT_OPS link for a map of a .struct_ops.link section and through
+// the map's value otherwise; destroying the Link unregisters it. The Object
+// must stay open until then. It returns ErrClosed after the Object is
+// closed and the core *libbpf.Error otherwise. See
+// libbpf.BpfMapAttachStructOps.
+func (m *Map) AttachStructOps() (*Link, error) {
+	if m.isClosed() {
+		return nil, ErrClosed
+	}
+	return newLink(libbpf.BpfMapAttachStructOps(m.live()))
+}
+
 // ReuseFD makes Load use the existing kernel map fd instead of creating
 // this map. The Object keeps a duplicate of fd and the caller keeps fd. Call
 // it before Load. It returns ErrClosed after the Object is closed and the core

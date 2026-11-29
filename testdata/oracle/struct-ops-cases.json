@@ -1,0 +1,269 @@
+{
+  "case": "struct-ops",
+  "libbpf_commit": "4f05fb027a08a8a66d03916cf6a68a91e2c720ea",
+  "arch": "x86_64",
+  "kernel": "6.18.63-3-lts",
+  "object": "struct_ops_cases.bpf.o",
+  "maps": [
+    {
+      "name": "cases_ok",
+      "type": 26,
+      "key_size": 4,
+      "value_size": 40,
+      "max_entries": 1,
+      "map_flags": 0,
+      "btf_key_type_id": 0,
+      "btf_value_type_id": 9,
+      "autocreate": true,
+      "internal": false,
+      "value_type": "gobpfgo_ops___ok",
+      "funcs": [
+        {"member": "run", "prog": "cases_run"},
+        {"member": "gobpfgo_cb", "prog": ""},
+        {"member": "other", "prog": ""}
+      ],
+      "image": "00000000000000000700000061626300000000000000000000000000000000000000000000000000"
+    },
+    {
+      "name": "cases_extra",
+      "type": 26,
+      "key_size": 4,
+      "value_size": 8,
+      "max_entries": 1,
+      "map_flags": 0,
+      "btf_key_type_id": 0,
+      "btf_value_type_id": 18,
+      "autocreate": true,
+      "internal": false,
+      "value_type": "gobpfgo_ops___extra",
+      "funcs": [
+      ],
+      "image": "0100000000000000"
+    },
+    {
+      "name": "cases_cb_set",
+      "type": 26,
+      "key_size": 4,
+      "value_size": 8,
+      "max_entries": 1,
+      "map_flags": 0,
+      "btf_key_type_id": 0,
+      "btf_value_type_id": 20,
+      "autocreate": true,
+      "internal": false,
+      "value_type": "gobpfgo_ops___cb",
+      "funcs": [
+        {"member": "gobpfgo_cb", "prog": "cases_cb"}
+      ],
+      "image": "0000000000000000"
+    },
+    {
+      "name": "cases_local_bf",
+      "type": 26,
+      "key_size": 4,
+      "value_size": 4,
+      "max_entries": 1,
+      "map_flags": 0,
+      "btf_key_type_id": 0,
+      "btf_value_type_id": 22,
+      "autocreate": true,
+      "internal": false,
+      "value_type": "gobpfgo_ops___lbf",
+      "funcs": [
+      ],
+      "image": "01000000"
+    },
+    {
+      "name": "cases_kern_bf",
+      "type": 26,
+      "key_size": 4,
+      "value_size": 4,
+      "max_entries": 1,
+      "map_flags": 0,
+      "btf_key_type_id": 0,
+      "btf_value_type_id": 24,
+      "autocreate": true,
+      "internal": false,
+      "value_type": "gobpfgo_bf_ops",
+      "funcs": [
+      ],
+      "image": "01000000"
+    },
+    {
+      "name": "cases_kind",
+      "type": 26,
+      "key_size": 4,
+      "value_size": 4,
+      "max_entries": 1,
+      "map_flags": 0,
+      "btf_key_type_id": 0,
+      "btf_value_type_id": 26,
+      "autocreate": true,
+      "internal": false,
+      "value_type": "gobpfgo_ops___kind",
+      "funcs": [
+      ],
+      "image": "78797a00"
+    },
+    {
+      "name": "cases_size",
+      "type": 26,
+      "key_size": 4,
+      "value_size": 8,
+      "max_entries": 1,
+      "map_flags": 0,
+      "btf_key_type_id": 0,
+      "btf_value_type_id": 28,
+      "autocreate": true,
+      "internal": false,
+      "value_type": "gobpfgo_ops___size",
+      "funcs": [
+      ],
+      "image": "0700000000000000"
+    },
+    {
+      "name": "cases_data",
+      "type": 26,
+      "key_size": 4,
+      "value_size": 8,
+      "max_entries": 1,
+      "map_flags": 0,
+      "btf_key_type_id": 0,
+      "btf_value_type_id": 31,
+      "autocreate": true,
+      "internal": false,
+      "value_type": "gobpfgo_ops___data",
+      "funcs": [
+        {"member": "data", "prog": "cases_other"}
+      ],
+      "image": "0000000000000000"
+    },
+    {
+      "name": "cases_novalue",
+      "type": 26,
+      "key_size": 4,
+      "value_size": 4,
+      "max_entries": 1,
+      "map_flags": 0,
+      "btf_key_type_id": 0,
+      "btf_value_type_id": 33,
+      "autocreate": true,
+      "internal": false,
+      "value_type": "gobpfgo_novalue_ops",
+      "funcs": [
+      ],
+      "image": "01000000"
+    },
+    {
+      "name": "cases_notype",
+      "type": 26,
+      "key_size": 4,
+      "value_size": 4,
+      "max_entries": 1,
+      "map_flags": 0,
+      "btf_key_type_id": 0,
+      "btf_value_type_id": 35,
+      "autocreate": true,
+      "internal": false,
+      "value_type": "gobpfgo_notype_ops",
+      "funcs": [
+      ],
+      "image": "01000000"
+    },
+    {
+      "name": "cases_nodata",
+      "type": 26,
+      "key_size": 4,
+      "value_size": 8,
+      "max_entries": 1,
+      "map_flags": 0,
+      "btf_key_type_id": 0,
+      "btf_value_type_id": 37,
+      "autocreate": true,
+      "internal": false,
+      "value_type": "gobpfgo_nodata_ops",
+      "funcs": [
+        {"member": "run", "prog": "cases_run"}
+      ],
+      "image": "0000000000000000"
+    },
+    {
+      "name": "cases_reuse_member",
+      "type": 26,
+      "key_size": 4,
+      "value_size": 8,
+      "max_entries": 1,
+      "map_flags": 0,
+      "btf_key_type_id": 0,
+      "btf_value_type_id": 39,
+      "autocreate": true,
+      "internal": false,
+      "value_type": "gobpfgo_ops___reuse",
+      "funcs": [
+        {"member": "other", "prog": "cases_run"}
+      ],
+      "image": "0000000000000000"
+    },
+    {
+      "name": "cases_reuse_type",
+      "type": 26,
+      "key_size": 4,
+      "value_size": 8,
+      "max_entries": 1,
+      "map_flags": 0,
+      "btf_key_type_id": 0,
+      "btf_value_type_id": 41,
+      "autocreate": true,
+      "internal": false,
+      "value_type": "gobpfgo_other_ops",
+      "funcs": [
+        {"member": "run", "prog": "cases_run"}
+      ],
+      "image": "0000000000000000"
+    },
+    {
+      "name": "cases_link_off",
+      "type": 26,
+      "key_size": 4,
+      "value_size": 40,
+      "max_entries": 1,
+      "map_flags": 8192,
+      "btf_key_type_id": 0,
+      "btf_value_type_id": 9,
+      "autocreate": false,
+      "internal": false,
+      "value_type": "gobpfgo_ops___ok",
+      "funcs": [
+        {"member": "run", "prog": "cases_run"},
+        {"member": "gobpfgo_cb", "prog": ""},
+        {"member": "other", "prog": "cases_other"}
+      ],
+      "image": "00000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "name": "cases_link_second",
+      "type": 26,
+      "key_size": 4,
+      "value_size": 40,
+      "max_entries": 1,
+      "map_flags": 8192,
+      "btf_key_type_id": 0,
+      "btf_value_type_id": 9,
+      "autocreate": true,
+      "internal": false,
+      "value_type": "gobpfgo_ops___ok",
+      "funcs": [
+        {"member": "run", "prog": ""},
+        {"member": "gobpfgo_cb", "prog": ""},
+        {"member": "other", "prog": ""}
+      ],
+      "image": "00000000000000000200000000000000000000000000000000000000000000000000000000000000"
+    }
+  ],
+  "programs": [
+    {"name": "cases_run", "section": "struct_ops/cases_run", "type": 27, "expected_attach_type": 0, "autoload": true, "load_strategy": 1},
+    {"name": "cases_other", "section": "struct_ops/cases_other", "type": 27, "expected_attach_type": 0, "autoload": true, "load_strategy": 1},
+    {"name": "cases_cb", "section": "struct_ops/cases_cb", "type": 27, "expected_attach_type": 0, "autoload": true, "load_strategy": 1}
+  ],
+  "load_errno": 3
+}

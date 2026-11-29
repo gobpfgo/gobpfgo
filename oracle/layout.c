@@ -182,6 +182,7 @@ int oracle_layout(void) {
 		FMAP(max_entries),
 		FMAP(map_flags),
 		FMAP(name),
+		FMAP(btf_vmlinux_value_type_id),
 		FMAP(btf_key_type_id),
 		FMAP(btf_value_type_id),
 	};
@@ -202,6 +203,8 @@ int oracle_layout(void) {
 		FPROG(nr_jited_line_info),
 		FPROG(line_info_rec_size),
 		FPROG(jited_line_info_rec_size),
+		FPROG(attach_btf_obj_id),
+		FPROG(attach_btf_id),
 	};
 	static const struct oracle_field btf_info_fields[] = {
 		FBTF(btf),

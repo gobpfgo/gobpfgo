@@ -54,28 +54,32 @@ const MapInfoSize = 104
 
 // Offsets in struct bpf_map_info for the fields this port reads.
 const (
-	mapInfoOffType           = 0
-	mapInfoOffID             = 4
-	mapInfoOffKeySize        = 8
-	mapInfoOffValueSize      = 12
-	mapInfoOffMaxEntries     = 16
-	mapInfoOffMapFlags       = 20
-	mapInfoOffName           = 24
-	mapInfoOffBtfKeyTypeID   = 68
-	mapInfoOffBtfValueTypeID = 72
+	mapInfoOffType                  = 0
+	mapInfoOffID                    = 4
+	mapInfoOffKeySize               = 8
+	mapInfoOffValueSize             = 12
+	mapInfoOffMaxEntries            = 16
+	mapInfoOffMapFlags              = 20
+	mapInfoOffName                  = 24
+	mapInfoOffBtfVmlinuxValueTypeID = 44
+	mapInfoOffBtfKeyTypeID          = 68
+	mapInfoOffBtfValueTypeID        = 72
 )
 
 // MapInfo is the map metadata returned by BPF_OBJ_GET_INFO_BY_FD.
+// BtfVmlinuxValueTypeID is the kernel BTF type of a struct_ops map's value,
+// and 0 for other maps.
 type MapInfo struct {
-	Type           uint32
-	ID             uint32
-	KeySize        uint32
-	ValueSize      uint32
-	MaxEntries     uint32
-	MapFlags       uint32
-	Name           string
-	BtfKeyTypeID   uint32
-	BtfValueTypeID uint32
+	Type                  uint32
+	ID                    uint32
+	KeySize               uint32
+	ValueSize             uint32
+	MaxEntries            uint32
+	MapFlags              uint32
+	Name                  string
+	BtfVmlinuxValueTypeID uint32
+	BtfKeyTypeID          uint32
+	BtfValueTypeID        uint32
 }
 
 func mapInfoFieldLayout() []fieldLayout {
@@ -87,6 +91,7 @@ func mapInfoFieldLayout() []fieldLayout {
 		{"max_entries", mapInfoOffMaxEntries, 4},
 		{"map_flags", mapInfoOffMapFlags, 4},
 		{"name", mapInfoOffName, BPF_OBJ_NAME_LEN},
+		{"btf_vmlinux_value_type_id", mapInfoOffBtfVmlinuxValueTypeID, 4},
 		{"btf_key_type_id", mapInfoOffBtfKeyTypeID, 4},
 		{"btf_value_type_id", mapInfoOffBtfValueTypeID, 4},
 	}
@@ -113,6 +118,8 @@ const (
 	progInfoOffNrJitedLineInfo      = 168
 	progInfoOffLineInfoRecSize      = 172
 	progInfoOffJitedLineInfoRecSize = 176
+	progInfoOffAttachBtfObjID       = 220
+	progInfoOffAttachBtfID          = 224
 )
 
 // ProgInfo is the program metadata returned by BPF_OBJ_GET_INFO_BY_FD.
@@ -126,6 +133,10 @@ const (
 // matching line record. JitedKsyms and JitedFuncLens hold the start address
 // and the length of each jited function. An array is nil when its count is
 // zero or the kernel did not copy it.
+//
+// AttachBtfObjID and AttachBtfID are the kernel BTF object and type the
+// program was loaded against, such as a struct_ops program's struct; both
+// are 0 for a program loaded without an attach BTF type.
 type ProgInfo struct {
 	Type                 uint32
 	ID                   uint32
@@ -143,6 +154,8 @@ type ProgInfo struct {
 	NrJitedLineInfo      uint32
 	LineInfoRecSize      uint32
 	JitedLineInfoRecSize uint32
+	AttachBtfObjID       uint32
+	AttachBtfID          uint32
 }
 
 func progInfoFieldLayout() []fieldLayout {
@@ -163,6 +176,8 @@ func progInfoFieldLayout() []fieldLayout {
 		{"nr_jited_line_info", progInfoOffNrJitedLineInfo, 4},
 		{"line_info_rec_size", progInfoOffLineInfoRecSize, 4},
 		{"jited_line_info_rec_size", progInfoOffJitedLineInfoRecSize, 4},
+		{"attach_btf_obj_id", progInfoOffAttachBtfObjID, 4},
+		{"attach_btf_id", progInfoOffAttachBtfID, 4},
 	}
 }
 
@@ -266,6 +281,8 @@ func decodeProgInfo(info []byte, bufs *progInfoBufs) *ProgInfo {
 		NrJitedLineInfo:      binary.NativeEndian.Uint32(info[progInfoOffNrJitedLineInfo:]),
 		LineInfoRecSize:      binary.NativeEndian.Uint32(info[progInfoOffLineInfoRecSize:]),
 		JitedLineInfoRecSize: binary.NativeEndian.Uint32(info[progInfoOffJitedLineInfoRecSize:]),
+		AttachBtfObjID:       binary.NativeEndian.Uint32(info[progInfoOffAttachBtfObjID:]),
+		AttachBtfID:          binary.NativeEndian.Uint32(info[progInfoOffAttachBtfID:]),
 	}
 }
 
@@ -277,15 +294,16 @@ func MapInfoByFD(fd int) (*MapInfo, error) {
 	}
 
 	return &MapInfo{
-		Type:           binary.NativeEndian.Uint32(buf[mapInfoOffType:]),
-		ID:             binary.NativeEndian.Uint32(buf[mapInfoOffID:]),
-		KeySize:        binary.NativeEndian.Uint32(buf[mapInfoOffKeySize:]),
-		ValueSize:      binary.NativeEndian.Uint32(buf[mapInfoOffValueSize:]),
-		MaxEntries:     binary.NativeEndian.Uint32(buf[mapInfoOffMaxEntries:]),
-		MapFlags:       binary.NativeEndian.Uint32(buf[mapInfoOffMapFlags:]),
-		Name:           cString(buf, mapInfoOffName, BPF_OBJ_NAME_LEN),
-		BtfKeyTypeID:   binary.NativeEndian.Uint32(buf[mapInfoOffBtfKeyTypeID:]),
-		BtfValueTypeID: binary.NativeEndian.Uint32(buf[mapInfoOffBtfValueTypeID:]),
+		Type:                  binary.NativeEndian.Uint32(buf[mapInfoOffType:]),
+		ID:                    binary.NativeEndian.Uint32(buf[mapInfoOffID:]),
+		KeySize:               binary.NativeEndian.Uint32(buf[mapInfoOffKeySize:]),
+		ValueSize:             binary.NativeEndian.Uint32(buf[mapInfoOffValueSize:]),
+		MaxEntries:            binary.NativeEndian.Uint32(buf[mapInfoOffMaxEntries:]),
+		MapFlags:              binary.NativeEndian.Uint32(buf[mapInfoOffMapFlags:]),
+		Name:                  cString(buf, mapInfoOffName, BPF_OBJ_NAME_LEN),
+		BtfVmlinuxValueTypeID: binary.NativeEndian.Uint32(buf[mapInfoOffBtfVmlinuxValueTypeID:]),
+		BtfKeyTypeID:          binary.NativeEndian.Uint32(buf[mapInfoOffBtfKeyTypeID:]),
+		BtfValueTypeID:        binary.NativeEndian.Uint32(buf[mapInfoOffBtfValueTypeID:]),
 	}, nil
 }
 

@@ -450,6 +450,7 @@ func errorMethods(obj *bpf.Object, prog *bpf.Program, counts *bpf.Map) []methodC
 		{"Map.Pin", func() error { return counts.Pin(&path) }},
 		{"Map.Unpin", func() error { return counts.Unpin(&path) }},
 		{"Map.ReuseFD", func() error { return counts.ReuseFD(0) }},
+		{"Map.AttachStructOps", func() error { return attach(counts.AttachStructOps()) }},
 		{"Link.UpdateProgram", func() error { return (*bpf.Link)(nil).UpdateProgram(prog) }},
 	}
 }

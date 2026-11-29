@@ -52,6 +52,17 @@ type BpfMap struct {
 	// with callx that loads the map gets its own copy, with the offsets of
 	// the functions in that program.
 	funcPtrs []funcPtr
+
+	// A struct_ops map is a variable of a struct_ops section: secIdx is
+	// that section and secOffset the variable's offset in it, and stOps
+	// holds its local value and programs. The load sets
+	// btfVmlinuxValueTypeID to the kernel's value type and modBTFFD to the
+	// descriptor of the module BTF that defines it, or -1 for vmlinux;
+	// valueSize becomes the kernel value's size.
+	secOffset             uint32
+	stOps                 *structOps
+	btfVmlinuxValueTypeID uint32
+	modBTFFD              int
 }
 
 // BpfMapName returns the name declared in the map definition, or an empty
@@ -100,7 +111,9 @@ func BpfMapKeySize(m *BpfMap) uint32 {
 	return m.keySize
 }
 
-// BpfMapValueSize returns the value size in bytes.
+// BpfMapValueSize returns the value size in bytes. A struct_ops map has
+// its local struct's size after open and the kernel value's size once
+// BpfObjectLoad prepared it.
 func BpfMapValueSize(m *BpfMap) uint32 {
 	if m == nil {
 		return 0
@@ -302,9 +315,21 @@ func BpfMapGetNextKey(m *BpfMap, curKey, nextKey []byte) error {
 // longer affects the map; use BpfMapLookupElem and BpfMapUpdateElem instead.
 // BpfObjectClose releases the buffer, and the call returns nil from then on;
 // a failed BpfObjectLoad keeps it.
+//
+// For a struct_ops map it returns the local value: the variable's bytes,
+// laid out as its struct in the object BTF. Changing a member before
+// BpfObjectLoad changes what the load copies into the kernel value. A
+// function pointer member holds the section's bytes, normally zero: the
+// program it refers to is kept apart, so it cannot be replaced through the
+// slice, and nonzero bytes there fail the load. The slice keeps the local
+// struct's size after the load, when BpfMapValueSize reports the kernel
+// value's.
 func BpfMapInitialValue(m *BpfMap) []byte {
 	if m == nil {
 		return nil
+	}
+	if bpfMapIsStructOps(m) && m.stOps != nil {
+		return m.stOps.data
 	}
 	return m.initialValue
 }
@@ -317,8 +342,9 @@ func BpfMapInitialValue(m *BpfMap) []byte {
 // the map counts as created: after BpfMapReuseFD, and once BpfObjectLoad has
 // run on the object, even when the load failed or did not create this map. It
 // fails with EINVAL for a nil map, a map without an initial value, such as
-// one defined in the .maps section, the .kconfig map, whose values the load
-// resolves, or data of another size. After BpfObjectClose, which released
+// one defined in the .maps section or a struct_ops map, whose local value
+// BpfMapInitialValue changes in place, the .kconfig map, whose values the
+// load resolves, or data of another size. After BpfObjectClose, which released
 // the initial value, it fails with EINVAL whatever the map's state was.
 func BpfMapSetInitialValue(m *BpfMap, data []byte) error {
 	const op = "bpf_map__set_initial_value"
