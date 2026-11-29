@@ -1,25 +1,92 @@
-# gobpfgo
+<p align="center">
+  <img src="docs/chip.png" alt="gobpfgo" width="160">
+</p>
+
+<h1 align="center">gobpfgo</h1>
+
+<p align="center"><strong>libbpf, ported to pure Go.</strong><br>Load, attach and manage eBPF programs from Go, with no cgo, no <code>unsafe</code> and no C toolchain.</p>
+
+<p align="center">
+  <a href="https://github.com/gobpfgo/gobpfgo/actions/workflows/ci.yml"><img src="https://github.com/gobpfgo/gobpfgo/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://pkg.go.dev/github.com/gobpfgo/gobpfgo"><img src="https://pkg.go.dev/badge/github.com/gobpfgo/gobpfgo.svg" alt="Go Reference"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-LGPL--2.1--only-blue" alt="License: LGPL-2.1-only"></a>
+  <a href="go.mod"><img src="https://img.shields.io/badge/go-1.27-00ADD8?logo=go&logoColor=white" alt="Go 1.27"></a>
+</p>
 
 <!-- anchors-ok: BSD-2 LGPL-2.1-only LGPL-2 | SPDX and license identifiers, not citations -->
 
-Repository: [gobpfgo/gobpfgo](https://github.com/gobpfgo/gobpfgo).
+gobpfgo is a port of libbpf to pure Go, close to 1:1 in API and behavior. Your BPF programs stay in C and compile with clang as they do today; the loader that opens them, relocates them, creates their maps and attaches them is Go, so `CGO_ENABLED=0 GOARCH=arm64 go build` gives you a static binary that runs them. It follows libbpf 1.9 development at the pinned [`4f05fb0`](https://github.com/libbpf/libbpf/commit/4f05fb027a08a8a66d03916cf6a68a91e2c720ea) commit and is tested against the real library through a C oracle, with root and unprivileged suites on six kernels from 5.10 to 7.4-rc4, on amd64 and arm64.
 
-gobpfgo is a pure-Go port of libbpf with no cgo and no unsafe, licensed LGPL-2.1-only. It follows libbpf 1.9 development at the pinned [`4f05fb0`](https://github.com/libbpf/libbpf/commit/4f05fb027a08a8a66d03916cf6a68a91e2c720ea) commit, keeps the core API close to 1:1, and targets Linux 5.10 or newer on amd64 and arm64. It is tested against real libbpf through a C oracle, with root and unprivileged suites on 5.10, 6.18, 7.3.6, 7.4-rc4, arm64 6.17 and arm64 5.10.
+## Why gobpfgo
 
-## What works
+- **No C in your build.** A cgo wrapper around libbpf brings a C toolchain, libbpf and its libelf and zlib dependencies into every build, and a cross toolchain into every cross-compile. With gobpfgo, `go build` is the whole build, for amd64 and arm64 alike.
+- **libbpf's behavior, checked against libbpf.** The same section names, load steps, CO-RE relocations, BTF handling and errnos. A C oracle linked against the pinned libbpf runs the same fixtures, and the Go tests must match its output, from relocated instructions and linked BTF bytes to attach errnos.
+- **libbpf's API, in Go.** If you know libbpf, or are porting a C loader, the calls map nearly one to one: `bpf_object__open_file` is `BpfObjectOpenFile`, `bpf_program__attach_kprobe` is `BpfProgramAttachKprobe`. A thin `bpf` package adds Go methods and explicit lifetimes on top.
+- **A different choice from cilium/ebpf.** [cilium/ebpf](https://github.com/cilium/ebpf) is a mature, independent Go library with its own high-level API. It is not a libbpf port, so its shape and coverage are its own. Choose gobpfgo when you want libbpf's API and libbpf parity without C.
 
-- Object open, load and close; ELF and BTF parsing; BTF type and typed-data dumps; BTF dedup; the static linker with exact BTF output.
-- CO-RE access specs, field, flexible array, type, type-match and enum relocations, candidate search and narrowing, field-offset ambiguity, no-target local validation and the failed-relocation verifier log.
-- Map create, lookup, update, delete, lookup-and-delete, next-key, pinning, reuse, placeholders and initial values; global `.data`, `.rodata`, `.bss`, `.kconfig`, `.ksyms`, `.extern`, per-CPU and arena data maps; struct_ops maps, including registering a BPF TCP congestion control.
-- Ring, user ring and perf buffers; the print callback; USDT; kprobe and uprobe in Default, Legacy, Perf and Link modes; `ksyscall`; tracepoint; fentry, fexit, fmod_ret, tp_btf, LSM and raw tracepoint; kprobe multi and session; uprobe multi and session; cgroup, network namespace, XDP, sockmap, tcx, netkit and netfilter links; iter and freplace; tracing multi; kernel module attach targets; link pin, open, update and destroy; automatic attach.
-- Function patterns for kprobe multi and session and for uprobe multi, the feature and probe matrix, BTF sanitization for every conversion, the `?` and `!` load strategies, and the `bpf` object layer with explicit lifetimes and `ErrClosed`.
+## Quick start
 
-## Not supported
+```
+go get github.com/gobpfgo/gobpfgo
+```
 
-- Skeleton generation: the light skeleton and a `bpfgen` generator are not provided. Load objects through the `libbpf` and `bpf` packages.
-- Big-endian linker input and split-BTF dedup. Neither has a consumer in this port; both are rejected explicitly.
-- Arena placement at a caller-chosen `map_extra` address, which needs `unsafe`; arena globals use the kernel-chosen mapping.
-- C ABI or C consumers, cgo, the `unsafe` package, BPF program authoring (programs stay in C and are compiled by clang), and Windows or non-Linux kernels.
+Compile the program with clang, for example [`testdata/progs/kprobe.bpf.c`](testdata/progs/kprobe.bpf.c), which counts `do_sys_openat2` calls in a map, then open, load and attach it:
+
+```go
+package main
+
+import (
+	"log"
+	"time"
+
+	"github.com/gobpfgo/gobpfgo/libbpf"
+)
+
+func main() {
+	obj, err := libbpf.BpfObjectOpenFile("kprobe.bpf.o", nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer libbpf.BpfObjectClose(obj)
+
+	if err := libbpf.BpfObjectLoad(obj); err != nil {
+		log.Fatal(err)
+	}
+
+	prog := libbpf.BpfObjectFindProgramByName(obj, "handle_open")
+	if prog == nil {
+		log.Fatal("no program handle_open")
+	}
+
+	link, err := libbpf.BpfProgramAttachKprobe(prog, false, "do_sys_openat2")
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer libbpf.BpfLinkDestroy(link)
+
+	// The program now runs on every do_sys_openat2 call.
+	time.Sleep(10 * time.Second)
+}
+```
+
+Loading and attaching need root, or `CAP_BPF` and `CAP_PERFMON`. Errors are `*libbpf.Error` values that keep the kernel errno, so `errors.Is(err, unix.EPERM)` works.
+
+## What you get
+
+- Object open, load and close; ELF and BTF parsing; CO-RE relocations; BTF-defined maps, global data, `.kconfig`, `.ksyms`, per-CPU and arena data; struct_ops maps.
+- Ring, user ring and perf buffers, USDT, and attaches for kprobe and ksyscall, uprobe, their multi and session forms, tracepoint, raw tracepoint, fentry, fexit, LSM, iter, freplace, tracing multi, cgroup, network namespace, XDP, sockmap, tcx, netkit and netfilter, with link pinning and automatic attach from the section name.
+- The static linker with exact BTF output, BTF dedup, and BTF type and typed-data dumps.
+- Feature probes and BTF sanitization, so one object loads on older kernels as it does with libbpf.
+
+## Supported kernels
+
+Linux 5.10 or newer on amd64 and arm64. Newer features need newer kernels: the running kernel is probed at load, and a missing feature returns its errno. The root and unprivileged suites pass on six tiers:
+
+| amd64 | arm64 |
+|---|---|
+| 5.10, 6.18, 7.3.6, 7.4-rc4 | 6.17, 5.10 |
+
+The feature-by-feature minimums, the kernel configuration and the tested kernels are in [docs/kernel-support.md](docs/kernel-support.md).
 
 ## Performance
 
@@ -41,20 +108,21 @@ The benchmark suite is in `bench/` and `libbpf/bench_test.go`; it runs the same 
 
 A ratio is Go time divided by C time, so 1.00 is equal and above 1 is slower. These are end-to-end ratios, not pure language cost. The parse is lazy, as libbpf's is: the row for parse alone does not decode the types, and the parse-and-access row reads every 16th type with its name and size and looks two names up. Dedup and dump now carry the decoding the parse used to do, so their ratios include it. The map calls pay Go's system call entry and exit, which the port keeps because some map updates can block. The kprobe rows are kernel time on both sides and vary with RCU grace periods. One parsed vmlinux table keeps 8.4 MB of Go heap alive, 13.5 MB after the access, against 7.0 MB for C. Absolute times move between days on the same host, so compare a ratio only with the C run beside it.
 
-## Layout
+## Not supported
 
-```
-libbpf/          core package, 1:1 with libbpf
-bpf/             thin object layer
-internal/sys/    UAPI layouts, bpf(), perf_event_open
-internal/elf/    ELF reader
-internal/btf/    BTF parser and linker support
-internal/mmap/   mmap and ring memory
-oracle/          C harness for parity tests, never part of go build
-bench/           C and Go benchmarks
-```
+- Skeleton generation: the light skeleton and a `bpfgen` generator are not provided. Load objects through the `libbpf` and `bpf` packages.
+- Big-endian linker input and split-BTF dedup. Neither has a consumer in this port; both are rejected explicitly.
+- Arena placement at a caller-chosen `map_extra` address, which needs `unsafe`; arena globals use the kernel-chosen mapping.
+- C ABI or C consumers, cgo, the `unsafe` package, BPF program authoring (programs stay in C and are compiled by clang), and Windows or non-Linux kernels.
 
-## Build
+## Documentation
+
+- [Kernel, feature and architecture support](docs/kernel-support.md)
+- The package reference is on [pkg.go.dev](https://pkg.go.dev/github.com/gobpfgo/gobpfgo). Examples and guides will follow in `docs/`.
+
+## Layout and build
+
+`libbpf/` is the core package, 1:1 with libbpf; `bpf/` is the thin object layer; `internal/` holds the UAPI layouts, the ELF and BTF readers, mmap and USDT support; `oracle/` is the C harness for the parity tests, never part of `go build`; `bench/` holds the C and Go benchmarks.
 
 ```
 CGO_ENABLED=0 go build ./...
@@ -64,3 +132,11 @@ CGO_ENABLED=0 go test ./...
 ## License
 
 LGPL-2.1-only. Derived from libbpf, dual-licensed BSD-2-Clause OR LGPL-2.1; this project elects LGPL-2.1-only. See [NOTICE](NOTICE) and [LICENSE](LICENSE).
+
+<br>
+
+<p align="center">
+  <a href="https://github.com/gobpfgo"><img src="docs/honey.png" alt="gobpfgo organization" width="72"></a>
+  <br>
+  <sub><a href="https://github.com/gobpfgo">A gobpfgo organization project</a></sub>
+</p>
