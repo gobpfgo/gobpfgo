@@ -141,7 +141,7 @@ func (in *linkerInput) externDstSec(secID uint32) (int, error) {
 	if secID == 0 {
 		return 0, nil
 	}
-	name := in.btf.Types[secID].Name
+	name := in.btf.TypeName(secID)
 	if name == btfExternSec {
 		return 0, nil
 	}
@@ -240,7 +240,7 @@ func (out *linkerOutput) globSymsMatch(in *linkerInput, g *linkerGlobSym, name s
 		return linkerErrorf(unix.EINVAL, "BTF info is missing for global symbol '%s'", name)
 	}
 
-	srcT := &in.btf.Types[btfID]
+	srcT := in.btf.Type(btfID)
 	if srcT.Kind != btf.KindVar && srcT.Kind != btf.KindFunc {
 		return linkerErrorf(unix.EINVAL, "only extern variables and functions are supported, but got '%s' for '%s'", srcT.Kind, name)
 	}
@@ -321,7 +321,7 @@ func mapDefsMatch(name string, mainSpec *btf.Spec, main *BpfMap, extraSpec *btf.
 // skipModsAndTypedefs follows modifiers, type tags and typedefs from id and
 // returns the first other type with its ID, or nil for a bad ID or a cycle.
 func skipModsAndTypedefs(spec *btf.Spec, id uint32) (*btf.Type, uint32) {
-	for range spec.Types {
+	for range spec.NumTypes() {
 		t, err := spec.TypeByID(id)
 		if err != nil {
 			return nil, id

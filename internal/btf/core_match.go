@@ -245,18 +245,19 @@ func isFlavorSep(s string) bool {
 // be the target of a CO-RE relocation on localType: named types of the same
 // kind, with an enum and an enum64 counting as one kind, whose names equal
 // localType's once a ___flavor suffix is dropped from each. Pass StartID to
-// search only the types a split spec owns.
+// search only the types a split spec owns. The search reads each type's
+// kind and name without decoding it.
 func (s *Spec) CoreCandidates(localType *Type, startID uint32) []uint32 {
 	essential := essentialName(localType.Name)
 	var ids []uint32
-	for id := startID; ; id++ {
-		t, err := s.TypeByID(id)
-		if err != nil {
-			return ids
+	for id, n := startID, s.TypeCnt(); id < n; id++ {
+		if !kindsCoreCompat(s.TypeKind(id), localType.Kind) {
+			continue
 		}
-		if !kindCoreCompat(t, localType) || t.Name == "" || essentialName(t.Name) != essential {
+		if name := s.TypeName(id); name == "" || essentialName(name) != essential {
 			continue
 		}
 		ids = append(ids, id)
 	}
+	return ids
 }

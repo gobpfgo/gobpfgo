@@ -113,11 +113,11 @@ type argCtxType struct {
 func checkArgCtxTypes(t *testing.T, spec *btf.Spec, first uint32, want []argCtxType) {
 	t.Helper()
 
-	if len(spec.Types) != int(first)+len(want) {
-		t.Fatalf("%d types, want %d", len(spec.Types), int(first)+len(want))
+	if spec.NumTypes() != int(first)+len(want) {
+		t.Fatalf("%d types, want %d", spec.NumTypes(), int(first)+len(want))
 	}
 	for i, w := range want {
-		got := spec.Types[first+uint32(i)]
+		got := spec.Type(first + uint32(i))
 		if got.Kind != w.kind || got.Name != w.name || got.SizeOrType != w.ref {
 			t.Errorf("type %d = %v %q -> %d, want %v %q -> %d", got.ID, got.Kind, got.Name, got.SizeOrType, w.kind, w.name, w.ref)
 		}
@@ -135,7 +135,7 @@ func checkArgCtxTypes(t *testing.T, spec *btf.Spec, first uint32, want []argCtxT
 func protoParams(t *testing.T, spec *btf.Spec, protoID uint32) []btf.Param {
 	t.Helper()
 
-	proto := spec.Types[protoID]
+	proto := spec.Type(protoID)
 	if proto.Kind != btf.KindFuncProto {
 		t.Fatalf("type %d is %v, not a FUNC_PROTO", protoID, proto.Kind)
 	}
@@ -165,7 +165,7 @@ func TestArgCtxFixup(t *testing.T) {
 	want := loadSubprogFixture(t, "subprog-arg-ctx.json")
 	obj := openSubprogObject(t, "subprog_arg_ctx.bpf.o")
 	checkOpenFixture(t, obj, loadOpenFixture(t, "open-subprog-arg-ctx.json"))
-	openTypes, openStrings := uint32(len(obj.btf.Types)), string(obj.btf.Strings)
+	openTypes, openStrings := uint32(obj.btf.NumTypes()), string(obj.btf.Strings)
 	if openTypes != 17 {
 		t.Fatalf("%d types after open, want 17", openTypes)
 	}
@@ -243,7 +243,7 @@ func TestArgCtxFixupThenMarkStatic(t *testing.T) {
 		t.Fatalf("markBtfStatic: %v", err)
 	}
 	for id, want := range map[int]uint32{6: btf.FuncStatic, 18: btf.FuncGlobal, 23: btf.FuncGlobal} {
-		if fn := obj.btf.Types[id]; fn.Kind != btf.KindFunc || fn.Name != "subprog_arg_ctx" || fn.Vlen != want {
+		if fn := obj.btf.Type(uint32(id)); fn.Kind != btf.KindFunc || fn.Name != "subprog_arg_ctx" || fn.Vlen != want {
 			t.Errorf("type %d = %v %s linkage %d, want subprog_arg_ctx linkage %d", id, fn.Kind, fn.Name, fn.Vlen, want)
 		}
 	}
@@ -660,10 +660,10 @@ func TestBtfDeclTagProbeBTF(t *testing.T) {
 	checkArgCtxTypes(t, spec, 1, []argCtxType{
 		{btf.KindInt, "", 4, 0}, {btf.KindVar, "tag", 1, 0}, {btf.KindDeclTag, "tag", 2, -1},
 	})
-	if enc := spec.Types[1].Int; enc == nil || enc.Encoding != 1<<24|32 {
+	if enc := spec.Type(1).Int; enc == nil || enc.Encoding != 1<<24|32 {
 		t.Errorf("INT encoding = %+v, want signed 32 bits", enc)
 	}
-	if v := spec.Types[2].Var; v == nil || v.Linkage != btf.VarStatic {
+	if v := spec.Type(2).Var; v == nil || v.Linkage != btf.VarStatic {
 		t.Errorf("VAR = %+v, want static linkage", v)
 	}
 }
@@ -720,14 +720,14 @@ func TestSanitizeBTF(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse the sanitized BTF: %v", err)
 	}
-	if len(sanitized.Types) != len(orig.Types) || !bytes.Equal(sanitized.Strings, orig.Strings) {
+	if sanitized.NumTypes() != orig.NumTypes() || !bytes.Equal(sanitized.Strings, orig.Strings) {
 		t.Fatalf("sanitized BTF has %d types and %d string bytes, want %d and %d",
-			len(sanitized.Types), len(sanitized.Strings), len(orig.Types), len(orig.Strings))
+			sanitized.NumTypes(), len(sanitized.Strings), orig.NumTypes(), len(orig.Strings))
 	}
 	if tags := checkSanitizedTags(t, orig, sanitized); !slices.Equal(tags, []uint32{7, 21, 26}) {
 		t.Errorf("decl tags at %v, want the compiled one at 7 and the copies at 21 and 26", tags)
 	}
-	if fn := sanitized.Types[6]; fn.Name != "subprog_arg_ctx" || fn.Vlen != btf.FuncStatic {
+	if fn := sanitized.Type(6); fn.Name != "subprog_arg_ctx" || fn.Vlen != btf.FuncStatic {
 		t.Errorf("type 6 = %s linkage %d, want static subprog_arg_ctx", fn.Name, fn.Vlen)
 	}
 	if ds := sanitized.Find("license", btf.KindDatasec); ds == nil || ds.SizeOrType == 0 {
@@ -743,8 +743,8 @@ func checkSanitizedTags(t *testing.T, spec, sanitized *btf.Spec) []uint32 {
 	t.Helper()
 
 	var tags []uint32
-	for id := range spec.Types {
-		want, got := &spec.Types[id], &sanitized.Types[id]
+	for id := range spec.NumTypes() {
+		want, got := spec.Type(uint32(id)), sanitized.Type(uint32(id))
 		if want.Kind != btf.KindDeclTag {
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("type %d = %+v, want it unchanged as %+v", id, got, want)

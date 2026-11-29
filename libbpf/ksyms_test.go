@@ -144,8 +144,8 @@ func checkKsymsDatasec(t *testing.T, spec *btf.Spec, n int, dummy bool) {
 	if sawDummy != dummy {
 		t.Errorf("dummy_ksym in a slot = %v, want %v", sawDummy, dummy)
 	}
-	for i := range spec.Types {
-		fn := &spec.Types[i]
+	for i := range spec.NumTypes() {
+		fn := spec.Type(uint32(i))
 		if fn.Kind == btf.KindFunc && fn.Vlen == btfFuncExtern {
 			t.Errorf("function %s keeps extern linkage", fn.Name)
 		}
@@ -180,7 +180,7 @@ func TestKsymsDummyVar(t *testing.T) {
 	if err != nil {
 		t.Fatalf("addDummyKsymVar: %v", err)
 	}
-	dummy := &spec.Types[id]
+	dummy := spec.Type(id)
 	if dummy.Name != dummyKsymName || dummy.NameOff != off(dummyKsymName) || dummy.SizeOrType != 2 ||
 		dummy.Var.Linkage != btf.VarGlobalAllocated || len(spec.Strings) != len(strs) {
 		t.Fatalf("dummy = %+v, strings %d, want an allocated int VAR reusing the string", dummy, len(spec.Strings))
@@ -194,14 +194,14 @@ func TestKsymsDummyVar(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse rewritten BTF: %v", err)
 	}
-	proto := reparsed.Types[3].Params
+	proto := reparsed.Type(3).Params
 	if proto[0].Name != dummyKsymName || proto[1].Name != "a" || proto[2].NameOff != 0 {
 		t.Errorf("params = %+v, want the first named dummy_ksym", proto)
 	}
-	if fn := reparsed.Types[4]; fn.Vlen != btfFuncGlobal {
+	if fn := reparsed.Type(4); fn.Vlen != btfFuncGlobal {
 		t.Errorf("function linkage = %d, want global", fn.Vlen)
 	}
-	if sec := reparsed.Types[5]; sec.SizeOrType != 4 || sec.DataSec[0] != (btf.VarSecInfo{Type: id, Offset: 0, Size: 4}) {
+	if sec := reparsed.Type(5); sec.SizeOrType != 4 || sec.DataSec[0] != (btf.VarSecInfo{Type: id, Offset: 0, Size: 4}) {
 		t.Errorf("DATASEC = %d %+v, want one dummy slot", sec.SizeOrType, sec.DataSec)
 	}
 
@@ -210,7 +210,7 @@ func TestKsymsDummyVar(t *testing.T) {
 	}
 
 	noInt := newTestSpec(t, []btf.Type{types[0], types[1], types[1], types[3], types[4], types[5]}, strs)
-	if id, err := addDummyKsymVar(noInt); err != nil || noInt.Types[id].SizeOrType != 0 {
+	if id, err := addDummyKsymVar(noInt); err != nil || noInt.Type(id).SizeOrType != 0 {
 		t.Fatalf("without int: %d, %v, want a void VAR", id, err)
 	}
 }
@@ -223,8 +223,9 @@ func newTestSpec(t *testing.T, types []btf.Type, strs string) *btf.Spec {
 	if err != nil {
 		t.Fatalf("NewSpec: %v", err)
 	}
-	for i := range spec.Types {
-		if spec.Types[i].Name, err = spec.String(spec.Types[i].NameOff); err != nil {
+	for i := range spec.NumTypes() {
+		typ := spec.Type(uint32(i))
+		if typ.Name, err = spec.String(typ.NameOff); err != nil {
 			t.Fatalf("type %d name: %v", i, err)
 		}
 	}

@@ -294,14 +294,14 @@ func TestSubprogArgCtxLoad(t *testing.T) {
 		t.Fatalf("open: %v", err)
 	}
 	defer BpfObjectClose(obj)
-	openTypes, openTags := len(obj.btf.Types), countKind(obj.btf, btf.KindDeclTag)
+	openTypes, openTags := obj.btf.NumTypes(), countKind(obj.btf, btf.KindDeclTag)
 
 	err = BpfObjectLoad(obj)
 	if errors.Is(err, unix.EPERM) || errors.Is(err, unix.EACCES) {
 		t.Skipf("bpf() not permitted: %v", err)
 	}
 	native, declTag := featArgCtxTag.supported(), featBtfDeclTag.supported()
-	added, addedTags := len(obj.btf.Types)-openTypes, countKind(obj.btf, btf.KindDeclTag)-openTags
+	added, addedTags := obj.btf.NumTypes()-openTypes, countKind(obj.btf, btf.KindDeclTag)-openTags
 	t.Logf("kernel %s: native arg:ctx support %v, decl tag support %v, types added %d", kernelRelease(t), native, declTag, added)
 	if native && !declTag {
 		t.Error("the kernel reads the arg:ctx decl tag but rejects decl tags")
@@ -323,8 +323,8 @@ func TestSubprogArgCtxLoad(t *testing.T) {
 // countKind returns the number of types of kind in spec.
 func countKind(spec *btf.Spec, kind btf.Kind) int {
 	n := 0
-	for i := range spec.Types {
-		if spec.Types[i].Kind == kind {
+	for i := range spec.NumTypes() {
+		if spec.Type(uint32(i)).Kind == kind {
 			n++
 		}
 	}

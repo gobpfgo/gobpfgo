@@ -26,7 +26,7 @@ type BtfDumpEmitTypeDeclOpts struct {
 // BtfDumpEmitTypeDecl emits a C declaration of id, such as `const int *name`,
 // without a trailing semicolon.
 func BtfDumpEmitTypeDecl(d *BtfDump, id uint32, opts *BtfDumpEmitTypeDeclOpts) error {
-	if d == nil || d.freed || d.btf == nil || int(id) >= len(d.btf.Types) {
+	if d == nil || d.freed || d.btf == nil || id >= d.btf.TypeCnt() {
 		return &Error{Op: "btf_dump__emit_type_decl", Errno: unix.EINVAL}
 	}
 	if err := d.resize(); err != nil {
@@ -71,7 +71,7 @@ func (d *BtfDump) emitTypeDecl(id uint32, fname string, level int) {
 	stackStart := len(d.declStack)
 
 	for {
-		t := &d.btf.Types[id]
+		t := d.btf.Type(id)
 		if !(d.stripMods && isMod(t)) {
 			d.declStack = append(d.declStack, id)
 		}
@@ -109,7 +109,7 @@ func (d *BtfDump) emitTypeDecl(id uint32, fname string, level int) {
 // stack.
 func (d *BtfDump) emitMods(s *dumpIDStack) {
 	for s.cnt > 0 {
-		t := &d.btf.Types[d.stackTop(s)]
+		t := d.btf.Type(d.stackTop(s))
 		switch t.Kind {
 		case btf.KindVolatile:
 			d.print("volatile ")
@@ -128,7 +128,7 @@ func (d *BtfDump) emitMods(s *dumpIDStack) {
 // workaround for GCC-inserted qualifiers on arrays and function pointers.
 func (d *BtfDump) dropMods(s *dumpIDStack) {
 	for s.cnt > 0 {
-		t := &d.btf.Types[d.stackTop(s)]
+		t := d.btf.Type(d.stackTop(s))
 		if !isMod(t) {
 			return
 		}
@@ -156,7 +156,7 @@ func (d *BtfDump) emitTypeChain(s *dumpIDStack, fname string, level int) {
 			continue
 		}
 
-		t := &d.btf.Types[id]
+		t := d.btf.Type(id)
 		switch t.Kind {
 		case btf.KindInt, btf.KindFloat:
 			d.emitMods(s)
@@ -213,7 +213,7 @@ func (d *BtfDump) emitTypeChain(s *dumpIDStack, fname string, level int) {
 				d.print("[%d]", t.Array.Nelems)
 				return
 			}
-			next := &d.btf.Types[d.stackTop(s)]
+			next := d.btf.Type(d.stackTop(s))
 			multidim := isArray(next)
 			if fname != "" && !lastWasPtr {
 				d.print(" ")
@@ -275,7 +275,7 @@ func (d *BtfDump) nameDups(names map[string]int, name string) int {
 // same name was already used in that namespace.
 func (d *BtfDump) resolveName(id uint32, names map[string]int) string {
 	state := &d.states[id]
-	t := &d.btf.Types[id]
+	t := d.btf.Type(id)
 	if t.NameOff == 0 {
 		return ""
 	}

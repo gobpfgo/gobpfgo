@@ -177,10 +177,10 @@ func mapFillBtfTypeInfo(spec *btf.Spec, m *BpfMap) {
 	if spec == nil {
 		return
 	}
-	for id := 1; id < len(spec.Types); id++ {
-		if spec.Types[id].Name == m.realName {
+	for id := uint32(1); id < spec.TypeCnt(); id++ {
+		if spec.TypeName(id) == m.realName {
 			m.btfKeyTypeID = 0
-			m.btfValueTypeID = uint32(id)
+			m.btfValueTypeID = id
 			return
 		}
 	}

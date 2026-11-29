@@ -35,15 +35,12 @@ func findByNameKind(spec *btf.Spec, start uint32, name string, kind btf.Kind) ui
 	if kind == btf.KindVoid || name == "void" {
 		return 0
 	}
-	for id := start; ; id++ {
-		t, err := spec.TypeByID(id)
-		if err != nil {
-			return 0
-		}
-		if t.Kind == kind && t.Name == name {
+	for id, n := start, spec.TypeCnt(); id < n; id++ {
+		if spec.TypeKind(id) == kind && spec.TypeName(id) == name {
 			return id
 		}
 	}
+	return 0
 }
 
 // findKsymBtfID returns the ID of the kernel VAR or FUNC named name: in the

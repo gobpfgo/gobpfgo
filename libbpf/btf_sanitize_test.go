@@ -56,7 +56,7 @@ func parseProbeBTF(t *testing.T, raw []byte, typeLen uint32, strs string) *btf.S
 func checkSignedInt32(t *testing.T, spec *btf.Spec, id uint32) {
 	t.Helper()
 
-	if enc := spec.Types[id].Int; enc == nil || enc.Encoding != 1<<24|32 {
+	if enc := spec.Type(id).Int; enc == nil || enc.Encoding != 1<<24|32 {
 		t.Errorf("INT %d encoding = %+v, want signed 32 bits", id, enc)
 	}
 }
@@ -69,7 +69,7 @@ func TestBtfTypeTagProbeBTF(t *testing.T) {
 		{btf.KindInt, "", 4, 0}, {btf.KindTypeTag, "tag", 1, 0}, {btf.KindPtr, "", 2, 0},
 	})
 	checkSignedInt32(t, spec, 1)
-	if spec.Types[2].KindFlag {
+	if spec.Type(2).KindFlag {
 		t.Error("TYPE_TAG has the kind flag")
 	}
 }
@@ -79,7 +79,7 @@ func TestBtfTypeTagProbeBTF(t *testing.T) {
 func TestBtfEnum64ProbeBTF(t *testing.T) {
 	spec := parseProbeBTF(t, enum64BTF(), 12, "\x00enum64\x00")
 	checkArgCtxTypes(t, spec, 1, []argCtxType{{btf.KindEnum64, "enum64", 8, 0}})
-	if e := spec.Types[1]; e.KindFlag || e.Vlen != 0 {
+	if e := spec.Type(1); e.KindFlag || e.Vlen != 0 {
 		t.Errorf("ENUM64 kind flag %v, vlen %d; want neither", e.KindFlag, e.Vlen)
 	}
 }
@@ -93,10 +93,10 @@ func TestBtfQmarkDatasecProbeBTF(t *testing.T) {
 		{btf.KindInt, "", 4, 0}, {btf.KindVar, "x", 1, 0}, {btf.KindDatasec, "?.data", 4, 0},
 	})
 	checkSignedInt32(t, spec, 1)
-	if v := spec.Types[2].Var; v == nil || v.Linkage != btf.VarStatic {
+	if v := spec.Type(2).Var; v == nil || v.Linkage != btf.VarStatic {
 		t.Errorf("VAR = %+v, want static linkage", v)
 	}
-	if ds := spec.Types[3].DataSec; !slices.Equal(ds, []btf.VarSecInfo{{Type: 2, Offset: 0, Size: 4}}) {
+	if ds := spec.Type(3).DataSec; !slices.Equal(ds, []btf.VarSecInfo{{Type: 2, Offset: 0, Size: 4}}) {
 		t.Errorf("DATASEC variables = %+v, want x at offset 0 of size 4", ds)
 	}
 }
@@ -106,7 +106,7 @@ func TestBtfQmarkDatasecProbeBTF(t *testing.T) {
 func TestBtfFloatProbeBTF(t *testing.T) {
 	spec := parseProbeBTF(t, floatBTF(), 12, "\x00float\x00")
 	checkArgCtxTypes(t, spec, 1, []argCtxType{{btf.KindFloat, "float", 4, 0}})
-	if f := spec.Types[1]; f.KindFlag || f.Vlen != 0 {
+	if f := spec.Type(1); f.KindFlag || f.Vlen != 0 {
 		t.Errorf("FLOAT kind flag %v, vlen %d; want neither", f.KindFlag, f.Vlen)
 	}
 }
@@ -188,11 +188,11 @@ func findType(t *testing.T, spec *btf.Spec, name string, kind btf.Kind) *btf.Typ
 func checkTypesKept(t *testing.T, orig, sanitized *btf.Spec, changed ...uint32) {
 	t.Helper()
 
-	for id := range orig.Types {
+	for id := range orig.NumTypes() {
 		if slices.Contains(changed, uint32(id)) {
 			continue
 		}
-		if want, got := &orig.Types[id], &sanitized.Types[id]; !reflect.DeepEqual(got, want) {
+		if want, got := orig.Type(uint32(id)), sanitized.Type(uint32(id)); !reflect.DeepEqual(got, want) {
 			t.Errorf("type %d = %+v, want it unchanged as %+v", id, got, want)
 		}
 	}
@@ -205,15 +205,15 @@ func checkTypesKept(t *testing.T, orig, sanitized *btf.Spec, changed ...uint32) 
 func TestSanitizeTypeTagObject(t *testing.T) {
 	orig, sanitized := sanitizeObjectBTF(t, sanitizeTypeTagObject)
 	tag := findType(t, orig, "user", btf.KindTypeTag)
-	ptr := orig.Types[findType(t, orig, "tagged_uptr", btf.KindVar).SizeOrType]
+	ptr := orig.Type(findType(t, orig, "tagged_uptr", btf.KindVar).SizeOrType)
 	if ptr.Kind != btf.KindPtr || ptr.SizeOrType != tag.ID {
 		t.Fatalf("tagged_uptr has type %v to %d, want a pointer to the type tag %d", ptr.Kind, ptr.SizeOrType, tag.ID)
 	}
 
-	if len(sanitized.Types) != len(orig.Types) || !bytes.Equal(sanitized.Strings, orig.Strings) {
-		t.Fatalf("copy has %d types and %d string bytes, want %d and %d", len(sanitized.Types), len(sanitized.Strings), len(orig.Types), len(orig.Strings))
+	if sanitized.NumTypes() != orig.NumTypes() || !bytes.Equal(sanitized.Strings, orig.Strings) {
+		t.Fatalf("copy has %d types and %d string bytes, want %d and %d", sanitized.NumTypes(), len(sanitized.Strings), orig.NumTypes(), len(orig.Strings))
 	}
-	got := sanitized.Types[tag.ID]
+	got := sanitized.Type(tag.ID)
 	if got.Kind != btf.KindConst || got.KindFlag || got.NameOff != 0 || got.SizeOrType != tag.SizeOrType {
 		t.Errorf("type tag %d is now %v named at %d of type %d, want an unnamed CONST of %d", tag.ID, got.Kind, got.NameOff, got.SizeOrType, tag.SizeOrType)
 	}
@@ -238,19 +238,19 @@ func TestSanitizeEnum64Object(t *testing.T) {
 		t.Fatalf("sanitize_signed = %+v, want the signed kind flag", signed)
 	}
 
-	placeholderID := uint32(len(orig.Types))
-	if len(sanitized.Types) != len(orig.Types)+1 {
-		t.Fatalf("copy has %d types, want %d", len(sanitized.Types), len(orig.Types)+1)
+	placeholderID := uint32(orig.NumTypes())
+	if sanitized.NumTypes() != orig.NumTypes()+1 {
+		t.Fatalf("copy has %d types, want %d", sanitized.NumTypes(), orig.NumTypes()+1)
 	}
 	if want := append(bytes.Clone(orig.Strings), "enum64_placeholder\x00"...); !bytes.Equal(sanitized.Strings, want) {
 		t.Errorf("copy strings end with %q, want enum64_placeholder appended", sanitized.Strings[len(orig.Strings):])
 	}
-	placeholder := sanitized.Types[placeholderID]
+	placeholder := sanitized.Type(placeholderID)
 	if placeholder.Kind != btf.KindInt || placeholder.Name != "enum64_placeholder" || placeholder.SizeOrType != 1 || placeholder.Int == nil || placeholder.Int.Encoding != 8 {
 		t.Errorf("type %d = %+v, want the one-byte enum64_placeholder INT", placeholderID, placeholder)
 	}
 
-	union := sanitized.Types[wide.ID]
+	union := sanitized.Type(wide.ID)
 	wantMembers := []btf.Member{
 		{NameOff: wide.Enum64s[0].NameOff, Name: "WIDE_LOW", Type: placeholderID},
 		{NameOff: wide.Enum64s[1].NameOff, Name: "WIDE_HIGH", Type: placeholderID},
@@ -258,7 +258,7 @@ func TestSanitizeEnum64Object(t *testing.T) {
 	if union.Kind != btf.KindUnion || union.KindFlag || union.Name != "sanitize_wide" || union.SizeOrType != 8 || !slices.Equal(union.Members, wantMembers) {
 		t.Errorf("sanitize_wide is now %+v, want an 8-byte UNION of %+v", union, wantMembers)
 	}
-	enum := sanitized.Types[signed.ID]
+	enum := sanitized.Type(signed.ID)
 	if enum.Kind != btf.KindEnum || enum.KindFlag || enum.Vlen != signed.Vlen || !slices.Equal(enum.Enums, signed.Enums) {
 		t.Errorf("sanitize_signed is now %+v, want %+v without the kind flag", enum, signed)
 	}
@@ -279,15 +279,15 @@ func TestSanitizeFloatObject(t *testing.T) {
 		t.Fatalf("sanitize_sample members = %+v, want ratio of float %d and scale of double %d", sample.Members, floats[0].ID, floats[1].ID)
 	}
 
-	if len(sanitized.Types) != len(orig.Types) || !bytes.Equal(sanitized.Strings, orig.Strings) {
-		t.Fatalf("copy has %d types and %d string bytes, want %d and %d", len(sanitized.Types), len(sanitized.Strings), len(orig.Types), len(orig.Strings))
+	if sanitized.NumTypes() != orig.NumTypes() || !bytes.Equal(sanitized.Strings, orig.Strings) {
+		t.Fatalf("copy has %d types and %d string bytes, want %d and %d", sanitized.NumTypes(), len(sanitized.Strings), orig.NumTypes(), len(orig.Strings))
 	}
 	for i, size := range []uint32{4, 8} {
 		f := floats[i]
 		if f.SizeOrType != size {
 			t.Fatalf("%s has %d bytes, want %d", f.Name, f.SizeOrType, size)
 		}
-		got := sanitized.Types[f.ID]
+		got := sanitized.Type(f.ID)
 		if got.Kind != btf.KindStruct || got.KindFlag || got.NameOff != 0 || got.SizeOrType != size || len(got.Members) != 0 {
 			t.Errorf("%s %d is now %v named at %d of %d bytes with %d members, want an unnamed empty STRUCT of %d bytes", f.Name, f.ID, got.Kind, got.NameOff, got.SizeOrType, len(got.Members), size)
 		}

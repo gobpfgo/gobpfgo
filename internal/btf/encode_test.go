@@ -34,8 +34,8 @@ func TestAppendTypeRoundTrip(t *testing.T) {
 			spec, _ := parseObjectBTF(t, name)
 
 			var got []byte
-			for i := 1; i < len(spec.Types); i++ {
-				got = AppendType(got, &spec.Types[i], binary.LittleEndian)
+			for i := 1; i < spec.NumTypes(); i++ {
+				got = AppendType(got, spec.Type(uint32(i)), binary.LittleEndian)
 			}
 			h := spec.Header
 			want := spec.Raw()[h.HdrLen+h.TypeOff:][:h.TypeLen]
@@ -49,8 +49,8 @@ func TestAppendTypeRoundTrip(t *testing.T) {
 func TestTypeClone(t *testing.T) {
 	spec, _ := parseObjectBTF(t, "dump.bpf.o")
 
-	for i := 1; i < len(spec.Types); i++ {
-		orig := &spec.Types[i]
+	for i := 1; i < spec.NumTypes(); i++ {
+		orig := spec.Type(uint32(i))
 		before := AppendType(nil, orig, binary.LittleEndian)
 
 		c := orig.Clone()

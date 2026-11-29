@@ -63,7 +63,7 @@ func (d *BtfDump) emitDeclTags(id uint32, compIdx int) {
 		if tag.targetID > id {
 			return
 		}
-		t := &d.btf.Types[tag.tagID]
+		t := d.btf.Type(tag.tagID)
 		if t.DeclTag != nil && int(t.DeclTag.ComponentIdx) == compIdx {
 			d.emitDeclTag(t)
 		}

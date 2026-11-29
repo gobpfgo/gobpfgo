@@ -271,7 +271,7 @@ func TestBpfLinkerEphemeralSections(t *testing.T) {
 	if !kcfg.ephemeral || kcfg.name != btf.KconfigSec || in.elfIndex(len(in.secs)-1) != 0 {
 		t.Fatalf("last input section = %+v, want the ephemeral %s", kcfg, btf.KconfigSec)
 	}
-	if ds := &in.btf.Types[kcfg.btfTypeID]; ds.Kind != btf.KindDatasec || ds.Name != btf.KconfigSec || ds.SizeOrType != 0 {
+	if ds := in.btf.Type(kcfg.btfTypeID); ds.Kind != btf.KindDatasec || ds.Name != btf.KconfigSec || ds.SizeOrType != 0 {
 		t.Fatalf("ephemeral DATASEC = %v %q size %d", ds.Kind, ds.Name, ds.SizeOrType)
 	}
 	if ds := in.btf.Find(mapsSecName, btf.KindDatasec); ds == nil || ds.SizeOrType != 32 {

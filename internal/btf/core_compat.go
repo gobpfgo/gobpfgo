@@ -118,5 +118,11 @@ func paramsAreCompat(local *Spec, localProto *Type, target *Spec, targetProto *T
 // kindCoreCompat reports whether two types have the same kind, counting the
 // two enum kinds as one.
 func kindCoreCompat(a, b *Type) bool {
-	return a.Kind == b.Kind || (isEnumKind(a.Kind) && isEnumKind(b.Kind))
+	return kindsCoreCompat(a.Kind, b.Kind)
+}
+
+// kindsCoreCompat reports whether types of kinds a and b can match: the
+// same kind, or an enum and an enum64.
+func kindsCoreCompat(a, b Kind) bool {
+	return a == b || (isEnumKind(a) && isEnumKind(b))
 }

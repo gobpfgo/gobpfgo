@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/btf.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: btf_parse_hdr, btf_parse_layout_sec, btf_sanity_check, btf_validate_type, btf_validate_id, btf_validate_str, btf__type_cnt
+// libbpf-symbols: btf_parse_hdr, btf_parse_layout_sec, btf_sanity_check, btf_validate_type, btf_validate_id, btf_validate_str
 
 package btf
 
@@ -52,73 +52,113 @@ func checkSections(h Header, size int) error {
 	return nil
 }
 
-// typeCnt returns the number of type IDs the spec resolves, the void type
-// and a split spec's base types included.
-func (s *Spec) typeCnt() uint32 {
-	if s.base != nil {
-		return s.startID + uint32(len(s.Types)-1)
-	}
-	return uint32(len(s.Types))
-}
-
 // sanityCheck validates the types the spec owns in ID order, as libbpf does
 // when it creates a BTF, so no consumer follows a reference out of the
 // table. Each type's names must be strings of the table and the types it
 // refers to must be in the table; a FUNC must refer to a FUNC_PROTO. A
 // FUNC_PROTO's return type is not checked, as libbpf does not check it.
-// The first failure is returned with libbpf's message, wrapping EINVAL.
+// The first failure is returned with libbpf's message, wrapping EINVAL. The
+// checks read the records; they decode no type.
 func (s *Spec) sanityCheck() error {
-	for i := 1; i < len(s.Types); i++ {
-		if err := s.validateType(&s.Types[i]); err != nil {
+	c := newChecker(s)
+	for i := 1; i < len(s.types); i++ {
+		if err := c.validateRecord(s.recordAt(i), s.idOf(i)); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// validateType checks t's names and the type IDs it refers to.
-func (s *Spec) validateType(t *Type) error {
-	if err := s.validateStr(t.NameOff, "type name", t.ID); err != nil {
+// checker runs the sanity check on the records of a spec. It answers the
+// common cases, a name inside a table that ends with a NUL and a type ID
+// inside the table, without a call, and leaves the rest and the errors to
+// the spec's validate methods.
+type checker struct {
+	s       *Spec
+	typeCnt uint32
+	// strEnd is the length of the string table when every offset inside
+	// it starts a terminated string: the table ends with a NUL and the
+	// spec is not split. It is 0 otherwise.
+	strEnd uint32
+}
+
+func newChecker(s *Spec) *checker {
+	c := &checker{s: s, typeCnt: s.TypeCnt()}
+	if strs := s.Strings; s.base == nil && len(strs) > 0 && strs[len(strs)-1] == 0 {
+		c.strEnd = uint32(len(strs))
+	}
+	return c
+}
+
+// str checks that off, the what of type ctxID, is a string of the table.
+func (c *checker) str(off uint32, what string, ctxID uint32) error {
+	if off < c.strEnd {
+		return nil
+	}
+	return c.s.validateStr(off, what, ctxID)
+}
+
+// id checks that id, which type ctxID refers to, is in the table.
+func (c *checker) id(id, ctxID uint32) error {
+	if id < c.typeCnt {
+		return nil
+	}
+	return c.s.validateID(id, ctxID)
+}
+
+// validateRecord checks the names of type id, whose record is r, and the
+// type IDs it refers to.
+func (c *checker) validateRecord(r record, id uint32) error {
+	if err := c.str(r.nameOff(), "type name", id); err != nil {
 		return err
 	}
 
-	switch t.Kind {
+	const p = recordHdrLen
+	switch r.kind() {
 	case KindPtr, KindTypedef, KindVolatile, KindConst, KindRestrict, KindVar, KindDeclTag, KindTypeTag:
-		return s.validateID(t.SizeOrType, t.ID)
+		return c.id(r.sizeOrType(), id)
 	case KindArray:
-		if err := s.validateID(t.Array.Type, t.ID); err != nil {
+		if err := c.id(r.word(p), id); err != nil {
 			return err
 		}
-		return s.validateID(t.Array.IndexType, t.ID)
+		return c.id(r.word(p+4), id)
 	case KindStruct, KindUnion:
-		for _, m := range t.Members {
-			if err := s.validateNamedRef(m.NameOff, "field name", m.Type, t.ID); err != nil {
+		for j := range r.vlen() {
+			off := p + 12*j
+			if err := c.str(r.word(off), "field name", id); err != nil {
+				return err
+			}
+			if err := c.id(r.word(off+4), id); err != nil {
 				return err
 			}
 		}
 	case KindEnum:
-		for _, e := range t.Enums {
-			if err := s.validateStr(e.NameOff, "enum name", t.ID); err != nil {
+		for j := range r.vlen() {
+			if err := c.str(r.word(p+8*j), "enum name", id); err != nil {
 				return err
 			}
 		}
 	case KindEnum64:
-		for _, e := range t.Enum64s {
-			if err := s.validateStr(e.NameOff, "enum name", t.ID); err != nil {
+		for j := range r.vlen() {
+			if err := c.str(r.word(p+12*j), "enum name", id); err != nil {
 				return err
 			}
 		}
 	case KindFunc:
-		return s.validateFunc(t)
+		return c.s.validateFunc(id, r.sizeOrType())
 	case KindFuncProto:
-		for _, p := range t.Params {
-			if err := s.validateNamedRef(p.NameOff, "param name", p.Type, t.ID); err != nil {
+		for j := range r.vlen() {
+			off := p + 8*j
+			if err := c.str(r.word(off), "param name", id); err != nil {
+				return err
+			}
+			if err := c.id(r.word(off+4), id); err != nil {
 				return err
 			}
 		}
 	case KindDatasec:
-		for _, v := range t.DataSec {
-			if err := s.validateID(v.Type, t.ID); err != nil {
+		for j := range r.vlen() {
+			if err := c.id(r.word(p+12*j), id); err != nil {
 				return err
 			}
 		}
@@ -126,25 +166,14 @@ func (s *Spec) validateType(t *Type) error {
 	return nil
 }
 
-// validateNamedRef checks a member's or a parameter's name, then its type.
-func (s *Spec) validateNamedRef(nameOff uint32, what string, id, ctxID uint32) error {
-	if err := s.validateStr(nameOff, what, ctxID); err != nil {
+// validateFunc checks that the FUNC id refers to protoID, a FUNC_PROTO in
+// the table.
+func (s *Spec) validateFunc(id, protoID uint32) error {
+	if err := s.validateID(protoID, id); err != nil {
 		return err
 	}
-	return s.validateID(id, ctxID)
-}
-
-// validateFunc checks that the FUNC t refers to a FUNC_PROTO in the table.
-func (s *Spec) validateFunc(t *Type) error {
-	if err := s.validateID(t.SizeOrType, t.ID); err != nil {
-		return err
-	}
-	proto, err := s.TypeByID(t.SizeOrType)
-	if err != nil {
-		return err
-	}
-	if proto.Kind != KindFuncProto {
-		return fmt.Errorf("btf: type [%d]: referenced type [%d] is not FUNC_PROTO: %w", t.ID, t.SizeOrType, syscall.EINVAL)
+	if s.TypeKind(protoID) != KindFuncProto {
+		return fmt.Errorf("btf: type [%d]: referenced type [%d] is not FUNC_PROTO: %w", id, protoID, syscall.EINVAL)
 	}
 	return nil
 }
@@ -175,7 +204,7 @@ func (s *Spec) hasString(off uint32) bool {
 
 // validateID checks that id, which type ctxID refers to, is in the table.
 func (s *Spec) validateID(id, ctxID uint32) error {
-	if id >= s.typeCnt() {
+	if id >= s.TypeCnt() {
 		return fmt.Errorf("btf: type [%d]: invalid referenced type ID %d: %w", ctxID, id, syscall.EINVAL)
 	}
 	return nil

@@ -27,11 +27,11 @@ func TestParseKprobeBTF(t *testing.T) {
 	if spec.Header.Version != 1 {
 		t.Fatalf("version = %d", spec.Header.Version)
 	}
-	if len(spec.Types) < 22 {
-		t.Fatalf("parsed %d types, want at least 22", len(spec.Types))
+	if spec.NumTypes() < 22 {
+		t.Fatalf("parsed %d types, want at least 22", spec.NumTypes())
 	}
-	if spec.Types[0].Kind != KindVoid {
-		t.Fatalf("type 0 kind = %v, want void", spec.Types[0].Kind)
+	if spec.Type(0).Kind != KindVoid {
+		t.Fatalf("type 0 kind = %v, want void", spec.Type(0).Kind)
 	}
 
 	counts := spec.Find("counts", KindVar)
@@ -146,7 +146,7 @@ func TestParseKprobeBTF(t *testing.T) {
 		t.Fatalf(".maps variable size = %d, want 32", maps.DataSec[0].Size)
 	}
 
-	if _, err := spec.TypeByID(uint32(len(spec.Types))); err == nil {
+	if _, err := spec.TypeByID(uint32(spec.NumTypes())); err == nil {
 		t.Fatal("TypeByID accepted an out-of-range id")
 	}
 }
@@ -311,7 +311,7 @@ func TestSetDatasec(t *testing.T) {
 	if err := spec.SetDatasecSize(maps.DataSec[0].Type, 1); err == nil {
 		t.Fatal("SetDatasecSize accepted a VAR")
 	}
-	if err := spec.SetDatasecSize(uint32(len(spec.Types)), 1); err == nil {
+	if err := spec.SetDatasecSize(uint32(spec.NumTypes()), 1); err == nil {
 		t.Fatal("SetDatasecSize accepted an out-of-range id")
 	}
 	if err := spec.SetDatasecVarOffset(maps.ID, 1, 0); err == nil {

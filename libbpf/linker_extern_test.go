@@ -321,8 +321,8 @@ func checkExternBTF(t *testing.T, spec *btf.Spec, varLinkage, funcLinkage uint32
 
 // datasecOf returns the DATASEC that lists the VAR or FUNC name, or "".
 func datasecOf(spec *btf.Spec, name string) string {
-	for i := range spec.Types {
-		ds := &spec.Types[i]
+	for i := range spec.NumTypes() {
+		ds := spec.Type(uint32(i))
 		if ds.Kind != btf.KindDatasec {
 			continue
 		}
@@ -475,23 +475,23 @@ func TestGlobSymsMatchExtern(t *testing.T) {
 func TestCompleteExternInfo(t *testing.T) {
 	src := externMatchBTF().spec
 	dst := externMatchBTF()
-	dst.spec.Types[matchFuncExtern].KindFlag = true
+	dst.spec.Type(matchFuncExtern).KindFlag = true
 
 	if err := dst.completeExternInfo(matchVarExtern, src, matchVarU64); err != nil {
 		t.Fatalf("complete VAR: %v", err)
 	}
-	if got := dst.spec.Types[matchVarExtern].Var.Linkage; got != btf.VarGlobalAllocated {
+	if got := dst.spec.Type(matchVarExtern).Var.Linkage; got != btf.VarGlobalAllocated {
 		t.Errorf("VAR linkage = %d, want %d", got, btf.VarGlobalAllocated)
 	}
 
 	if err := dst.completeExternInfo(matchFuncExtern, src, matchFuncPartial); err != nil {
 		t.Fatalf("complete FUNC: %v", err)
 	}
-	fn := &dst.spec.Types[matchFuncExtern]
+	fn := dst.spec.Type(matchFuncExtern)
 	if fn.Vlen != btfFuncGlobal || fn.KindFlag {
 		t.Errorf("FUNC linkage %d kind flag %v, want %d and false", fn.Vlen, fn.KindFlag, btfFuncGlobal)
 	}
-	params := dst.spec.Types[matchProtoAnon].Params
+	params := dst.spec.Type(matchProtoAnon).Params
 	if params[0].Name != "value" || params[0].NameOff != dst.strOffs["value"] {
 		t.Errorf("parameter 0 = %q at %d, want %q at %d", params[0].Name, params[0].NameOff, "value", dst.strOffs["value"])
 	}

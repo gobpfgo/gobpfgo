@@ -341,19 +341,15 @@ func (in *linkerInput) parseBTF() error {
 // sanityCheckBTF rejects a type that refers to a type ID past the end of the
 // table. Parse already checked the string offsets.
 func (in *linkerInput) sanityCheckBTF() error {
-	n := uint32(len(in.btf.Types))
-	for i := 1; i < len(in.btf.Types); i++ {
-		err := in.btf.Types[i].VisitTypeIDs(func(id *uint32) error {
-			if *id >= n {
-				return linkerErrorf(unix.EINVAL, "BTF type #%d in %s refers to missing type #%d", i, in.name, *id)
+	n := in.btf.TypeCnt()
+	return in.btf.WalkRefs(1, func(i uint32, _ btf.Kind, refs []uint32) error {
+		for _, id := range refs {
+			if id >= n {
+				return linkerErrorf(unix.EINVAL, "BTF type #%d in %s refers to missing type #%d", i, in.name, id)
 			}
-			return nil
-		})
-		if err != nil {
-			return err
 		}
-	}
-	return nil
+		return nil
+	})
 }
 
 // Field offsets inside the .BTF.ext records: every record starts with the
@@ -370,7 +366,7 @@ const (
 // sanityCheckBTFExt checks that every .BTF.ext type ID is in the BTF type
 // table and every string offset resolves.
 func (in *linkerInput) sanityCheckBTFExt() error {
-	n := uint32(len(in.btf.Types))
+	n := in.btf.TypeCnt()
 	checkType := func(rec []byte, off int) error {
 		if id := binary.LittleEndian.Uint32(rec[off:]); id >= n {
 			return linkerErrorf(unix.EINVAL, ".BTF.ext in %s refers to missing type #%d", in.name, id)
@@ -466,11 +462,11 @@ func (in *linkerInput) fixupBTF() error {
 		return nil
 	}
 
-	for id := 1; id < len(in.btf.Types); id++ {
-		t := &in.btf.Types[id]
-		if t.Kind != btf.KindDatasec {
+	for id := uint32(1); id < in.btf.TypeCnt(); id++ {
+		if in.btf.TypeKind(id) != btf.KindDatasec {
 			continue
 		}
+		t := in.btf.Type(id)
 
 		secIdx := in.findSecByName(t.Name)
 		if secIdx == 0 {
@@ -552,11 +548,11 @@ func (in *linkerInput) findGlobSymBTF(name string) (secID, btfID uint32, err err
 		return 0, 0, linkerErrorf(unix.EINVAL, "failed to find BTF info for object '%s'", in.name)
 	}
 
-	for id := 1; id < len(in.btf.Types); id++ {
-		t := &in.btf.Types[id]
+	for id := uint32(1); id < in.btf.TypeCnt(); id++ {
+		t := in.btf.Type(id)
 		if btfIsNonStatic(t) {
 			if t.Name == name {
-				btfID = uint32(id)
+				btfID = id
 			}
 			continue
 		}
@@ -572,7 +568,7 @@ func (in *linkerInput) findGlobSymBTF(name string) (secID, btfID uint32, err err
 			if btfID != 0 && btfID != vi.Type {
 				return 0, 0, linkerErrorf(unix.EINVAL, "global/extern '%s' BTF is ambiguous: both types #%d and #%d match", name, btfID, vi.Type)
 			}
-			return uint32(id), vi.Type, nil
+			return id, vi.Type, nil
 		}
 	}
 

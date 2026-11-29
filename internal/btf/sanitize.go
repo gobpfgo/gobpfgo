@@ -112,8 +112,8 @@ func (s *Spec) Sanitize(k KernelFeatures) ([]byte, error) {
 	}
 
 	z := s.newSanitizer(k.Layout)
-	for i := 1; i < len(s.Types); i++ {
-		t := &s.Types[i]
+	for i := 1; i < len(s.types); i++ {
+		t := s.typeAt(i)
 		var err error
 		switch {
 		case !k.Datasec && t.Kind == KindVar, !k.DeclTag && t.Kind == KindDeclTag:
@@ -266,10 +266,10 @@ func (z *sanitizer) nameOffOf(t *Type, id uint32) (uint32, error) {
 	if id == 0 {
 		return 0, nil
 	}
-	if id >= uint32(len(z.spec.Types)) {
+	if id >= uint32(len(z.spec.types)) {
 		return 0, fmt.Errorf("btf: type %d: variable type %d out of range", t.ID, id)
 	}
-	return z.word(&z.spec.Types[id], 0)
+	return z.word(z.spec.typeAt(int(id)), 0)
 }
 
 // enum64ToUnion rewrites the ENUM64 t in the copy as a UNION of the same
@@ -305,7 +305,7 @@ func (z *sanitizer) preparePlaceholder() error {
 	if !ok {
 		return fmt.Errorf("btf: byte order %v cannot encode", s.ByteOrder)
 	}
-	id := uint32(len(s.Types))
+	id := uint32(len(s.types))
 	if err := validateTypeID(id); err != nil {
 		return err
 	}

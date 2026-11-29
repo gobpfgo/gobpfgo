@@ -115,8 +115,8 @@ func TestSanitizeDeclTags(t *testing.T) {
 		t.Fatal("Sanitize changed the spec's blob")
 	}
 	for _, id := range []int{6, 7, 8} {
-		if spec.Types[id].Kind != KindDeclTag {
-			t.Fatalf("spec type %d is %v after Sanitize, want its DECL_TAG", id, spec.Types[id].Kind)
+		if spec.Type(uint32(id)).Kind != KindDeclTag {
+			t.Fatalf("spec type %d is %v after Sanitize, want its DECL_TAG", id, spec.Type(uint32(id)).Kind)
 		}
 	}
 	if len(raw) != len(orig) || &raw[0] == &orig[0] {
@@ -131,11 +131,11 @@ func TestSanitizeDeclTags(t *testing.T) {
 	if !bytes.Equal(sanitized.Strings, spec.Strings) {
 		t.Errorf("strings = %q, want %q", sanitized.Strings, spec.Strings)
 	}
-	if len(sanitized.Types) != len(spec.Types) {
-		t.Fatalf("%d types, want %d", len(sanitized.Types), len(spec.Types))
+	if sanitized.NumTypes() != spec.NumTypes() {
+		t.Fatalf("%d types, want %d", sanitized.NumTypes(), spec.NumTypes())
 	}
-	for id := range spec.Types {
-		checkSanitizedType(t, &spec.Types[id], &sanitized.Types[id])
+	for id := range spec.NumTypes() {
+		checkSanitizedType(t, spec.Type(uint32(id)), sanitized.Type(uint32(id)))
 	}
 }
 
@@ -417,7 +417,7 @@ func testSanitizeCase(t *testing.T, order binary.ByteOrder, layout bool, kern Ke
 	}
 	checkSanitizedIDs(t, got, order, wantTypes)
 	orig := parseOrder(t, origRaw, order)
-	if !bytes.Equal(spec.Raw(), origRaw) || !reflect.DeepEqual(spec.Types, orig.Types) || !bytes.Equal(spec.Strings, orig.Strings) {
+	if !bytes.Equal(spec.Raw(), origRaw) || !reflect.DeepEqual(spec.AllTypes(), orig.AllTypes()) || !bytes.Equal(spec.Strings, orig.Strings) {
 		t.Error("Sanitize changed the spec")
 	}
 }
@@ -428,11 +428,11 @@ func checkSanitizedIDs(t *testing.T, raw []byte, order binary.ByteOrder, want []
 	t.Helper()
 
 	sanitized := parseOrder(t, raw, order)
-	if len(sanitized.Types) != len(want) {
-		t.Fatalf("%d types, want %d", len(sanitized.Types), len(want))
+	if sanitized.NumTypes() != len(want) {
+		t.Fatalf("%d types, want %d", sanitized.NumTypes(), len(want))
 	}
 	for id := range want {
-		got := &sanitized.Types[id]
+		got := sanitized.Type(uint32(id))
 		if got.ID != uint32(id) || got.Kind != want[id].Kind || got.NameOff != want[id].NameOff {
 			t.Errorf("type %d = %v named at %d with ID %d, want %v named at %d", id, got.Kind, got.NameOff, got.ID, want[id].Kind, want[id].NameOff)
 		}
@@ -481,7 +481,7 @@ func TestSanitizeDatasecStruct(t *testing.T) {
 	if !bytes.Equal(got, want) {
 		t.Errorf("sanitized blob =\n%x\nwant\n%x", got, want)
 	}
-	if typedef := parseOrder(t, got, binary.LittleEndian).Types[6]; typedef.Name != "_a_b_" {
+	if typedef := parseOrder(t, got, binary.LittleEndian).Type(6); typedef.Name != "_a_b_" {
 		t.Errorf("TYPEDEF is named %q, want the renamed _a_b_", typedef.Name)
 	}
 

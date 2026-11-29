@@ -78,7 +78,8 @@ func (s *Spec) AddFuncParam(name string, typeID uint32) error {
 	if err := validateTypeID(typeID); err != nil {
 		return err
 	}
-	if len(s.Types) < 2 || s.Types[len(s.Types)-1].Kind != KindFuncProto {
+	last := len(s.types) - 1
+	if last < 1 || s.kindAt(last) != KindFuncProto {
 		return fmt.Errorf("btf: last type is not a FUNC_PROTO")
 	}
 	if err := s.checkModifiable(); err != nil {
@@ -89,7 +90,7 @@ func (s *Spec) AddFuncParam(name string, typeID uint32) error {
 	if name != "" {
 		nameOff = s.addString(name)
 	}
-	proto := &s.Types[len(s.Types)-1]
+	proto := s.typeAt(last)
 	proto.Params = append(proto.Params, Param{NameOff: nameOff, Name: name, Type: typeID})
 	return s.encode()
 }
@@ -157,8 +158,8 @@ func (s *Spec) addRefKind(kind Kind, name string, refID uint32) (uint32, error) 
 // addType appends t with the next type ID, rebuilds the blob and returns the
 // ID.
 func (s *Spec) addType(t Type) (uint32, error) {
-	t.ID = uint32(len(s.Types))
-	s.Types = append(s.Types, t)
+	t.ID = uint32(len(s.types))
+	s.appendType(&t)
 	if err := s.encode(); err != nil {
 		return 0, err
 	}
@@ -192,7 +193,7 @@ func (s *Spec) addString(str string) uint32 {
 	off := uint32(len(s.Strings))
 	strs := make([]byte, 0, len(s.Strings)+len(str)+1)
 	strs = append(append(append(strs, s.Strings...), str...), 0)
-	s.Strings = strs
+	s.setStrings(strs)
 	return off
 }
 

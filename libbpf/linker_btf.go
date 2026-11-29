@@ -37,7 +37,7 @@ type linkerBTF struct {
 
 func newLinkerBTF() *linkerBTF {
 	return &linkerBTF{
-		spec:    &btf.Spec{ByteOrder: binary.LittleEndian, Types: []btf.Type{{Kind: btf.KindVoid}}},
+		spec:    btf.NewEmpty(binary.LittleEndian),
 		strs:    []byte{0},
 		strOffs: map[string]uint32{"": 0},
 	}
@@ -46,13 +46,11 @@ func newLinkerBTF() *linkerBTF {
 // clone copies the type list and the string table, so types and strings can
 // be added to the copy. The existing types are shared and must not change.
 func (b *linkerBTF) clone() *linkerBTF {
-	spec := *b.spec
-	spec.Types = slices.Clone(b.spec.Types)
-	return &linkerBTF{spec: &spec, strs: slices.Clone(b.strs), strOffs: maps.Clone(b.strOffs)}
+	return &linkerBTF{spec: b.spec.Copy(), strs: slices.Clone(b.strs), strOffs: maps.Clone(b.strOffs)}
 }
 
 func (b *linkerBTF) typeCnt() int {
-	return len(b.spec.Types)
+	return int(b.spec.TypeCnt())
 }
 
 // addStr returns the offset of s in the string table, adding it if needed.
@@ -71,7 +69,6 @@ func (b *linkerBTF) addStr(s string) uint32 {
 // remaps them.
 func (b *linkerBTF) addType(t *btf.Type) uint32 {
 	c := t.Clone()
-	c.ID = uint32(len(b.spec.Types))
 	c.NameOff = b.addStr(c.Name)
 	for i := range c.Members {
 		c.Members[i].NameOff = b.addStr(c.Members[i].Name)
@@ -85,14 +82,12 @@ func (b *linkerBTF) addType(t *btf.Type) uint32 {
 	for i := range c.Params {
 		c.Params[i].NameOff = b.addStr(c.Params[i].Name)
 	}
-	b.spec.Types = append(b.spec.Types, c)
-	return c.ID
+	return b.spec.Append(c)
 }
 
 // addDatasec appends a DATASEC named name with the given size and variables.
 func (b *linkerBTF) addDatasec(name string, size uint64, vars []btf.VarSecInfo) {
-	b.spec.Types = append(b.spec.Types, btf.Type{
-		ID:         uint32(len(b.spec.Types)),
+	b.spec.Append(btf.Type{
 		NameOff:    b.addStr(name),
 		Name:       name,
 		Kind:       btf.KindDatasec,
@@ -151,8 +146,8 @@ func (out *linkerOutput) appendBTF(in *linkerInput) error {
 	}
 
 	startID := out.btf.typeCnt()
-	in.btfTypeMap = make([]uint32, len(in.btf.Types)+1)
-	for i := 1; i < len(in.btf.Types); i++ {
+	in.btfTypeMap = make([]uint32, in.btf.TypeCnt()+1)
+	for i := uint32(1); i < in.btf.TypeCnt(); i++ {
 		out.appendBTFType(in, i)
 	}
 	if err := out.remapBTFTypes(in, startID); err != nil {
@@ -165,7 +160,7 @@ func (out *linkerOutput) appendBTF(in *linkerInput) error {
 			continue
 		}
 		g.underlyingBtfID = int64(in.btfTypeMap[-g.underlyingBtfID])
-		out.btf.spec.Types[g.btfID].SizeOrType = uint32(g.underlyingBtfID)
+		out.btf.spec.Type(g.btfID).SizeOrType = uint32(g.underlyingBtfID)
 	}
 
 	for i := 1; i < len(in.secs); i++ {
@@ -177,8 +172,8 @@ func (out *linkerOutput) appendBTF(in *linkerInput) error {
 }
 
 // appendBTFType adds input type i and records its output ID.
-func (out *linkerOutput) appendBTFType(in *linkerInput, i int) {
-	t := &in.btf.Types[i]
+func (out *linkerOutput) appendBTFType(in *linkerInput, i uint32) {
+	t := in.btf.Type(i)
 	if t.Kind == btf.KindDatasec {
 		return
 	}
@@ -211,7 +206,7 @@ func (out *linkerOutput) appendBTFType(in *linkerInput, i int) {
 // error.
 func (out *linkerOutput) remapBTFTypes(in *linkerInput, startID int) error {
 	for id := startID; id < out.btf.typeCnt(); id++ {
-		err := out.btf.spec.Types[id].VisitTypeIDs(func(typeID *uint32) error {
+		err := out.btf.spec.Type(uint32(id)).VisitTypeIDs(func(typeID *uint32) error {
 			newID := in.btfTypeMap[*typeID]
 			if newID == 0 && *typeID != 0 {
 				return linkerErrorf(unix.EINVAL, "failed to find new ID mapping for original BTF type ID %d", *typeID)
@@ -241,9 +236,9 @@ func (out *linkerOutput) appendDatasec(in *linkerInput, i int) error {
 	dst := out.sec(src.dst)
 	dst.hasBTF = true
 
-	for _, sv := range in.btf.Types[src.btfTypeID].DataSec {
+	for _, sv := range in.btf.Type(src.btfTypeID).DataSec {
 		newID := in.btfTypeMap[sv.Type]
-		t := &out.btf.spec.Types[newID]
+		t := out.btf.spec.Type(newID)
 
 		var g *linkerGlobSym
 		if btfIsNonStatic(t) {
@@ -392,7 +387,7 @@ func (out *linkerOutput) finalizeBTF() ([]objelf.OutputSection, error) {
 		return nil, err
 	}
 
-	spec, err := btf.NewSpec(binary.LittleEndian, b.spec.Types, b.strs)
+	spec, err := btf.NewSpec(binary.LittleEndian, b.spec.AllTypes(), b.strs)
 	if err != nil {
 		return nil, linkerErrorf(unix.EINVAL, "%v", err)
 	}
