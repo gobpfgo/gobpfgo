@@ -128,7 +128,21 @@ func mapTakesBTF(mapType BpfMapType) bool {
 // references and loads the programs. When the kernel rejects a map with
 // its BTF type ids, the map is created again without BTF and its ids are
 // cleared. A per-CPU data map starts with its section image on every
-// possible CPU. A subprogram is loaded only as part of the programs that
+// possible CPU.
+//
+// The global __arena variables of an object's .addr_space.1 section go into
+// the arena of its ARENA map: at the end of the arena when the verifier
+// takes an ld_imm64 of a map value at any offset, at its start otherwise,
+// and the load fails with E2BIG before it creates anything when the
+// arena's pages cannot hold them. The ARENA map is mapped as soon as it is
+// created, shared and writable where the kernel places it, and the
+// variables, or what BpfMapSetInitialValue set, are copied in; the mapping
+// lasts until BpfObjectClose. A reference to a variable loads the ARENA
+// map's value at the variable's place in the arena. On a kernel with
+// fd_array_cnt every program is loaded with the arena bound through the fd
+// array, whether its instructions refer to the map or not.
+//
+// A subprogram is loaded only as part of the programs that
 // call it and has no descriptor. The .rodata and .kconfig maps are frozen
 // after their contents are written, so user space can read but not change
 // them. After the load, BpfProgramInsns returns each main program's final
@@ -238,7 +252,7 @@ func loadObject(obj *BpfObject) error {
 			Log:   err.Error(),
 		}
 	}
-	codes, ownInsns, err := relocateObject(obj, ext, kernelBTFs, featArgCtxTag.supported, featBtfDeclTag.supported)
+	codes, ownInsns, err := relocateObject(obj, ext, kernelBTFs, featArgCtxTag.supported, featBtfDeclTag.supported, featLdimm64FullRangeOff.supported)
 	if err != nil {
 		return err
 	}
@@ -343,6 +357,7 @@ func loadProgram(obj *BpfObject, code *progCode, license, logBuf []byte) error {
 	}
 
 	attr := progLoadAttr(obj, code, 0)
+	bindArena(obj, attr, featFdArrayCnt.supported)
 	fd, err := sys.ProgLoad(attr, code.insns, license, nil, code.funcInfo, code.lineInfo, fdArrayBytes(obj))
 	if err != nil {
 		// libbpf sends no verifier log first and retries with one only
@@ -445,7 +460,8 @@ func gateMapAutocreate(m *BpfMap, percpuData func() bool) {
 // change. When the kernel rejects a map created with BTF type ids, the map
 // is created once more without BTF and its ids are cleared. A reused map
 // keeps its descriptor and only gets the id. A global data map gets its
-// initial contents after creation.
+// initial contents after creation, and an ARENA map is mapped and gets the
+// global __arena variables, as mmapArena describes.
 func createMap(m *BpfMap, btfFD int) error {
 	if !m.reused {
 		attr := &sys.MapCreateAttr{
@@ -480,6 +496,10 @@ func createMap(m *BpfMap, btfFD int) error {
 
 		if m.libbpfType != libbpfMapUnspec {
 			if err := populateInternalMap(m); err != nil {
+				return err
+			}
+		} else if m.mapType == BPF_MAP_TYPE_ARENA {
+			if err := mmapArena(m); err != nil {
 				return err
 			}
 		}
@@ -775,7 +795,7 @@ func patchReloc(insns []byte, r progReloc) {
 		binary.NativeEndian.PutUint32(insn[4:], uint32(r.m.fd))
 		binary.NativeEndian.PutUint32(insn[12:], 0)
 	case relocData:
-		patchDataReloc(insn, r.symOff, r.m.fd)
+		patchDataReloc(insn, r.symOff+arenaDataOff(r.m), r.m.fd)
 	case relocExternLD64:
 		// The extern offset replaces the instruction immediate; it is
 		// not added to it as for a global variable.
@@ -831,6 +851,8 @@ type progReloc struct {
 
 // recordReloc resolves one ELF relocation of program p against obj's maps and
 // subprograms. The relocated instruction must be a call or an ld_imm64.
+// A symbol in the .addr_space.1 section is a global __arena variable, in the
+// object's ARENA map at the symbol value.
 //
 // An extern symbol refers to an extern: a call to a kernel function, or a
 // load of an extern variable or function address; a .kconfig extern lives
@@ -876,6 +898,12 @@ func recordReloc(obj *BpfObject, p *BpfProgram, rel elf.Reloc, insns []byte) (pr
 	}
 	if symIsSubprog(sym, obj.textShndx) {
 		return recordSubprogAddrReloc(p, insn, sym, symName, off)
+	}
+	if obj.arenaShndx != 0 && shndx == obj.arenaShndx {
+		if obj.arenaMap == nil {
+			return progReloc{}, errors.New(arenaRelocMessage(p, off/bpfInsnLength))
+		}
+		return progReloc{kind: relocData, insnOff: off, m: obj.arenaMap, symOff: uint32(sym.Value)}, nil
 	}
 
 	sec := &obj.elf.Sections[shndx]

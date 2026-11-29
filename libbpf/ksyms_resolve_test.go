@@ -358,7 +358,7 @@ func relocatedProgram(t *testing.T, obj *BpfObject, name string) *progCode {
 	t.Helper()
 
 	t.Cleanup(setMapFDs(obj.maps, func(int) int { return 1000 }))
-	codes, _, err := relocateObject(obj, nil, nil, argCtxTagSupported, declTagSupported)
+	codes, _, err := relocateObject(obj, nil, nil, argCtxTagSupported, declTagSupported, arenaFullRangeMissing)
 	if err != nil {
 		t.Fatalf("relocateObject: %v", err)
 	}

@@ -106,6 +106,8 @@ const (
 	progInfoOffID                   = 4
 	progInfoOffJitedProgLen         = 16
 	progInfoOffXlatedProgLen        = 20
+	progInfoOffNrMapIDs             = 52
+	progInfoOffMapIDs               = 56
 	progInfoOffName                 = 64
 	progInfoOffNrJitedKsyms         = 104
 	progInfoOffNrJitedFuncLens      = 108
@@ -125,7 +127,9 @@ const (
 // ProgInfo is the program metadata returned by BPF_OBJ_GET_INFO_BY_FD.
 //
 // BtfID is the id of the program's BTF object, or 0 for a program loaded
-// without BTF.
+// without BTF. MapIDs holds the ids of the NrMapIDs maps the program uses,
+// those its instructions refer to and those bound through a continuous fd
+// array.
 //
 // LineInfo holds NrLineInfo records of LineInfoRecSize bytes in the struct
 // bpf_line_info layout. JitedLineInfo holds NrJitedLineInfo records of
@@ -142,6 +146,8 @@ type ProgInfo struct {
 	ID                   uint32
 	JitedProgLen         uint32
 	XlatedProgLen        uint32
+	NrMapIDs             uint32
+	MapIDs               []uint32
 	BtfID                uint32
 	Name                 string
 	NrJitedKsyms         uint32
@@ -164,6 +170,8 @@ func progInfoFieldLayout() []fieldLayout {
 		{"id", progInfoOffID, 4},
 		{"jited_prog_len", progInfoOffJitedProgLen, 4},
 		{"xlated_prog_len", progInfoOffXlatedProgLen, 4},
+		{"nr_map_ids", progInfoOffNrMapIDs, 4},
+		{"map_ids", progInfoOffMapIDs, 8},
 		{"name", progInfoOffName, BPF_OBJ_NAME_LEN},
 		{"nr_jited_ksyms", progInfoOffNrJitedKsyms, 4},
 		{"nr_jited_func_lens", progInfoOffNrJitedFuncLens, 4},
@@ -193,6 +201,7 @@ type progInfoArray struct {
 
 // The arrays ProgInfoByFD asks the kernel to fill.
 var (
+	progInfoMapIDs        = progInfoArray{countOff: progInfoOffNrMapIDs, ptrOff: progInfoOffMapIDs, elemSize: 4}
 	progInfoJitedKsyms    = progInfoArray{countOff: progInfoOffNrJitedKsyms, ptrOff: progInfoOffJitedKsyms, elemSize: 8}
 	progInfoJitedFuncLens = progInfoArray{countOff: progInfoOffNrJitedFuncLens, ptrOff: progInfoOffJitedFuncLens, elemSize: 4}
 	progInfoLineInfo      = progInfoArray{countOff: progInfoOffNrLineInfo, ptrOff: progInfoOffLineInfo, recSizeOff: progInfoOffLineInfoRecSize}
@@ -241,6 +250,7 @@ func (a progInfoArray) result(info, buf []byte) []byte {
 
 // progInfoBufs holds the arrays of the second BPF_OBJ_GET_INFO_BY_FD call.
 type progInfoBufs struct {
+	mapIDs        []byte
 	jitedKsyms    []byte
 	jitedFuncLens []byte
 	lineInfo      []byte
@@ -253,6 +263,7 @@ type progInfoBufs struct {
 func newProgInfoRequest(first []byte) ([]byte, *progInfoBufs) {
 	req := make([]byte, ProgInfoSize)
 	bufs := &progInfoBufs{
+		mapIDs:        progInfoMapIDs.request(first, req),
 		jitedKsyms:    progInfoJitedKsyms.request(first, req),
 		jitedFuncLens: progInfoJitedFuncLens.request(first, req),
 		lineInfo:      progInfoLineInfo.request(first, req),
@@ -269,6 +280,8 @@ func decodeProgInfo(info []byte, bufs *progInfoBufs) *ProgInfo {
 		ID:                   binary.NativeEndian.Uint32(info[progInfoOffID:]),
 		JitedProgLen:         binary.NativeEndian.Uint32(info[progInfoOffJitedProgLen:]),
 		XlatedProgLen:        binary.NativeEndian.Uint32(info[progInfoOffXlatedProgLen:]),
+		NrMapIDs:             binary.NativeEndian.Uint32(info[progInfoOffNrMapIDs:]),
+		MapIDs:               uint32s(progInfoMapIDs.result(info, bufs.mapIDs)),
 		BtfID:                binary.NativeEndian.Uint32(info[progInfoOffBtfID:]),
 		Name:                 cString(info, progInfoOffName, BPF_OBJ_NAME_LEN),
 		NrJitedKsyms:         binary.NativeEndian.Uint32(info[progInfoOffNrJitedKsyms:]),
@@ -308,8 +321,8 @@ func MapInfoByFD(fd int) (*MapInfo, error) {
 }
 
 // ProgInfoByFD returns the kernel metadata for a program descriptor,
-// including its line info, jited line info, jited function addresses and
-// jited function lengths.
+// including the ids of its maps, its line info, jited line info, jited
+// function addresses and jited function lengths.
 //
 // It calls BPF_OBJ_GET_INFO_BY_FD twice. The first call has no array pointers
 // and returns the counts and record sizes; the second passes buffers of those

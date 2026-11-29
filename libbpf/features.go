@@ -2,13 +2,14 @@
 // libbpf-source: src/features.c
 // libbpf-source: src/libbpf_probes.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: probe_kern_bpf_cookie, probe_uprobe_multi_link, probe_kern_btf_decl_tag, probe_kern_btf_type_tag, probe_kern_btf_enum64, probe_kern_btf_qmark_datasec, probe_kern_btf_float, probe_kern_btf_func, probe_kern_btf_func_global, probe_kern_btf_datasec, probe_kern_btf_layout, probe_kern_arg_ctx_tag, probe_kern_percpu_data, feat_supported, probe_fd, libbpf__load_raw_btf, libbpf__load_raw_btf_hdr
+// libbpf-symbols: probe_kern_bpf_cookie, probe_uprobe_multi_link, probe_kern_btf_decl_tag, probe_kern_btf_type_tag, probe_kern_btf_enum64, probe_kern_btf_qmark_datasec, probe_kern_btf_float, probe_kern_btf_func, probe_kern_btf_func_global, probe_kern_btf_datasec, probe_kern_btf_layout, probe_kern_arg_ctx_tag, probe_kern_percpu_data, probe_ldimm64_full_range_off, probe_kern_fd_array_cnt, feat_supported, probe_fd, libbpf__load_raw_btf, libbpf__load_raw_btf_hdr
 
 //go:build linux && (amd64 || arm64)
 
 package libbpf
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"sync"
@@ -81,6 +82,14 @@ var (
 	// of a per-CPU array directly, which .percpu variables need. Without it
 	// the load does not create the per-CPU data maps.
 	featPercpuData = kernelFeature{probe: probePercpuData}
+	// featLdimm64FullRangeOff is a verifier that takes an ld_imm64 of a
+	// map value at any offset, which lets the load place the global
+	// __arena variables at the end of the arena.
+	featLdimm64FullRangeOff = kernelFeature{probe: probeLdimm64FullRangeOff}
+	// featFdArrayCnt is fd_array_cnt in BPF_PROG_LOAD: a continuous fd
+	// array whose maps the kernel binds to the program. The load binds an
+	// object's arena to each of its programs this way.
+	featFdArrayCnt = kernelFeature{probe: probeFdArrayCnt}
 	// featSyscallWrapper is a kernel whose syscalls enter through
 	// arch-specific wrappers, CONFIG_ARCH_HAS_SYSCALL_WRAPPER, behind
 	// LINUX_HAS_SYSCALL_WRAPPER. The probe needs root or CAP_PERFMON.
@@ -173,6 +182,103 @@ func percpuDataProbeInsns(mapFD int) []byte {
 		encodeBpfInsn(insns[i*bpfInsnLength:], insn)
 	}
 	return insns
+}
+
+// probeLdimm64FullRangeOff reports whether the verifier takes an ld_imm64
+// of a map value at an offset of 1 GiB. It loads that load from a one-byte
+// array, which every kernel refuses: a verifier with the old limit says the
+// direct value offset is not allowed, one without it that the access is out
+// of the value. Any other outcome, a load that succeeds included, reports
+// the feature missing.
+func probeLdimm64FullRangeOff() bool {
+	attr := &sys.MapCreateAttr{
+		MapType:    uint32(BPF_MAP_TYPE_ARRAY),
+		KeySize:    4,
+		ValueSize:  1,
+		MaxEntries: 1,
+	}
+	attr.SetMapName("arr")
+	mapFD, err := sys.MapCreate(attr, nil)
+	if err != nil {
+		return false
+	}
+	defer unix.Close(mapFD)
+
+	log, loaded := probeLoadLog(ldimm64FullRangeProbeInsns(mapFD), "global_reloc")
+	if loaded || bytes.Contains(log, []byte("direct value offset of")) {
+		return false
+	}
+	return bytes.Contains(log, []byte("invalid access to map value pointer"))
+}
+
+// probeLoadLog loads insns as a socket filter named name and returns
+// whether the kernel accepted it, closing the program, or the verifier log
+// of the refusal. As libbpf does, the first load sends no log buffer, and
+// only a refused one is retried with a 1 KiB log at level 1.
+func probeLoadLog(insns []byte, name string) ([]byte, bool) {
+	attr := &sys.ProgLoadAttr{
+		ProgType: uint32(BPF_PROG_TYPE_SOCKET_FILTER),
+		InsnCnt:  uint32(len(insns) / bpfInsnLength),
+	}
+	attr.SetProgName(name)
+	license := []byte("GPL\x00")
+	fd, err := sys.ProgLoad(attr, insns, license, nil, nil, nil, nil)
+	if err != nil {
+		logBuf := make([]byte, 1024)
+		attr.LogLevel = 1
+		fd, err = sys.ProgLoad(attr, insns, license, logBuf, nil, nil, nil)
+		if err != nil {
+			return logBuf, false
+		}
+	}
+	unix.Close(fd)
+	return nil, true
+}
+
+// ldimm64FullRangeProbeInsns returns the program of the full-range offset
+// probe: r1 = the value of map mapFD at offset 1 GiB, exit.
+func ldimm64FullRangeProbeInsns(mapFD int) []byte {
+	insns := make([]byte, 3*bpfInsnLength)
+	for i, insn := range []bpfInsn{
+		{Code: bpfLD | bpfImm | bpfSizeDW, Dst: 1, Src: bpfPseudoMapValue, Imm: int32(mapFD)},
+		{Imm: 1 << 30},
+		{Code: bpfJMP | bpfExit},
+	} {
+		encodeBpfInsn(insns[i*bpfInsnLength:], insn)
+	}
+	return insns
+}
+
+// probeFdArrayCnt reports whether BPF_PROG_LOAD takes fd_array_cnt: it
+// loads the two-instruction socket filter of probeProgInsns with an fd
+// array of one array map and a count of 1, which a kernel without the
+// attribute refuses.
+func probeFdArrayCnt() bool {
+	attr := &sys.MapCreateAttr{
+		MapType:    uint32(BPF_MAP_TYPE_ARRAY),
+		KeySize:    4,
+		ValueSize:  4,
+		MaxEntries: 1,
+	}
+	attr.SetMapName("libbpf_det_bind")
+	mapFD, err := sys.MapCreate(attr, nil)
+	if err != nil {
+		return false
+	}
+	defer unix.Close(mapFD)
+
+	fdArray := binary.NativeEndian.AppendUint32(nil, uint32(mapFD))
+	progAttr := &sys.ProgLoadAttr{
+		ProgType:   uint32(BPF_PROG_TYPE_SOCKET_FILTER),
+		InsnCnt:    2,
+		FdArrayCnt: 1,
+	}
+	fd, err := sys.ProgLoad(progAttr, probeProgInsns(), []byte("GPL\x00"), nil, nil, nil, fdArray)
+	if err != nil {
+		return false
+	}
+	unix.Close(fd)
+	return true
 }
 
 // uprobeMultiProbeFails creates a uprobe multi link on "/" at offset 0 for

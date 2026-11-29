@@ -7,7 +7,7 @@ CPPFLAGS += -I$(LIBBPF)/include/uapi -I$(LIBBPF)/include
 
 BUILD := build
 ORACLE := $(BUILD)/oracle
-ORACLE_SRCS := main.c json.c oracle.c layout.c attr.c open.c load.c attach.c dump.c ringbuf.c perfbuf.c probe.c linker.c dedup.c core.c linfo.c zip.c usdt.c usdt_notes.c kconfig.c subprog.c sanitize.c sec.c struct_ops.c placeholder.c btf_custom.c
+ORACLE_SRCS := main.c json.c oracle.c layout.c attr.c open.c load.c attach.c dump.c ringbuf.c perfbuf.c probe.c linker.c dedup.c core.c linfo.c zip.c usdt.c usdt_notes.c kconfig.c subprog.c sanitize.c sec.c struct_ops.c placeholder.c btf_custom.c arena.c
 ORACLE_HDRS := json.h oracle.h usdt_notes.h
 LIBBPF_SRC := $(BUILD)/libbpf/src
 LIBBPF_OBJ := $(BUILD)/libbpf-obj
@@ -24,7 +24,7 @@ SANITIZE_OBJECTS := $(addprefix ../testdata/progs/,kprobe.bpf.o global_data.bpf.
 # the \n escapes into lines.
 LINKER_KCONFIG := CONFIG_TEST=42\nCONFIG_GOBPFGO_LINKED=1234567890123\n
 
-.PHONY: all fixtures sec-fixture struct-ops-fixture placeholder-fixture btf-custom-fixture load-fixture attach-fixture ringbuf-fixture perfbuf-fixture probe-fixture linker-fixture usdt-fixture subprog-fixture clean
+.PHONY: all fixtures sec-fixture struct-ops-fixture placeholder-fixture btf-custom-fixture arena-fixture load-fixture attach-fixture ringbuf-fixture perfbuf-fixture probe-fixture linker-fixture usdt-fixture subprog-fixture clean
 
 all: $(ORACLE)
 
@@ -107,6 +107,13 @@ placeholder-fixture: $(ORACLE)
 btf-custom-fixture: $(ORACLE)
 	mkdir -p ../testdata/oracle
 	sudo -n $(ORACLE) btf-custom ../testdata/progs > ../testdata/oracle/btf-custom.json
+
+# The arena scenario loads arena.bpf.o, maps its arena and attaches its
+# programs to the getppid tracepoint, so it runs as root on a kernel with
+# BPF arenas, Linux 6.9 or newer.
+arena-fixture: $(ORACLE)
+	mkdir -p ../testdata/oracle
+	sudo -n $(ORACLE) arena ../testdata/progs > ../testdata/oracle/arena.json
 
 load-fixture: $(ORACLE)
 	mkdir -p ../testdata/oracle

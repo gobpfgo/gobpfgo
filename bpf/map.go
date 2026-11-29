@@ -165,15 +165,18 @@ func (m *Map) NextKey(curKey, nextKey []byte) error {
 // definition. Before Load, changing the bytes changes what Load writes into
 // the map; after Load they no longer affect the map. A failed Load keeps the
 // buffer. Close releases it, and InitialValue returns nil from then on, so
-// do not use a slice it returned earlier after Close. See
-// libbpf.BpfMapInitialValue.
+// do not use a slice it returned earlier after Close. The ARENA map is the
+// exception: its initial value is the Object's global __arena variables
+// before Load and, once Load mapped the arena, the start of the arena's
+// live memory, which Close unmaps. See libbpf.BpfMapInitialValue.
 func (m *Map) InitialValue() []byte {
 	return libbpf.BpfMapInitialValue(m.live())
 }
 
 // SetInitialValue replaces the initial value of an internal data map with a
 // copy of data, which must be ValueSize bytes, so Load writes it into the
-// map. It returns ErrClosed after the Object is closed and the core
+// map; for the ARENA map, data replaces the global __arena variables and
+// must be their size. It returns ErrClosed after the Object is closed and the core
 // *libbpf.Error otherwise: EBUSY after ReuseFD or once Load has run, even a
 // failed one, and EINVAL for a .maps definition, the .kconfig map or data of
 // another size. See libbpf.BpfMapSetInitialValue.

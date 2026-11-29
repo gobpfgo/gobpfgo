@@ -165,6 +165,12 @@ func argCtxTagMissing() bool   { return false }
 func declTagSupported() bool { return true }
 func declTagMissing() bool   { return false }
 
+// arenaFullRangeSupported and arenaFullRangeMissing stand in for the
+// kernel's full-range ld_imm64 offset probe. The first places the global
+// __arena variables at the end of the arena, the second at its start.
+func arenaFullRangeSupported() bool { return true }
+func arenaFullRangeMissing() bool   { return false }
+
 // relocateWithoutKernel relocates obj with each map's index standing in for
 // its descriptor, as libbpf's generated loader does, no CO-RE target and no
 // arg:ctx fixup. The maps get their own descriptors back before it
@@ -226,7 +232,7 @@ func relocateWithTargets(t *testing.T, obj *BpfObject, ext *btf.ExtSpec, kernels
 		obj.funcPtrMaps = nil
 	}()
 
-	codes, ownInsns, err := relocateObject(obj, ext, kernels, argCtxTag, declTagSupported)
+	codes, ownInsns, err := relocateObject(obj, ext, kernels, argCtxTag, declTagSupported, arenaFullRangeMissing)
 	if err != nil {
 		return nil, err
 	}

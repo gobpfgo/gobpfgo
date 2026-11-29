@@ -93,6 +93,19 @@ type BpfObject struct {
 	// They are not object maps and are closed with the object.
 	funcPtrs    []funcPtr
 	funcPtrMaps []funcPtrMap
+
+	// arenaMap is the object's ARENA map, the only one its .maps section
+	// may declare, or nil. arenaShndx is the ELF index of the .addr_space.1
+	// section that holds the global __arena variables, or 0 without one.
+	// arenaData is a copy of that section's bytes, the arena map's initial
+	// value until the load copies it into the mapped arena and drops it;
+	// arenaDataSz stays the section's size. arenaDataOff is where the load
+	// places the variables in the arena, as layoutArena describes.
+	arenaMap     *BpfMap
+	arenaShndx   int
+	arenaData    []byte
+	arenaDataSz  int
+	arenaDataOff int
 }
 
 // BpfObjectOpenOpts controls how an object is opened. Zero is the default.
@@ -167,6 +180,13 @@ func NewBpfObjectOpenOpts() *BpfObjectOpenOpts {
 //
 // The current parser requires a 64-bit BPF ELF object with a .BTF section and
 // BTF-defined maps. A malformed object returns an *Error with EINVAL.
+//
+// Global __arena variables, which clang puts in the .addr_space.1 section,
+// become the initial value of the object's ARENA map. The .maps section may
+// declare only one ARENA map, and a second fails the open with EINVAL; such
+// variables without an ARENA map fail it with ENOENT, and in an object
+// without a .maps section the first reference to one fails it with
+// LIBBPF_ERRNO__RELOC (4005).
 func BpfObjectOpenFile(path string, opts *BpfObjectOpenOpts) (*BpfObject, error) {
 	if path == "" {
 		return nil, &Error{Op: "bpf_object__open_file", Errno: unix.EINVAL}
@@ -259,6 +279,10 @@ func openBytes(path string, data []byte, name string, opts *BpfObjectOpenOpts) (
 	if err != nil {
 		return nil, openError(path, err)
 	}
+	arenaMap, arenaShndx, arenaData, err := initArena(e, maps)
+	if err != nil {
+		return nil, withPath(err, path)
+	}
 	maps = append(maps, initGlobalDataMaps(e, spec, name)...)
 	kconfigMap := initKconfigMap(spec, name, externs, symtabIndex(e))
 	if kconfigMap != nil {
@@ -274,15 +298,19 @@ func openBytes(path string, data []byte, name string, opts *BpfObjectOpenOpts) (
 	}
 
 	obj := &BpfObject{
-		name:       name,
-		path:       path,
-		maps:       maps,
-		btf:        spec,
-		elf:        e,
-		license:    e.License,
-		btfFD:      -1,
-		externs:    externs,
-		kconfigMap: kconfigMap,
+		name:        name,
+		path:        path,
+		maps:        maps,
+		btf:         spec,
+		elf:         e,
+		license:     e.License,
+		btfFD:       -1,
+		externs:     externs,
+		kconfigMap:  kconfigMap,
+		arenaMap:    arenaMap,
+		arenaShndx:  arenaShndx,
+		arenaData:   arenaData,
+		arenaDataSz: len(arenaData),
 	}
 	for _, m := range maps {
 		m.obj = obj
@@ -298,12 +326,18 @@ func openBytes(path string, data []byte, name string, opts *BpfObjectOpenOpts) (
 // initObjectPrograms collects the programs of obj, the function pointers in
 // its read-only data, which go to their data maps, the programs its
 // struct_ops maps stOpsMaps refer to, and the kernel version its programs
-// are loaded with.
+// are loaded with. A reference to a global __arena variable in an object
+// without an ARENA map fails, as checkArenaRelos describes.
 func initObjectPrograms(obj *BpfObject, stOpsMaps []*BpfMap) error {
 	e := obj.elf
 	programs, textShndx, err := parsePrograms(e)
 	if err != nil {
 		return err
+	}
+	if obj.arenaShndx != 0 && obj.arenaMap == nil {
+		if err := checkArenaRelos(e, programs, obj.arenaShndx); err != nil {
+			return err
+		}
 	}
 	funcPtrs, err := collectFuncPtrs(e, textShndx)
 	if err != nil {
@@ -586,17 +620,21 @@ func errnoFromError(err error) syscall.Errno {
 // BpfObjectClose releases the object, closes any loaded descriptors and
 // invalidates its maps and programs. A map's initial value is released too,
 // so BpfMapInitialValue returns nil for it afterwards, and so is a
-// struct_ops map's local and kernel value. It is safe to call more than once
+// struct_ops map's local and kernel value. The arena an ARENA map's load
+// mapped is unmapped, so slices BpfMapInitialValue returned for it must not
+// be used afterwards. It is safe to call more than once
 // and on a nil object.
 func BpfObjectClose(obj *BpfObject) {
 	if obj == nil {
 		return
 	}
 	obj.closeLoadFDs()
+	unmapArena(obj.maps)
 	for _, m := range obj.maps {
 		m.initialValue = nil
 		m.stOps = nil
 	}
+	obj.arenaData = nil
 	obj.closed = true
 	obj.maps = nil
 	obj.programs = nil
