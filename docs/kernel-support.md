@@ -30,7 +30,7 @@ it on amd64 and on arm64, and the kernels the test suites run on.
 | `.kconfig` and `.ksyms` externs | 5.10 | 5.10 | Config from `/boot/config-<release>` or `/proc/config.gz`; data symbols need `CONFIG_KALLSYMS_ALL`. |
 | Static linker, BTF dedup, BTF type and typed-data dumps | any | any | |
 | Function pointers in read-only data (callx) | 7.4 | 7.4 | Needs the BPF JIT. |
-| Exceptions (`bpf_throw`) | 6.7 | 6.7 | The arm64 6.17 tier skips one test because that kernel hangs in `bpf_throw` under fentry; the feature is present. |
+| Exceptions (`bpf_throw`) | 6.7 | 6.7 | The arm64 6.17 tier skips one test because that kernel hangs in `bpf_throw` under fentry; the feature is present, but no arm64 tier exercises it. |
 
 ## Maps and buffers
 
@@ -38,7 +38,7 @@ it on amd64 and on arm64, and the kernels the test suites run on.
 |---|---|---|---|
 | Global data: `.data`, `.rodata`, `.bss` | 5.10 | 5.10 | |
 | Per-CPU global data (`.percpu`) | 7.3 | 7.3 | Probed. Older kernels skip the data map: an object that declares it still loads, and a program that reaches it fails the load. |
-| Arena globals | 6.9 | 6.9 | |
+| Arena globals | 6.9 | 6.9 | The arm64 JIT support landed separately; no arm64 tier between 5.10 and 6.17 exercises it. |
 | struct_ops maps | 5.10 | 6.0 | The callbacks need trampolines. On 5.10 the tests register a TCP congestion control without sending traffic through it. |
 | struct_ops links | 6.4 | 6.4 | |
 | Perf buffer | 5.10 | 5.10 | |
@@ -58,7 +58,7 @@ it on amd64 and on arm64, and the kernels the test suites run on.
 | USDT | 5.10 | 5.10 | One uprobe per call site on 5.10, with BPF cookies from 5.15, and one uprobe multi link from 6.6. Semaphores are reference counted from 5.10. The arm64 attach tests skip because the target binary is x86-64; the arm64 argument parser is tested against libbpf. |
 | fentry, fexit, fmod_ret | 5.10 | 6.0 | arm64 has no BPF trampoline or text poke before 6.0. |
 | freplace | 5.10 | 6.0 | Same trampoline requirement. |
-| LSM | 5.10 | 6.0 | Needs `bpf` in the boot `lsm=` list. LSM programs attach through a trampoline. |
+| LSM | 5.10 | 6.0 | Needs `bpf` in the boot `lsm=` list. LSM programs attach through a trampoline. The 5.10 tier does not exercise a hook because its boot has no `bpf` in `lsm=`. |
 | iter | 5.10 | 5.10 | |
 | Tracing multi: `fentry.multi`, `fexit.multi`, `fsession.multi` | 7.2 | 7.2 | No arm64 tier runs 7.2 or newer yet. |
 | Kernel module attach targets | 5.11 | 5.11 | Needs module BTF. The fentry, fexit and fmod_ret forms also need 6.0 on arm64. |
