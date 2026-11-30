@@ -109,6 +109,15 @@ const kernelLogSize = math.MaxUint32 >> 8
 // perf event array whose definition leaves max_entries 0 gets one entry per
 // possible CPU.
 //
+// A map whose definition's values member initializes slots with maps, such
+// as .values = { [0] = &inner }, gets them right after it is created and
+// before it is pinned: each such slot is set to the descriptor of its map,
+// which must already have been created, since the maps are created in
+// order, and a kernel refusal fails the prepare with its errno and
+// libbpf's "failed to initialize slot" message. A map the prepare takes
+// from its pin path, or one BpfMapReuseFD gave a kernel map, keeps the
+// slots it has. A program array's slots wait for BpfObjectLoad.
+//
 // The functions sit at a different offset in each program, so a program
 // with callx gets its own copy of each read-only data map with function
 // pointers that it references: a frozen single-element array, read-only for
@@ -202,9 +211,20 @@ func BpfObjectPrepare(obj *BpfObject) error {
 // BpfProgramLoad. A subprogram is loaded only as part of the programs that
 // call it and has no descriptor. On a kernel with fd_array_cnt every
 // program is loaded with the object's arena bound through the fd array,
-// whether its instructions refer to the map or not. Once the programs are
-// loaded, the kernel value of each struct_ops map the prepare created holds
-// the descriptors of its programs; BpfMapAttachStructOps registers it.
+// whether its instructions refer to the map or not.
+//
+// Once the programs are loaded, each program array whose definition's
+// values member initializes slots, such as .values = { [0] = &prog }, gets
+// them: each such slot is set to the descriptor of its program, also when
+// the prepare took the map from its pin path. A MANUAL program
+// BpfProgramLoad has not loaded by then fails the load with EINVAL and
+// libbpf's "is MANUAL but not loaded" message. A program that is not loaded
+// for another reason, such as a DISABLED one, and a program array that was
+// not created, are passed to the kernel as libbpf passes them, so its
+// refusal fails the load with its errno and libbpf's "failed to initialize
+// slot" message. Then the kernel value of each struct_ops map the prepare
+// created holds the descriptors of its programs; BpfMapAttachStructOps
+// registers it.
 // The kernel and module BTFs are released when the load returns, unless the
 // object has a MANUAL program; then BpfObjectClose releases them.
 //
@@ -441,9 +461,10 @@ func setFinalInsns(codes []*progCode, ownInsns map[*BpfProgram][]byte) {
 }
 
 // loadObjectPrograms loads every AUTO main program of obj, in program order,
-// from the code the prepare kept for it, and then gives the struct_ops
-// maps' kernel values the descriptors of their programs. The first failure
-// stops it.
+// from the code the prepare kept for it, then writes the program array
+// slots the open read, as initProgArrays describes, and then gives the
+// struct_ops maps' kernel values the descriptors of their programs. The
+// first failure stops it.
 func loadObjectPrograms(obj *BpfObject) error {
 	license := append([]byte(obj.license), 0)
 	for _, p := range obj.programs {
@@ -453,6 +474,9 @@ func loadObjectPrograms(obj *BpfObject) error {
 		if err := loadProgram(obj, p.loadCode, license); err != nil {
 			return err
 		}
+	}
+	if err := initProgArrays(obj); err != nil {
+		return err
 	}
 	return prepareStructOps(obj)
 }

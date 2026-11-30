@@ -34,16 +34,18 @@ func mapDefError(errno unix.Errno, format string, args ...any) error {
 // zero-sized array of pointers, to a struct that is the inner map's
 // definition for a map-in-map, or to a function prototype for a program
 // array. Either way it makes the value size 4, the size of the descriptor
-// the map stores. A map-in-map's inner map definition becomes m.innerMap,
-// named after m with innerMapSuffix, which the open gives its own
-// placeholder descriptor and the load creates before m.
+// the map stores, which a value_size or value member before it must have
+// given too. A map-in-map's inner map definition becomes m.innerMap, named
+// after m with innerMapSuffix and parsed with strict as m's definition is,
+// which the open gives its own placeholder descriptor and the load creates
+// before m.
 //
-// Each refusal is an *Error with libbpf's message: EOPNOTSUPP for values
-// in an inner map's definition or in another type of map, EINVAL for a
-// values member that is not last, a value size other than 4, a type that
-// is not a zero-sized array of pointers to a struct or a function
-// prototype, and any refusal of the inner map's own definition.
-func parseMapValues(spec *btf.Spec, st *btf.Type, idx int, m *BpfMap, isInner bool) error {
+// Each refusal is an *Error with libbpf's message: ENOTSUP for values in an
+// inner map's definition or in another type of map, EINVAL for a values
+// member that is not last, a value size other than 4, a type that is not a
+// zero-sized array of pointers to a struct or a function prototype, and
+// any refusal of the inner map's own definition, with its errno.
+func parseMapValues(spec *btf.Spec, st *btf.Type, idx int, m *BpfMap, strict, isInner bool) error {
 	name := m.name
 	isMapInMap := bpfMapTypeIsMapInMap(m.mapType)
 	isProgArray := m.mapType == BPF_MAP_TYPE_PROG_ARRAY
@@ -54,11 +56,11 @@ func parseMapValues(spec *btf.Spec, st *btf.Type, idx int, m *BpfMap, isInner bo
 
 	switch {
 	case isInner:
-		return mapDefError(unix.EOPNOTSUPP, "map '%s': multi-level inner maps not supported.", name)
+		return mapDefError(unix.ENOTSUP, "map '%s': multi-level inner maps not supported.", name)
 	case idx != len(st.Members)-1:
 		return mapDefError(unix.EINVAL, "map '%s': 'values' member should be last.", name)
 	case !isMapInMap && !isProgArray:
-		return mapDefError(unix.EOPNOTSUPP, "map '%s': should be map-in-map or prog-array.", name)
+		return mapDefError(unix.ENOTSUP, "map '%s': should be map-in-map or prog-array.", name)
 	case m.valueSize != 0 && m.valueSize != 4:
 		return mapDefError(unix.EINVAL, "map '%s': conflicting value size %d != 4.", name, m.valueSize)
 	}
@@ -88,7 +90,7 @@ func parseMapValues(spec *btf.Spec, st *btf.Type, idx int, m *BpfMap, isInner bo
 	}
 
 	inner := &BpfMap{name: name + innerMapSuffix, fd: -1, innerMapFD: -1}
-	if err := parseBtfMapDef(spec, t, inner, true); err != nil {
+	if err := parseBtfMapDef(spec, t, inner, strict, true); err != nil {
 		return err
 	}
 	m.innerMap = inner

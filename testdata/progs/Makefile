@@ -24,6 +24,16 @@ MIM_ERROR_OBJS := $(MIM_ERROR_CASES:%=map_in_map_err_%.bpf.o)
 MA_ERROR_CASES := pinning_value numa_ulong extra_int extra_pair extra_ptr
 MA_ERROR_OBJS := $(MA_ERROR_CASES:%=map_attrs_err_%.bpf.o)
 
+# The map definition members and .maps slot initializers libbpf refuses at
+# open: one object per case of map_slots_errors.bpf.c, built with
+# -DMS_CASE_<case>. prog_sec opens as built; its test renames a symbol.
+MS_ERROR_CASES := unknown inner_unknown array_values key_conflict mim_prog \
+	mim_data hash_key prog_subprog prog_sec
+MS_ERROR_OBJS := $(MS_ERROR_CASES:%=map_slots_err_%.bpf.o)
+
+# map_slots.bpf.c with its program array's target program MANUAL.
+MS_MANUAL_OBJS := map_slots_manual.bpf.o
+
 # v1 selects the legacy atomic encoding. Newer CPUs emit the BPF_ATOMIC
 # fetch-add form, which the 5.10 floor rejects with reserved fields.
 BPF_OBJS := kprobe.bpf.o core.bpf.o core_kernel.bpf.o core_missing.bpf.o \
@@ -55,8 +65,9 @@ BPF_OBJS := kprobe.bpf.o core.bpf.o core_kernel.bpf.o core_missing.bpf.o \
 	xdp_update.bpf.o user_ringbuf.bpf.o ringbuf_size.bpf.o map_in_map.bpf.o \
 	map_in_map_bad_inner.bpf.o live_data.bpf.o map_pin.bpf.o \
 	map_pin_mismatch.bpf.o map_attrs.bpf.o set_insns.bpf.o map_calls.bpf.o \
-	prog_handlers.bpf.o \
-	$(MIM_ERROR_OBJS) $(MA_ERROR_OBJS) $(TARGET_OBJS)
+	prog_handlers.bpf.o map_slots.bpf.o \
+	$(MIM_ERROR_OBJS) $(MA_ERROR_OBJS) $(MS_ERROR_OBJS) $(MS_MANUAL_OBJS) \
+	$(TARGET_OBJS)
 
 # A big-endian build of kprobe.bpf.c, for the linker's refusal of
 # big-endian input: libbpf's linker would write a big-endian object.
@@ -96,6 +107,18 @@ $(MIM_ERROR_OBJS): map_in_map_err_%.bpf.o: map_in_map_errors.bpf.c
 $(MA_ERROR_OBJS): map_attrs_err_%.bpf.o: map_attrs_errors.bpf.c
 	$(CLANG) -O2 -g -target bpf -mcpu=v1 -D__TARGET_ARCH_x86 \
 		-DMA_CASE_$* -fdebug-compilation-dir=$(DEBUG_DIR) \
+		-I$(LIBBPF)/include/uapi -I$(LIBBPF)/src \
+		-c $< -o $@
+
+$(MS_ERROR_OBJS): map_slots_err_%.bpf.o: map_slots_errors.bpf.c
+	$(CLANG) -O2 -g -target bpf -mcpu=v1 -D__TARGET_ARCH_x86 \
+		-DMS_CASE_$* -fdebug-compilation-dir=$(DEBUG_DIR) \
+		-I$(LIBBPF)/include/uapi -I$(LIBBPF)/src \
+		-c $< -o $@
+
+$(MS_MANUAL_OBJS): map_slots.bpf.c
+	$(CLANG) -O2 -g -target bpf -mcpu=v1 -D__TARGET_ARCH_x86 \
+		-DMAP_SLOTS_MANUAL -fdebug-compilation-dir=$(DEBUG_DIR) \
 		-I$(LIBBPF)/include/uapi -I$(LIBBPF)/src \
 		-c $< -o $@
 

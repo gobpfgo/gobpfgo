@@ -24,15 +24,22 @@ const mapInMapObject = "map_in_map.bpf.o"
 // mimFixture is map-in-map.json, which the map-in-map oracle scenario
 // writes: the open and load of map_in_map.bpf.o, an inner map set with
 // bpf_map__set_inner_map_fd, a map of maps left out of the load, a load
-// that fails creating an inner map, and the refused definitions.
+// that fails creating an inner map, the slots map_slots.bpf.o initializes,
+// the MANUAL program map_slots_manual.bpf.o's program array names, the
+// loads that fail filling a slot, an unknown member that relaxed_maps
+// opens, and the refused definitions and slot initializers.
 type mimFixture struct {
-	Object   string      `json:"object"`
-	Open     mimOpen     `json:"open"`
-	Load     mimLoad     `json:"load"`
-	SetInner mimSetInner `json:"set_inner"`
-	Unused   mimUnused   `json:"unused"`
-	Failed   mimFailed   `json:"failed"`
-	Errors   []mimError  `json:"errors"`
+	Object       string          `json:"object"`
+	Open         mimOpen         `json:"open"`
+	Load         mimLoad         `json:"load"`
+	SetInner     mimSetInner     `json:"set_inner"`
+	Unused       mimUnused       `json:"unused"`
+	Failed       mimFailed       `json:"failed"`
+	Slots        mapSlotsLoad    `json:"slots"`
+	Manual       mapSlotsManual  `json:"manual"`
+	SlotFailures mapSlotFailures `json:"slot_failures"`
+	Relaxed      mapSlotsRelaxed `json:"relaxed"`
+	Errors       []mimError      `json:"errors"`
 }
 
 // mimInnerState is what BpfMapInnerMap returns for a map: the errno of a
@@ -256,8 +263,13 @@ func checkInnerMapPlaceholder(t *testing.T, obj *BpfObject, inner *BpfMap) {
 // from memory: values that is not last, a value size other than 4, a type
 // other than a zero-sized array of pointers to a struct or, for a program
 // array, a function prototype, an inner map without a type or with
-// pinning are EINVAL, and values in another type of map or in an inner
-// map are EOPNOTSUPP, each with libbpf's warning.
+// pinning, and a key type whose size conflicts with an earlier key_size
+// are EINVAL, and values in another type of map, a plain array included,
+// or in an inner map, and a member libbpf does not know, in a map or in an
+// inner map, are ENOTSUP, each with libbpf's warning. So are the refused
+// slot initializers: a map-in-map slot naming a program or a global
+// variable is LIBBPF_ERRNO__RELOC, a hash of maps with an 8-byte key
+// EINVAL, and a program array slot naming a .text subprogram ESRCH.
 func TestMapInMapOpenErrors(t *testing.T) {
 	f := readMimFixture(t)
 	for _, want := range f.Errors {
