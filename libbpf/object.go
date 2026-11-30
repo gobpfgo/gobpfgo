@@ -215,8 +215,8 @@ type BpfObjectOpenOpts struct {
 	// allows none, so only vmlinux is consulted, and any other slice allows
 	// exactly the modules it names, matched against the module name in
 	// full. The open copies it, keeping nil and empty apart, so a later
-	// change to the caller's slice does not affect the load. A name that is
-	// empty or that the list holds twice fails the open with EINVAL.
+	// change to the caller's slice does not affect the load. As in libbpf,
+	// an empty name matches no module and a repeated name changes nothing.
 	// BtfCustomPath, when set, replaces the CO-RE targets, module BTF
 	// included, whatever the list holds.
 	BtfModuleAllowlist []string
@@ -327,10 +327,9 @@ func BpfObjectOpenMem(data []byte, opts *BpfObjectOpenOpts) (*BpfObject, error) 
 
 // validateOpenOpts rejects an options value whose Sz does not match the
 // current layout, a KernelLogSize without a KernelLogBuf, above
-// math.MaxUint32 or past the buffer, and a BtfModuleAllowlist with an empty
-// or repeated name, with EINVAL, and a BtfCustomPath of PATH_MAX bytes or
-// more with ENAMETOOLONG, before the object is read. A nil or zero-Sz value
-// is accepted.
+// math.MaxUint32 or past the buffer, with EINVAL, and a BtfCustomPath of
+// PATH_MAX bytes or more with ENAMETOOLONG, before the object is read. A
+// nil or zero-Sz value is accepted.
 func validateOpenOpts(opts *BpfObjectOpenOpts) error {
 	if opts == nil {
 		return nil
@@ -344,15 +343,6 @@ func validateOpenOpts(opts *BpfObjectOpenOpts) error {
 	}
 	if opts.BtfCustomPath != nil && len(*opts.BtfCustomPath) >= unix.PathMax {
 		return &Error{Op: "bpf_object__open", Errno: unix.ENAMETOOLONG}
-	}
-	for i, name := range opts.BtfModuleAllowlist {
-		if name == "" || slices.Contains(opts.BtfModuleAllowlist[:i], name) {
-			return &Error{
-				Op:    "bpf_object__open",
-				Errno: unix.EINVAL,
-				Log:   fmt.Sprintf("invalid module name %q in the BTF module allowlist", name),
-			}
-		}
 	}
 	return nil
 }
