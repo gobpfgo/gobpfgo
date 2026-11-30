@@ -443,6 +443,7 @@ func errorMethods(obj *bpf.Object, prog *bpf.Program, counts *bpf.Map) []methodC
 		{"Program.SetAttachTarget", func() error { return prog.SetAttachTarget(3, "xdp_pass") }},
 		{"Program.AttachKprobe", func() error { return attach(prog.AttachKprobe(false, "do_sys_openat2")) }},
 		{"Program.AttachKprobeOpts", func() error { return attach(prog.AttachKprobeOpts("do_sys_openat2", nil)) }},
+		{"Program.AttachKsyscall", func() error { return attach(prog.AttachKsyscall("getpid", nil)) }},
 		{"Program.AttachUprobe", func() error { return attach(prog.AttachUprobe(-1, "/bin/true", 0)) }},
 		{"Program.AttachUprobeOpts", func() error { return attach(prog.AttachUprobeOpts(-1, "/bin/true", 0, nil)) }},
 		{"Program.AttachTracepoint", func() error { return attach(prog.AttachTracepoint("syscalls", "sys_enter_openat")) }},
@@ -460,11 +461,15 @@ func errorMethods(obj *bpf.Object, prog *bpf.Program, counts *bpf.Map) []methodC
 		{"Program.AttachCgroupOpts", func() error { return attach(prog.AttachCgroupOpts(0, nil)) }},
 		{"Program.AttachNetns", func() error { return attach(prog.AttachNetns(0)) }},
 		{"Program.AttachXDP", func() error { return attach(prog.AttachXDP(1)) }},
+		{"Program.AttachTcx", func() error { return attach(prog.AttachTcx(1, nil)) }},
+		{"Program.AttachNetkit", func() error { return attach(prog.AttachNetkit(1, nil)) }},
+		{"Program.AttachNetfilter", func() error { return attach(prog.AttachNetfilter(nil)) }},
 		{"Program.AttachSockmap", func() error { return attach(prog.AttachSockmap(0)) }},
 		{"Program.AttachIter", func() error { return attach(prog.AttachIter(nil)) }},
 		{"Program.AttachFreplace", func() error { return attach(prog.AttachFreplace(3, "xdp_pass")) }},
 		{"Program.AttachTrace", func() error { return attach(prog.AttachTrace()) }},
 		{"Program.AttachTraceOpts", func() error { return attach(prog.AttachTraceOpts(nil)) }},
+		{"Program.AttachTracingMulti", func() error { return attach(prog.AttachTracingMulti("__x64_sys_getres?id", nil)) }},
 		{"Program.AttachLsm", func() error { return attach(prog.AttachLsm()) }},
 		{"Program.Attach", func() error { return attach(prog.Attach()) }},
 		{"Map.Lookup", func() error { return counts.Lookup(buf[:4], buf, 0) }},
@@ -578,9 +583,23 @@ func TestNilReceivers(t *testing.T) {
 		"Program.AttachKprobe": func() error { _, err := prog.AttachKprobe(false, "x"); return err }(),
 		"Program.AttachCgroup": func() error { _, err := prog.AttachCgroup(0); return err }(),
 		"Program.AttachXDP":    func() error { _, err := prog.AttachXDP(1); return err }(),
+		"Program.AttachTcx":    func() error { _, err := prog.AttachTcx(1, nil); return err }(),
+		"Program.AttachNetkit": func() error { _, err := prog.AttachNetkit(1, nil); return err }(),
 		"Program.AttachIter":   func() error { _, err := prog.AttachIter(nil); return err }(),
 		"Program.AttachFreplace": func() error {
 			_, err := prog.AttachFreplace(3, "xdp_pass")
+			return err
+		}(),
+		"Program.AttachNetfilter": func() error {
+			_, err := prog.AttachNetfilter(nil)
+			return err
+		}(),
+		"Program.AttachKsyscall": func() error {
+			_, err := prog.AttachKsyscall("getpid", nil)
+			return err
+		}(),
+		"Program.AttachTracingMulti": func() error {
+			_, err := prog.AttachTracingMulti("__x64_sys_getres?id", nil)
 			return err
 		}(),
 		"Program.SetAttachTarget": prog.SetAttachTarget(3, "xdp_pass"),

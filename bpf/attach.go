@@ -32,6 +32,19 @@ func (p *Program) AttachKprobeOpts(funcName string, opts *libbpf.BpfKprobeOpts) 
 	return newLink(libbpf.BpfProgramAttachKprobeOpts(p.live(), funcName, opts))
 }
 
+// AttachKsyscall attaches a kprobe program to the kernel entry of the system
+// call syscallName, such as "getpid", or to its return with opts.Retprobe.
+// opts may be nil. The kprobe is created as AttachKprobeOpts creates it, so
+// the attach works wherever kprobes do and a nonzero opts.BpfCookie needs a
+// BPF perf link, from Linux 5.15. The caller owns the Link. See
+// libbpf.BpfProgramAttachKsyscall.
+func (p *Program) AttachKsyscall(syscallName string, opts *libbpf.BpfKsyscallOpts) (*Link, error) {
+	if p.isClosed() {
+		return nil, ErrClosed
+	}
+	return newLink(libbpf.BpfProgramAttachKsyscall(p.live(), syscallName, opts))
+}
+
 // AttachUprobe attaches the program to binaryPath at offset for pid, where
 // -1 selects every process. See libbpf.BpfProgramAttachUprobe.
 func (p *Program) AttachUprobe(pid int, binaryPath string, offset uint64) (*Link, error) {
@@ -164,6 +177,44 @@ func (p *Program) AttachXDP(ifindex int) (*Link, error) {
 	return newLink(libbpf.BpfProgramAttachXDP(p.live(), ifindex))
 }
 
+// AttachTcx attaches a tcx program to the tcx hook of the network interface
+// with index ifindex: a tcx/ingress program to its ingress and a tcx/egress
+// program to its egress. opts, which may be nil, carries the placement in
+// the interface's tcx chain, the link flags and the expected revision. The
+// caller keeps the interface and owns the Link. Kernels before Linux 6.6
+// refuse the attach. See libbpf.BpfProgramAttachTcx.
+func (p *Program) AttachTcx(ifindex int, opts *libbpf.BpfTcxOpts) (*Link, error) {
+	if p.isClosed() {
+		return nil, ErrClosed
+	}
+	return newLink(libbpf.BpfProgramAttachTcx(p.live(), ifindex, opts))
+}
+
+// AttachNetkit attaches a netkit program through the primary device of a
+// netkit pair with index ifindex: a netkit/primary program to the primary
+// device and a netkit/peer program to its peer. opts, which may be nil,
+// carries the placement, flags and expected revision as for AttachTcx. The
+// caller keeps the device and owns the Link. Kernels before Linux 6.7
+// refuse the attach. See libbpf.BpfProgramAttachNetkit.
+func (p *Program) AttachNetkit(ifindex int, opts *libbpf.BpfNetkitOpts) (*Link, error) {
+	if p.isClosed() {
+		return nil, ErrClosed
+	}
+	return newLink(libbpf.BpfProgramAttachNetkit(p.live(), ifindex, opts))
+}
+
+// AttachNetfilter attaches a netfilter program to the netfilter hook opts
+// names by protocol family, hook number and priority, in the caller's
+// network namespace. A nil opts means every field 0, whose protocol family
+// the kernel refuses with EAFNOSUPPORT. The caller owns the Link. Kernels
+// before Linux 6.4 refuse the attach. See libbpf.BpfProgramAttachNetfilter.
+func (p *Program) AttachNetfilter(opts *libbpf.BpfNetfilterOpts) (*Link, error) {
+	if p.isClosed() {
+		return nil, ErrClosed
+	}
+	return newLink(libbpf.BpfProgramAttachNetfilter(p.live(), opts))
+}
+
 // AttachSockmap attaches the program, such as an sk_msg program, to the
 // sockmap or sockhash mapFD. The caller keeps mapFD. See
 // libbpf.BpfProgramAttachSockmap.
@@ -222,6 +273,21 @@ func (p *Program) AttachTraceOpts(opts *libbpf.BpfTraceOpts) (*Link, error) {
 		return nil, ErrClosed
 	}
 	return newLink(libbpf.BpfProgramAttachTraceOpts(p.live(), opts))
+}
+
+// AttachTracingMulti attaches an fentry.multi, fexit.multi or
+// fsession.multi program, or a sleepable form, to several kernel functions
+// through one tracing multi link: the functions pattern matches, such as
+// "__x64_sys_getres?id", or "module:pattern" for those of a loaded module.
+// opts may be nil with a pattern; with an empty pattern, opts.IDs selects
+// the functions by BTF id instead, with an optional cookie each. The caller
+// owns the Link. Kernels before Linux 7.2 refuse the attach. See
+// libbpf.BpfProgramAttachTracingMulti.
+func (p *Program) AttachTracingMulti(pattern string, opts *libbpf.BpfTracingMultiOpts) (*Link, error) {
+	if p.isClosed() {
+		return nil, ErrClosed
+	}
+	return newLink(libbpf.BpfProgramAttachTracingMulti(p.live(), pattern, opts))
 }
 
 // AttachLsm attaches an LSM program to the hook resolved at load. See
