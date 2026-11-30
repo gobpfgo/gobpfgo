@@ -3,7 +3,7 @@
 // libbpf-source: src/btf.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
 // libbpf-source: src/btf_iter.c
-// libbpf-symbols: btf_type_size, btf_field_iter_init, btf_field_iter_next, btf_get_raw_data
+// libbpf-symbols: btf_type_size, btf_field_iter_init, btf_field_iter_next, btf_get_raw_data, btf_type_info
 
 package btf
 
@@ -11,9 +11,11 @@ import "encoding/binary"
 
 // AppendType appends the wire encoding of t to b, the inverse of Parse for
 // one type record. The info word is rebuilt from Kind, KindFlag and the
-// payload: the vlen of a struct, union, enum, enum64, function prototype or
-// data section is the length of its slice, and Vlen is used for the other
-// kinds. Name offsets are written as stored in the NameOff fields.
+// payload: the vlen of a struct, union, enum, enum64, function prototype,
+// data section, LOC_PROTO or LOCSEC is the length of its slice, that of a
+// LOC_PARAM the number of its values, and Vlen is used for the other kinds.
+// Name offsets are written as stored in the NameOff fields. The payload of
+// a type of kind 0 or past KindMax is Raw, written as it is.
 func AppendType(b []byte, t *Type, order binary.AppendByteOrder) []byte {
 	b = order.AppendUint32(b, t.NameOff)
 	b = order.AppendUint32(b, infoWord(t))
@@ -70,14 +72,38 @@ func AppendType(b []byte, t *Type, order binary.AppendByteOrder) []byte {
 			idx = t.DeclTag.ComponentIdx
 		}
 		b = order.AppendUint32(b, uint32(idx))
+	case KindLocParam:
+		var p LocParam
+		if t.LocParam != nil {
+			p = *t.LocParam
+		}
+		b = order.AppendUint32(b, p.Flags)
+		for _, v := range p.Values {
+			b = order.AppendUint32(b, v)
+		}
+	case KindLocProto:
+		for _, id := range t.LocProto {
+			b = order.AppendUint32(b, id)
+		}
+	case KindLocSec:
+		for _, l := range t.LocSec {
+			b = order.AppendUint32(b, l.Func)
+			b = order.AppendUint32(b, l.LocProto)
+			b = order.AppendUint32(b, l.Offset)
+		}
+	default:
+		if isRawKind(t.Kind) {
+			b = append(b, t.Raw...)
+		}
 	}
 	return b
 }
 
-// infoWord returns the info word AppendType writes for t: the kind, the kind
-// flag and the vlen.
+// infoWord returns the info word AppendType writes for t: the kind flag,
+// the kind and the vlen, as libbpf's btf_type_info builds it, with the
+// kind and the vlen cut to the bits BTF_INFO_KIND and BTF_INFO_VLEN read.
 func infoWord(t *Type) uint32 {
-	info := uint32(t.Kind)<<24 | vlenOf(t)&0xffff
+	info := (uint32(t.Kind)&infoKindMask)<<24 | vlenOf(t)&infoVlenMask
 	if t.KindFlag {
 		info |= 1 << 31
 	}
@@ -116,6 +142,15 @@ func vlenOf(t *Type) uint32 {
 		return uint32(len(t.Params))
 	case KindDatasec:
 		return uint32(len(t.DataSec))
+	case KindLocParam:
+		if t.LocParam == nil {
+			return 0
+		}
+		return uint32(len(t.LocParam.Values))
+	case KindLocProto:
+		return uint32(len(t.LocProto))
+	case KindLocSec:
+		return uint32(len(t.LocSec))
 	}
 	return t.Vlen
 }
@@ -124,9 +159,12 @@ func vlenOf(t *Type) uint32 {
 // order: the type field of forward declarations, pointers, modifiers,
 // typedefs, functions, variables and tags, the element and index types of an
 // array, member types, the return and parameter types of a function
-// prototype, and the variables of a data section. A forward declaration's
-// type field is 0 in valid BTF. fn may rewrite the ID; the first error stops
-// the walk.
+// prototype, the variables of a data section, the LOC_PARAMs of a
+// LOC_PROTO, and the FUNC and then the LOC_PROTO of each location of a
+// LOCSEC. A forward declaration's type field is 0 in valid BTF. A
+// LOC_PARAM refers to no type, and a type of a kind past KindMax reports
+// none, as what its raw payload holds is unknown. fn may rewrite the ID;
+// the first error stops the walk.
 func (t *Type) VisitTypeIDs(fn func(id *uint32) error) error {
 	switch t.Kind {
 	case KindFwd, KindPtr, KindTypedef, KindVolatile, KindConst, KindRestrict,
@@ -161,6 +199,21 @@ func (t *Type) VisitTypeIDs(fn func(id *uint32) error) error {
 				return err
 			}
 		}
+	case KindLocProto:
+		for i := range t.LocProto {
+			if err := fn(&t.LocProto[i]); err != nil {
+				return err
+			}
+		}
+	case KindLocSec:
+		for i := range t.LocSec {
+			if err := fn(&t.LocSec[i].Func); err != nil {
+				return err
+			}
+			if err := fn(&t.LocSec[i].LocProto); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -174,6 +227,13 @@ func (t *Type) Clone() Type {
 	c.Enum64s = append([]Enum64(nil), t.Enum64s...)
 	c.Params = append([]Param(nil), t.Params...)
 	c.DataSec = append([]VarSecInfo(nil), t.DataSec...)
+	c.LocProto = append([]uint32(nil), t.LocProto...)
+	c.LocSec = append([]Loc(nil), t.LocSec...)
+	c.Raw = append([]byte(nil), t.Raw...)
+	if t.LocParam != nil {
+		v := LocParam{Flags: t.LocParam.Flags, Values: append([]uint32(nil), t.LocParam.Values...)}
+		c.LocParam = &v
+	}
 	if t.Int != nil {
 		v := *t.Int
 		c.Int = &v

@@ -170,7 +170,10 @@ func TestSplitRecordReads(t *testing.T) {
 
 // TestSplitSetters checks that the setters refuse to change a split spec,
 // its own types and its base's alike, and leave the base as it was: the
-// spec keeps its blob only to decode its types.
+// spec keeps its blob only to decode its types. SetDatasecSize, and so
+// FixupDatasecSizes, which BtfParse runs on the split .BTF of an object
+// with a .BTF.base, change an own DATASEC's size in the split spec's blob
+// and type, and still refuse a base DATASEC.
 func TestSplitSetters(t *testing.T) {
 	base, split, baseRaw := splitWithData(t)
 	baseSec := *base.Type(3)
@@ -179,10 +182,8 @@ func TestSplitSetters(t *testing.T) {
 		"base VAR linkage":      func() error { return split.SetVarLinkage(2, VarStatic) },
 		"own VAR linkage":       func() error { return split.SetVarLinkage(4, VarStatic) },
 		"base DATASEC size":     func() error { return split.SetDatasecSize(3, 99) },
-		"own DATASEC size":      func() error { return split.SetDatasecSize(5, 99) },
 		"own DATASEC offset":    func() error { return split.SetDatasecVarOffset(5, 0, 8) },
 		"DATASEC order":         split.SortDatasecVars,
-		"DATASEC size fixup":    func() error { return split.FixupDatasecSizes(map[string]uint32{".bss": 16}) },
 		"DATASEC offset fixups": func() error { return split.FixupDatasecOffsets(map[string]uint32{"mod_var": 8}) },
 	} {
 		if err := set(); err == nil {
@@ -198,6 +199,22 @@ func TestSplitSetters(t *testing.T) {
 	}
 	if sec := split.Type(5); sec.SizeOrType != 8 || sec.DataSec[0].Offset != 4 {
 		t.Errorf("own DATASEC = size %d, first offset %d, want 8 and 4 unchanged", sec.SizeOrType, sec.DataSec[0].Offset)
+	}
+
+	sec := split.Type(5)
+	sizeWord := func() uint32 {
+		return split.ByteOrder.Uint32(split.raw[split.typeStart+int(sec.rawOff)+8:])
+	}
+	mustSucceed(t, "SetDatasecSize of an own DATASEC", split.SetDatasecSize(5, 99))
+	if sec.SizeOrType != 99 || sizeWord() != 99 {
+		t.Errorf("own DATASEC size = %d, %d in the split blob, want 99", sec.SizeOrType, sizeWord())
+	}
+	mustSucceed(t, "FixupDatasecSizes", split.FixupDatasecSizes(map[string]uint32{".bss": 16, ".data": 32}))
+	if sec.SizeOrType != 16 || sizeWord() != 16 {
+		t.Errorf("own DATASEC size after the fixup = %d, %d in the split blob, want 16", sec.SizeOrType, sizeWord())
+	}
+	if !slices.Equal(base.Raw(), baseRaw) || base.Type(3).SizeOrType != baseSec.SizeOrType {
+		t.Error("the size fixup of the split spec changed the base")
 	}
 }
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: include/uapi/linux/btf.h
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: enum btf_kind, enum btf_func_linkage, struct btf_type, struct btf_member, struct btf_array, struct btf_enum, struct btf_param, struct btf_var, struct btf_var_secinfo, struct btf_decl_tag, struct btf_enum64
+// libbpf-symbols: enum btf_kind, enum btf_func_linkage, struct btf_type, struct btf_member, struct btf_array, struct btf_enum, struct btf_param, struct btf_var, struct btf_var_secinfo, struct btf_decl_tag, struct btf_enum64, struct btf_loc_param, struct btf_loc, BTF_KIND_MAX
 
 package btf
 
@@ -31,6 +31,14 @@ const (
 	KindDeclTag   Kind = 17
 	KindTypeTag   Kind = 18
 	KindEnum64    Kind = 19
+	KindLocParam  Kind = 20
+	KindLocProto  Kind = 21
+	KindLocSec    Kind = 22
+
+	// KindMax is BTF_KIND_MAX, the last kind the parser models. A record
+	// of a kind past it is sized from the blob's kind layout section and
+	// kept as raw bytes, in Type.Raw.
+	KindMax = KindLocSec
 )
 
 func (k Kind) String() string {
@@ -75,6 +83,12 @@ func (k Kind) String() string {
 		return "type_tag"
 	case KindEnum64:
 		return "enum64"
+	case KindLocParam:
+		return "loc_param"
+	case KindLocProto:
+		return "loc_proto"
+	case KindLocSec:
+		return "locsec"
 	default:
 		return fmt.Sprintf("kind(%d)", uint8(k))
 	}
@@ -158,9 +172,35 @@ type DeclTag struct {
 	ComponentIdx int32
 }
 
+// LocParam is the BTF_KIND_LOC_PARAM payload, struct btf_loc_param: the
+// BTF_LOC_PARAM_* flags and the vlen 4-byte values they describe, such as a
+// register number, an offset or a constant.
+type LocParam struct {
+	Flags  uint32
+	Values []uint32
+}
+
+// Loc is one location of a BTF_KIND_LOCSEC, struct btf_loc: the FUNC and
+// the LOC_PROTO of the site, both type IDs, and its offset from the start
+// of the ELF section the LOCSEC describes.
+type Loc struct {
+	Func     uint32
+	LocProto uint32
+	Offset   uint32
+}
+
 // Type is one BTF type. SizeOrType is the size for sized kinds and the
 // referenced type ID for the other kinds; the kind-specific payload is in the
 // corresponding field. Fields that do not apply to the kind are zero.
+//
+// A LOC_PARAM's SizeOrType is the size of the value it locates, not a type
+// ID; its payload is LocParam. A LOC_PROTO's payload is LocProto, the type
+// IDs of its LOC_PARAMs, each 0 for a parameter without a location, and a
+// LOCSEC's is LocSec. A type of a kind past KindMax, which the parser sizes
+// from the kind layout section, keeps the bytes after its 12-byte header in
+// Raw, which AppendType writes back as they are; so does a type of kind 0
+// that the layout gives a payload. Their type IDs and string offsets are
+// unknown, so VisitTypeIDs reports none.
 type Type struct {
 	ID         uint32
 	NameOff    uint32
@@ -180,6 +220,12 @@ type Type struct {
 	Var     *Var
 	DataSec []VarSecInfo
 	DeclTag *DeclTag
+
+	LocParam *LocParam
+	LocProto []uint32
+	LocSec   []Loc
+
+	Raw []byte
 
 	rawOff uint32
 }

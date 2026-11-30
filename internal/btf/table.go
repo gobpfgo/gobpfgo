@@ -13,23 +13,29 @@ import (
 	"sync/atomic"
 )
 
+// hostSwap is swapOf of the host's byte order. A blob whose swap differs is
+// in the other byte order, which libbpf byte-swaps as it parses it.
+var hostSwap, _ = swapOf(binary.NativeEndian)
+
 // indexTypes walks the type records of typeData, the type section of s.raw,
-// checks that each one is whole and of a known kind, and records where each
-// starts. The first record is type firstID. The types are not decoded: the
-// table holds the void placeholder and, for every record, an entry that
-// typeAt fills on first use.
+// checks that each one is whole and of a kind the parser models or the kind
+// layout section sizes, and records where each starts. The first record is
+// type firstID. The types are not decoded: the table holds the void
+// placeholder and, for every record, an entry that typeAt fills on first
+// use.
 func (s *Spec) indexTypes(typeData []byte, firstID uint32) error {
 	swap, err := swapOf(s.ByteOrder)
 	if err != nil {
 		return err
 	}
 	s.swap = swap
+	layout, swapped := s.kindLayout(), swap != hostSwap
 
 	// A record takes at least 12 bytes and those of a kernel BTF about
 	// 26 on average, so 16 bytes a record rarely grows the slice.
 	offs := make([]uint32, 1, len(typeData)/16+1)
 	for pos := 0; pos < len(typeData); {
-		size, err := recordLen(record{b: typeData[pos:], swap: swap}, firstID+uint32(len(offs)-1))
+		size, err := recordLen(record{b: typeData[pos:], swap: swap}, firstID+uint32(len(offs)-1), layout, swapped)
 		if err != nil {
 			return err
 		}
@@ -71,9 +77,14 @@ func (s *Spec) idOf(i int) uint32 {
 }
 
 // recordAt returns the record in s.raw of the type at index i, which
-// typeAt has not decoded.
+// typeAt has not decoded. It ends where the record does: at the start of
+// the next one, or at the end of the type section for the last.
 func (s *Spec) recordAt(i int) record {
-	return record{b: s.raw[s.typeStart+int(s.offs[i]):], swap: s.swap}
+	end := int(s.Header.TypeLen)
+	if i+1 < len(s.offs) {
+		end = int(s.offs[i+1])
+	}
+	return record{b: s.raw[s.typeStart+int(s.offs[i]) : s.typeStart+end], swap: s.swap}
 }
 
 // typeAt returns the type at index i of s.types, decoding it from its

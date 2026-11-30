@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/btf.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: hash_combine, btf_hash_typedef, btf_hash_common, btf_equal_common, btf_equal_typedef, btf_hash_int_decl_tag, btf_equal_int_tag, btf_hash_enum, btf_equal_enum_members, btf_equal_enum64_members, btf_equal_enum, btf_is_enum_fwd, btf_compat_enum, btf_hash_struct, btf_shallow_equal_struct, btf_hash_array, btf_equal_array, btf_compat_array, btf_hash_fnproto, btf_equal_fnproto, btf_compat_fnproto, btf_hash_by_kind, btf_equal_by_kind, btf_fwd_kind
+// libbpf-symbols: hash_combine, btf_hash_typedef, btf_hash_common, btf_equal_common, btf_equal_typedef, btf_hash_int_decl_tag, btf_equal_int_tag, btf_hash_enum, btf_equal_enum_members, btf_equal_enum64_members, btf_equal_enum, btf_is_enum_fwd, btf_compat_enum, btf_hash_struct, btf_shallow_equal_struct, btf_hash_array, btf_equal_array, btf_compat_array, btf_hash_fnproto, btf_equal_fnproto, btf_compat_fnproto, btf_hash_by_kind, btf_equal_by_kind, btf_fwd_kind, btf_hash_loc_param, btf_equal_loc_param, btf_hash_loc_proto
 
 package btf
 
@@ -186,6 +186,64 @@ func compatFnproto(t1, t2 *Type) bool {
 	}
 	for i := range t1.Params {
 		if t1.Params[i].NameOff != t2.Params[i].NameOff {
+			return false
+		}
+	}
+	return true
+}
+
+// locParamOf returns the LOC_PARAM payload of t, or an empty one.
+func locParamOf(t *Type) LocParam {
+	if t.LocParam == nil {
+		return LocParam{}
+	}
+	return *t.LocParam
+}
+
+// hashLocParam hashes a LOC_PARAM with its flags and values.
+func hashLocParam(t *Type) uint64 {
+	p := locParamOf(t)
+	h := hashCombine(hashCommon(t), uint64(p.Flags))
+	for _, v := range p.Values {
+		h = hashCombine(h, uint64(v))
+	}
+	return h
+}
+
+func equalLocParam(t1, t2 *Type) bool {
+	if !equalCommon(t1, t2) {
+		return false
+	}
+	p1, p2 := locParamOf(t1), locParamOf(t2)
+	if p1.Flags != p2.Flags {
+		return false
+	}
+	for i := range p1.Values {
+		if p1.Values[i] != p2.Values[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// hashLocProto hashes a LOC_PROTO with its LOC_PARAM type IDs, which are
+// canonical by the time LOC_PROTOs are deduplicated.
+func hashLocProto(t *Type) uint64 {
+	h := hashCommon(t)
+	for _, id := range t.LocProto {
+		h = hashCombine(h, uint64(id))
+	}
+	return h
+}
+
+// equalLocProto compares two LOC_PROTOs with their LOC_PARAM type IDs, as
+// libbpf's btf_dedup_ref_type does.
+func equalLocProto(t1, t2 *Type) bool {
+	if !equalCommon(t1, t2) {
+		return false
+	}
+	for i := range t1.LocProto {
+		if t1.LocProto[i] != t2.LocProto[i] {
 			return false
 		}
 	}

@@ -2,14 +2,16 @@
 // gobpfgo-origin: original BTF record reader
 // libbpf-source: src/btf.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: btf_type_size, btf_parse_type_sec, btf_kind, btf_vlen, btf_kflag, btf_field_iter_init, btf_field_iter_next
+// libbpf-symbols: btf_type_size, btf_parse_type_sec, btf_bswap_type_rest, btf_kind, btf_vlen, btf_kflag, btf_field_iter_init, btf_field_iter_next, BTF_INFO_KIND, BTF_INFO_VLEN
 
 package btf
 
 import (
+	"bytes"
 	"encoding/binary"
 	"fmt"
 	"math/bits"
+	"syscall"
 )
 
 // recordHdrLen is the size of struct btf_type, the header of every type
@@ -53,7 +55,7 @@ func (r record) nameOff() uint32    { return r.word(0) }
 func (r record) info() uint32       { return r.word(4) }
 func (r record) sizeOrType() uint32 { return r.word(8) }
 func (r record) kind() Kind         { return infoKind(r.info()) }
-func (r record) vlen() int          { return int(r.info() & 0xffff) }
+func (r record) vlen() int          { return int(infoVlen(r.info())) }
 
 // swapOf reports whether the words of a blob in order are read
 // little-endian and byte-swapped. An order that is neither little- nor
@@ -69,20 +71,33 @@ func swapOf(order binary.ByteOrder) (bool, error) {
 	return false, fmt.Errorf("btf: byte order %v is neither little- nor big-endian", order)
 }
 
+// Masks of the info word, from BTF_INFO_KIND and BTF_INFO_VLEN: the kind
+// in bits 24 to 30, the vlen in bits 0 to 23, and the kind flag in bit 31.
+const (
+	infoKindMask = 0x7f
+	infoVlenMask = 0xffffff
+)
+
 // infoKind returns the kind of a type's info word.
 func infoKind(info uint32) Kind {
-	return Kind((info >> 24) & 0x1f)
+	return Kind((info >> 24) & infoKindMask)
+}
+
+// infoVlen returns the vlen of a type's info word.
+func infoVlen(info uint32) uint32 {
+	return info & infoVlenMask
 }
 
 // payloads describes the payload of each kind the parser knows, after the
 // record header: a fixed length, the length of each of its vlen entries,
-// and what it holds, for the bounds errors.
+// and what it holds, for the bounds errors. Kind 0 is not known: libbpf's
+// btf_type_size sizes a record of kind 0 from the kind layout section, as
+// it does one of a kind past KindMax.
 var payloads = [...]struct {
 	fixed, entry int
 	what         string
 	known        bool
 }{
-	KindVoid:      {known: true},
 	KindInt:       {fixed: 4, what: "int payload", known: true},
 	KindPtr:       {known: true},
 	KindArray:     {fixed: 12, what: "array payload", known: true},
@@ -102,6 +117,9 @@ var payloads = [...]struct {
 	KindDeclTag:   {fixed: 4, what: "decl tag", known: true},
 	KindTypeTag:   {known: true},
 	KindEnum64:    {entry: 12, what: "enum64 values", known: true},
+	KindLocParam:  {fixed: 4, entry: 4, what: "loc param", known: true},
+	KindLocProto:  {entry: 4, what: "loc proto params", known: true},
+	KindLocSec:    {entry: 12, what: "locs", known: true},
 }
 
 // payloadLen returns the payload length of a type of kind with vlen
@@ -116,16 +134,31 @@ func payloadLen(kind Kind, vlen int) (n int, what string, ok bool) {
 }
 
 // recordLen returns the length of the type record r, type id, and checks
-// that r.b holds it. A record cut short or of an unknown kind is an error.
-func recordLen(r record, id uint32) (int, error) {
+// that r.b holds it, as libbpf's btf_parse_type_sec does. A record of a
+// kind the parser does not model is sized from layout, the kind layout
+// section, as btf_type_size_unknown does. swapped is set when the blob is
+// not in the host's byte order: libbpf cannot byte-swap the payload of
+// such a record, and refuses it once it is sized. A record cut short is an
+// error; one libbpf refuses for its kind wraps EINVAL.
+func recordLen(r record, id uint32, layout []layoutEntry, swapped bool) (int, error) {
 	if len(r.b) < recordHdrLen {
 		return 0, fmt.Errorf("btf: type %d: header out of bounds", id)
 	}
 	info := r.info()
 	kind := infoKind(info)
-	n, what, ok := payloadLen(kind, int(info&0xffff))
+	n, what, ok := payloadLen(kind, int(infoVlen(info)))
 	if !ok {
-		return 0, fmt.Errorf("btf: type %d: unknown kind %d", id, kind)
+		size, err := sizeUnknown(kind, infoVlen(info), layout)
+		if err != nil {
+			return 0, err
+		}
+		if uint64(len(r.b)) < recordHdrLen+size {
+			return 0, fmt.Errorf("btf: type %d: %v payload out of bounds", id, kind)
+		}
+		if swapped {
+			return 0, fmt.Errorf("btf: unsupported BTF_KIND:%d: %w", kind, syscall.EINVAL)
+		}
+		return recordHdrLen + int(size), nil
 	}
 	if len(r.b) < recordHdrLen+n {
 		return 0, fmt.Errorf("btf: type %d: %s out of bounds", id, what)
@@ -133,10 +166,19 @@ func recordLen(r record, id uint32) (int, error) {
 	return recordHdrLen + n, nil
 }
 
+// isRawKind reports whether a type of kind keeps its payload as raw bytes:
+// kind 0 and the kinds past KindMax, which the kind layout section sizes.
+func isRawKind(kind Kind) bool {
+	return kind == KindVoid || kind > KindMax
+}
+
 // decodeType returns type id from its record r, which recordLen has
-// checked, with every field but the names and rawOff. A struct, union,
-// enum, enum64, prototype or data section gets a payload slice of vlen
-// entries, empty but not nil for vlen 0.
+// checked and which ends where the record does, with every field but the
+// names and rawOff. A struct, union, enum, enum64, prototype, data section,
+// LOC_PROTO or LOCSEC gets a payload slice of vlen entries, empty but not
+// nil for vlen 0, and so do a LOC_PARAM's values. A type of kind 0 or past
+// KindMax gets a copy of the bytes after its header in Raw, nil when there
+// are none.
 func decodeType(r record, id uint32) Type {
 	t := Type{
 		ID:         id,
@@ -146,7 +188,7 @@ func decodeType(r record, id uint32) Type {
 	}
 	t.Kind = infoKind(t.Info)
 	t.KindFlag = t.Info>>31 != 0
-	t.Vlen = t.Info & 0xffff
+	t.Vlen = infoVlen(t.Info)
 
 	const p = recordHdrLen
 	switch t.Kind {
@@ -183,6 +225,27 @@ func decodeType(r record, id uint32) Type {
 			lo, hi := r.word(off+4), r.word(off+8)
 			t.Enum64s[i] = Enum64{NameOff: r.word(off), Value: uint64(hi)<<32 | uint64(lo)}
 		}
+	case KindLocParam:
+		values := make([]uint32, t.Vlen)
+		for i := range values {
+			values[i] = r.word(p + 4 + 4*i)
+		}
+		t.LocParam = &LocParam{Flags: r.word(p), Values: values}
+	case KindLocProto:
+		t.LocProto = make([]uint32, t.Vlen)
+		for i := range t.LocProto {
+			t.LocProto[i] = r.word(p + 4*i)
+		}
+	case KindLocSec:
+		t.LocSec = make([]Loc, t.Vlen)
+		for i := range t.LocSec {
+			off := p + 12*i
+			t.LocSec[i] = Loc{Func: r.word(off), LocProto: r.word(off + 4), Offset: r.word(off + 8)}
+		}
+	default:
+		if isRawKind(t.Kind) && len(r.b) > p {
+			t.Raw = bytes.Clone(r.b[p:])
+		}
 	}
 	return t
 }
@@ -210,7 +273,7 @@ func decodeMembers(r record, vlen int, kindFlag bool) []Member {
 // order Type.VisitTypeIDs gives them, and returns them with r's kind.
 func appendRecordTypeIDs(refs []uint32, r record) ([]uint32, Kind) {
 	_, info, sizeOrType := r.header()
-	kind, vlen := infoKind(info), int(info&0xffff)
+	kind, vlen := infoKind(info), int(infoVlen(info))
 	switch kind {
 	case KindFwd, KindPtr, KindTypedef, KindVolatile, KindConst, KindRestrict,
 		KindFunc, KindVar, KindTypeTag, KindDeclTag:
@@ -224,6 +287,13 @@ func appendRecordTypeIDs(refs []uint32, r record) ([]uint32, Kind) {
 		refs = r.appendEntryWords(refs, vlen, 8, 4)
 	case KindDatasec:
 		refs = r.appendEntryWords(refs, vlen, 12, 0)
+	case KindLocProto:
+		refs = r.appendEntryWords(refs, vlen, 4, 0)
+	case KindLocSec:
+		for i := range vlen {
+			off := recordHdrLen + 12*i
+			refs = append(refs, r.word(off), r.word(off+4))
+		}
 	}
 	return refs, kind
 }

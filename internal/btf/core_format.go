@@ -11,14 +11,6 @@ import (
 	"strings"
 )
 
-// BTF kinds after BTF_KIND_ENUM64. The parser does not read them, but their
-// names are part of the kind names a log message prints.
-const (
-	kindLocParam Kind = 20
-	kindLocProto Kind = 21
-	kindLocsec   Kind = 22
-)
-
 // FormatCoreSpec returns the text that CO-RE log messages print for spec, a
 // local access spec resolved against s:
 //
@@ -202,11 +194,11 @@ func btfKindString(k Kind) string {
 		return "type_tag"
 	case KindEnum64:
 		return "enum64"
-	case kindLocParam:
+	case KindLocParam:
 		return "loc_param"
-	case kindLocProto:
+	case KindLocProto:
 		return "loc_proto"
-	case kindLocsec:
+	case KindLocSec:
 		return "locsec"
 	default:
 		return "unknown"
