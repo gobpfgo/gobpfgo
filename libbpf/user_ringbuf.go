@@ -233,10 +233,12 @@ func (rb *UserRingBuffer) reserve(size uint32) (*UserRingBufferSample, unix.Errn
 // time is up it tries once more and returns that result, so ENOSPC means
 // the ring was still too full. A timeoutMS of -1 waits for one wakeup, with
 // no time limit, then tries once more: it does not wait until the record
-// fits. Any other negative timeout, and one past the largest 32-bit
-// value, which the kernel's timeout cannot hold, returns EINVAL; a size
-// that cannot fit returns E2BIG without waiting, an interrupted wait EINTR,
-// and a nil or freed buffer EINVAL. It is not safe for concurrent use.
+// fits. A timeout past 32 bits keeps its low 32 bits, as in RingBufferPoll
+// and PerfBufferPoll, the value a C caller's conversion to libbpf's int
+// timeout_ms gives: 1<<32 does not wait and 1<<32 - 1 is -1. Any other
+// negative timeout returns EINVAL; a size that cannot fit returns E2BIG
+// without waiting, an interrupted wait EINTR, and a nil or freed buffer
+// EINVAL. It is not safe for concurrent use.
 func UserRingBufferReserveBlocking(rb *UserRingBuffer, size uint32, timeoutMS int) (*UserRingBufferSample, error) {
 	const op = "user_ring_buffer__reserve_blocking"
 	if rb == nil || !rb.live {
@@ -253,7 +255,8 @@ func UserRingBufferReserveBlocking(rb *UserRingBuffer, size uint32, timeoutMS in
 // reserveBlocking retries reserve after each epoll wakeup while it returns
 // ENOSPC and time remains.
 func (rb *UserRingBuffer) reserveBlocking(size uint32, timeoutMS int) (*UserRingBufferSample, unix.Errno) {
-	if (timeoutMS < 0 && timeoutMS != -1) || timeoutMS > math.MaxInt32 {
+	timeoutMS = epollTimeout(timeoutMS)
+	if timeoutMS < 0 && timeoutMS != -1 {
 		return nil, unix.EINVAL
 	}
 

@@ -174,7 +174,7 @@ func (pb *PerfBuffer) openCPUBuffers(mapFD int, attr *unix.PerfEventAttr, cpuCnt
 
 // openCPUBuf opens and enables one CPU's perf event and maps its ring.
 func (pb *PerfBuffer) openCPUBuf(attr *unix.PerfEventAttr, cpu, mapKey int) (*perfBufferCPUBuf, error) {
-	fd, err := unix.PerfEventOpen(attr, -1, cpu, -1, unix.PERF_FLAG_FD_CLOEXEC)
+	fd, err := sys.PerfEventOpen(attr, -1, cpu, -1, unix.PERF_FLAG_FD_CLOEXEC)
 	if err != nil {
 		return nil, err
 	}

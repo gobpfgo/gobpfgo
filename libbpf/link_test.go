@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/gobpfgo/gobpfgo/internal/sys"
 	"golang.org/x/sys/unix"
 )
 
@@ -208,9 +209,19 @@ func loadAttachFixture(t *testing.T) attachFixture {
 	return f
 }
 
+// TestPerfEventAttrSize checks the attribute size the port passes to
+// perf_event_open: libbpf's sizeof(struct perf_event_attr), the pinned
+// header's PERF_ATTR_SIZE_VER10 of 176 bytes, which sys.PerfEventOpen pads
+// the 128-byte Go struct to.
 func TestPerfEventAttrSize(t *testing.T) {
-	if got := int(reflect.TypeOf(unix.PerfEventAttr{}).Size()); got != perfEventAttrSize {
-		t.Fatalf("sizeof(perf_event_attr) = %d, want %d", got, perfEventAttrSize)
+	if got := reflect.TypeOf(unix.PerfEventAttr{}).Size(); got != 128 {
+		t.Errorf("sizeof(unix.PerfEventAttr) = %d, want 128", got)
+	}
+	if sys.PerfEventAttrSize != 176 {
+		t.Errorf("sys.PerfEventAttrSize = %d, want 176", sys.PerfEventAttrSize)
+	}
+	if perfEventAttrSize != sys.PerfEventAttrSize {
+		t.Errorf("perfEventAttrSize = %d, want sys.PerfEventAttrSize %d", perfEventAttrSize, sys.PerfEventAttrSize)
 	}
 }
 
