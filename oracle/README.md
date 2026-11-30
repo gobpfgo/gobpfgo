@@ -43,6 +43,10 @@ The C harness that produces the golden files under `testdata/oracle/`. It is one
 
 ## Regenerate
 
+The C side needs the pinned libbpf source tree. From the repository root,
+`make deps` fetches it into `third_party/libbpf`; the Makefile uses it by
+default, and `make -C oracle LIBBPF=/path/to/libbpf` selects another checkout.
+
 ```sh
 make -C oracle fixtures
 ```

@@ -3,13 +3,13 @@
 # The C half of the benchmark suite, linked against the pinned libbpf the way
 # oracle/Makefile links the oracle, and the commands that run both halves.
 # Nothing here is part of the default build. LIBBPF is the libbpf source
-# checkout. Its default, ../libbpf, is the Go package when make runs in this
-# directory, as it is for oracle/Makefile, so pass the checkout explicitly:
+# checkout, fetched into ../third_party/libbpf by make deps at the repository
+# root; pass another checkout explicitly:
 #
 #   make -C bench LIBBPF=/path/to/libbpf
 
 SHELL := /bin/bash
-LIBBPF ?= ../libbpf
+LIBBPF ?= ../third_party/libbpf
 CC ?= cc
 CFLAGS ?= -O2 -g -Wall -Wextra -Werror -std=gnu11
 CPPFLAGS += -I$(LIBBPF)/include/uapi -I$(LIBBPF)/include
@@ -52,7 +52,7 @@ all: $(BENCH)
 
 $(LIBBPF_A): | $(BUILD)
 	@test -f $(LIBBPF)/src/libbpf.c || { \
-		echo "LIBBPF=$(LIBBPF) is not a libbpf checkout; pass LIBBPF=/path/to/libbpf" >&2; \
+		echo "LIBBPF=$(LIBBPF) is not a libbpf checkout; run 'make deps' at the repository root or pass LIBBPF=/path/to/libbpf" >&2; \
 		exit 1; }
 	rm -rf $(BUILD)/libbpf $(LIBBPF_OBJ)
 	mkdir -p $(BUILD)/libbpf

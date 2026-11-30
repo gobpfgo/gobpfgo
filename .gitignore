@@ -1,3 +1,4 @@
 /oracle/build/
 /coverage.out
 *.test
+/third_party/

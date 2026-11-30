@@ -23,7 +23,7 @@ run the tutorial.
   there. The examples are tested with clang 23.
 - **The libbpf headers**, for the C side only: `bpf_helpers.h` and the
   `linux/bpf.h` UAPI header. gobpfgo does not ship BPF-side headers. The
-  examples build against a libbpf source tree.
+  examples fetch the pinned libbpf source tree with `make deps`.
 - **Go 1.27 or newer**, and `make`.
 
 The Go side needs no C toolchain and no libbpf library. clang and the headers
@@ -33,15 +33,21 @@ are only needed where you compile the BPF objects.
 
 <Steps>
 
-1. Clone gobpfgo and libbpf into the same directory. The examples' Makefile
-   looks for libbpf next to the gobpfgo checkout.
+1. Clone gobpfgo.
 
    ```sh
    git clone https://github.com/gobpfgo/gobpfgo
-   git clone https://github.com/libbpf/libbpf
+   cd gobpfgo
    ```
 
-2. Check the Go version.
+2. Fetch the pinned libbpf source that the C side uses. The Go build does not
+   need it; the examples' BPF objects do.
+
+   ```sh
+   make deps
+   ```
+
+3. Check the Go version.
 
    ```sh
    go version
@@ -49,11 +55,11 @@ are only needed where you compile the BPF objects.
 
    It must print `go1.27` or newer.
 
-3. Build the examples' Go code. The examples are their own Go module, which
+4. Build the examples' Go code. The examples are their own Go module, which
    uses the gobpfgo checkout one directory up.
 
    ```sh
-   cd gobpfgo/examples
+   cd examples
    go build ./...
    ```
 
@@ -83,7 +89,7 @@ On an x86-64 host it runs:
 
 ```text
 clang -O2 -g -target bpf -D__TARGET_ARCH_x86 \
-	-I../../libbpf/include/uapi -I../../libbpf/src \
+	-I../third_party/libbpf/include/uapi -I../third_party/libbpf/src \
 	-c tutorial/step01/open_count.bpf.c -o tutorial/step01/open_count.bpf.o
 ```
 
@@ -100,8 +106,8 @@ Each flag has a job:
 - `-D__TARGET_ARCH_x86` tells libbpf's `bpf_tracing.h` which CPU's registers
   hold function arguments. The Makefile sets `x86` or `arm64` from
   `uname -m`. The first program does not need it; the kprobe chapter does.
-- `-I../../libbpf/include/uapi` finds `linux/bpf.h` in libbpf's copy of the
-  kernel UAPI headers, and `-I../../libbpf/src` finds `bpf_helpers.h`.
+- `-I../third_party/libbpf/include/uapi` finds `linux/bpf.h` in libbpf's copy of the
+  kernel UAPI headers, and `-I../third_party/libbpf/src` finds `bpf_helpers.h`.
 
 If libbpf is somewhere else, point the Makefile at it:
 
