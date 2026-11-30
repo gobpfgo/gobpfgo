@@ -339,7 +339,20 @@ func prepareObject(obj *BpfObject) error {
 		return &Error{Op: "bpf_object__load", Errno: errnoFromError(err), Log: err.Error()}
 	}
 	if obj.btfFD, err = loadObjectBTF(obj, kernBTF); err != nil {
-		return err
+		// bpf_object__sanitize_and_load_btf: a kernel that refuses the
+		// object's BTF carries on without it, unless a struct_ops map
+		// needs the BTF to find its kernel value type.
+		if objectHasStructOps(obj) {
+			return &Error{
+				Op:    "bpf_object__sanitize_and_load_btf",
+				Errno: errnoFromError(err),
+				Log: fmt.Sprintf("Error loading .BTF into kernel: %s. BTF is mandatory, can't proceed.",
+					libbpfErrstr(errnoFromError(err))),
+			}
+		}
+		libbpfPrint(LIBBPF_INFO, "libbpf: Error loading .BTF into kernel: %s. BTF is optional, ignoring.\n",
+			libbpfErrstr(errnoFromError(err)))
+		obj.btfFD = -1
 	}
 
 	if err := createMaps(obj, obj.btfFD, featPercpuData.supported); err != nil {
