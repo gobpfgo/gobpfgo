@@ -1,0 +1,317 @@
+---
+title: Maps
+description: How BPF maps are declared, which types to use, their flags, global data and pinning, and how Go writes a config map, reads counts, walks keys and deletes an entry.
+---
+
+import { Code } from 'astro-expressive-code/components';
+import { FileTree, LinkCard, Steps } from '@astrojs/starlight/components';
+import Figure from '../../../components/Figure.astro';
+import mapTypes from '../../../assets/diagrams/map-types.svg';
+import bpfSource from '../../../../../examples/tutorial/step05-maps/open_filter.bpf.c?raw';
+import goSource from '../../../../../examples/tutorial/step05-maps/main.go?raw';
+
+Every program so far kept its results in a map: an array with one counter,
+then hash maps keyed by file name. This chapter covers what those programs
+used without explaining: how a map is declared, which type to pick, the flags
+and the global variables that become maps, and pinning. The example extends
+the tracepoint program with a second map, a **config map** that the Go
+program writes before the BPF program runs, so the program counts only the
+opens of the Go program's own process.
+
+<FileTree>
+
+- examples/tutorial/step05-maps/
+  - open_filter.bpf.c the tracepoint program with a config map
+  - main.go the Go program
+
+</FileTree>
+
+## Declaring a map
+
+A map is declared in C as a variable of an anonymous struct type, placed in
+the `.maps` section:
+
+```c
+struct {
+	__uint(type, BPF_MAP_TYPE_HASH);
+	__uint(max_entries, 1024);
+	__type(key, char[32]);
+	__type(value, __u64);
+} counts SEC(".maps");
+```
+
+The struct holds no data. libbpf's `bpf_helpers.h` defines `__uint(name,
+val)` as a member `int (*name)[val]`, a pointer to an array of `val`
+integers, and `__type(name, val)` as a member `typeof(val) *name`. The
+numbers and types live only in the struct's type, which clang writes into
+the object's BTF. At open, the loader reads that BTF to get the map's type,
+its `max_entries`, and the sizes of its key and value; at load, it passes
+them to the kernel with `BPF_MAP_CREATE`. The variable's name, `counts`, is
+the map's name, and the one `Object.Map` looks for.
+
+**The key and value types** set the sizes, 32 and 8 bytes here, and the
+kernel copies keys and values as bytes of those sizes. It does not interpret
+them, except for a few special fields, such as a spin lock, that a value
+type may contain. The loader also passes the BTF IDs of the two types, so
+tools like `bpftool map dump` can print the elements with their field names.
+A map without types, declared with `__uint(key_size, 4)` and
+`__uint(value_size, 8)`, works the same for the kernel.
+
+The other members are optional. `__uint(map_flags, ...)` sets the creation
+flags, and `__uint(pinning, LIBBPF_PIN_BY_NAME)` asks the loader to pin the
+map, both covered below. A map-in-map also declares its inner map's shape
+with `__array(values, struct inner)`.
+
+## Map types
+
+<Figure
+	src={mapTypes}
+	alt="Five panels. Array: slots 0 to 3 holding 5, 0, 12 and 0, preallocated and zeroed, for counters and settings. Hash: /etc/hostname maps to 3 and /etc/hosts to 2, entries added and removed at run time, for state per name or PID. Per-CPU: key 0 has one value per CPU, which user space adds up, for busy counters. Ring buffer: records in order in one buffer for all CPUs; the program writes at one end and Go reads at the other, and the end wraps to the start; a perf event array has one buffer per CPU. Map-in-map: an outer array whose slots hold inner hash maps, so one update replaces a whole table."
+>
+	Five common kinds of map, their layout and what they are for.
+</Figure>
+
+**Array**, `BPF_MAP_TYPE_ARRAY`, has `max_entries` slots indexed by a `__u32`
+from 0 to `max_entries - 1`. The kernel allocates every slot when it creates
+the map and fills them with zeros, so a lookup of a key in range always
+finds a value, and elements cannot be deleted: `Map.Delete` on an array
+returns `EINVAL`. Use it for counters with a fixed number of slots and for
+settings, like the config map below.
+
+**Hash**, `BPF_MAP_TYPE_HASH`, maps any fixed-size key to a value and holds
+up to `max_entries` elements, which exist only once they are inserted, by the
+program or from Go, and disappear when deleted. Use it for state per name,
+per process or per connection. When it is full, inserts fail. Its **LRU**
+forms, `BPF_MAP_TYPE_LRU_HASH` and `BPF_MAP_TYPE_LRU_PERCPU_HASH`, evict the
+least recently used element to make room instead, which suits caches and
+tables whose keys never stop arriving.
+
+**Per-CPU** maps, `BPF_MAP_TYPE_PERCPU_ARRAY` and `BPF_MAP_TYPE_PERCPU_HASH`,
+keep one value per CPU for each key. A program always sees the value of the
+CPU it runs on, so two CPUs never write the same memory and the program
+needs no atomic operations. User space reads all the copies and combines
+them. Use them for counters that every CPU updates often.
+
+**Ring buffer**, `BPF_MAP_TYPE_RINGBUF`, is not a key-value store. Programs
+write records of any size into one buffer shared by all CPUs, and user space
+reads them in order; `max_entries` is the buffer's size in bytes. The older
+**perf event array**, `BPF_MAP_TYPE_PERF_EVENT_ARRAY`, keeps one buffer per
+CPU instead. Both stream events to user space, and the [buffers
+chapter](/gobpfgo/guide/buffers/) covers them.
+
+**Program array**, `BPF_MAP_TYPE_PROG_ARRAY`, holds program descriptors. A
+program jumps to the program in one of its slots with the
+`bpf_tail_call` helper, which lets one program dispatch to others.
+
+**Map-in-map**, `BPF_MAP_TYPE_ARRAY_OF_MAPS` and
+`BPF_MAP_TYPE_HASH_OF_MAPS`, holds other maps, which must all have the shape
+the declaration gives. A program looks up the inner map, then uses it like
+any map. From Go, one `Update` that stores another map's descriptor replaces
+a whole inner table at once. Before the load, `Map.InnerMap` returns the
+inner map's definition to adjust, and `Map.SetInnerMapFD` replaces it with an
+existing map as the template.
+
+## Flags
+
+A map's creation flags, set with `__uint(map_flags, ...)`, change how the
+kernel builds it. The ones you are most likely to need:
+
+- `BPF_F_NO_PREALLOC` makes a hash map allocate each element when it is
+  inserted, instead of all `max_entries` of them at creation. It saves
+  memory for large, sparse maps, at some cost on each insert.
+- `BPF_F_RDONLY_PROG` and `BPF_F_WRONLY_PROG` stop programs from writing or
+  reading the map; `BPF_F_RDONLY` and `BPF_F_WRONLY` do the same for user
+  space.
+- `BPF_F_MMAPABLE` lets user space map an array's memory directly. The
+  global data maps below use it.
+
+Element operations take their own flags. `Map.Update` and the
+`bpf_map_update_elem` helper take `BPF_ANY` to create or replace an element,
+`BPF_NOEXIST` to only create it, and `BPF_EXIST` to only replace it. In Go
+they are `libbpf.BPF_ANY`, `libbpf.BPF_NOEXIST` and `libbpf.BPF_EXIST`.
+
+## Global data
+
+Global variables in a BPF program are maps too. clang places them in the
+`.data`, `.bss` and `.rodata` sections, by whether they are initialized,
+zero, or constant, and the loader creates one single-element array map for
+each section, with the section's bytes as the value. In Go, `Object.Map`
+finds them by section name, `obj.Map(".rodata")`. Their map names are the
+object's name, cut short, then the section name: for an object
+`open_filter.bpf.o`, the `.rodata` map is named `open_fil.rodata`, which
+fits the kernel's limit of 15 characters for a map name.
+
+A `const volatile` global lands in `.rodata`. Go can change its value after
+the open and before the load, with `Map.SetInitialValue`, and the kernel
+freezes the map at load, so the verifier treats the value as a constant and
+can drop the code it rules out. That makes `.rodata` the usual place for
+settings fixed at startup:
+
+```c
+const volatile __u32 target_tgid = 0;
+```
+
+The example keeps its setting in an explicit array map instead, so that Go
+writes it with `Map.Update` after the load, the way a tool changes a setting
+while its program runs. Variables in `.data` and `.bss` stay
+writable: after the load, `Map.InitialValue` returns the live map memory,
+which Go and the program share.
+
+## Pinning
+
+A map lives as long as something holds a reference to it: a descriptor in a
+process, a program that uses it, or a **pin**, a file in the BPF file system,
+bpffs, usually mounted at `/sys/fs/bpf`. A pinned map survives the process
+that created it, and other processes can open it by path.
+
+`__uint(pinning, LIBBPF_PIN_BY_NAME)` in the declaration makes the loader pin
+the map at `/sys/fs/bpf/<map name>`, or under the directory set in
+`BpfObjectOpenOpts.PinRootPath`. At load, if a map is already pinned at that
+path, the loader reuses it instead of creating a new one, provided its type,
+sizes and flags match; otherwise it creates the map and pins it. Two runs of
+the same tool then share the map's contents. `Map.Pin` and `Map.Unpin` pin
+and remove a pin explicitly; removing the pin lets the kernel free the map
+once nothing else holds it.
+
+## When a map exists
+
+The kernel creates a map at `Object.Load`. `bpf.OpenFile` only parses the
+definition, and until the load there is no kernel map behind the `Map`
+value: `Map.FD` returns -1, and an `Update` fails with `ENOENT`:
+
+```text
+bpf_map__update_elem: no such file or directory
+```
+
+Settings that shape the map, such as `Map.SetMaxEntries` or
+`Map.SetInitialValue`, work only before the load, and element operations,
+`Lookup`, `Update`, `Delete` and `NextKey`, only after it.
+
+The map's **file descriptor** is a handle to the whole map, which the
+`Object` owns and closes in `Object.Close`. The **elements** are reached
+through it, and each call copies bytes: `Lookup` copies a value into your
+slice, a snapshot that later program runs do not change, and `Update` copies
+your bytes into the map. A BPF program works differently: its
+`bpf_map_lookup_elem` returns a pointer into the element itself, which it
+changes in place. Closing the descriptor does not empty the map; the kernel
+frees the map and its elements when the last reference is gone.
+
+**Per-CPU values from user space.** A per-CPU map stores `value_size` bytes
+per CPU, and user space reads or writes all CPUs' values at once. The buffer
+for `Lookup` or `Update` holds one slot per possible CPU, each `value_size`
+rounded up to a multiple of 8 bytes, so a `__u32` value on a machine with 16
+possible CPUs takes 16 slots of 8 bytes, 128 bytes; the value for CPU *n*
+starts at byte 8 × *n*. Possible CPUs are the ones the kernel could bring
+online, as listed in `/sys/devices/system/cpu/possible`, not only the online
+ones; `libbpf.LibbpfNumPossibleCpus()` returns their number. A buffer of any
+other size fails with `EINVAL`.
+
+## The example: a config map
+
+### The BPF program
+
+<Code
+	code={bpfSource}
+	lang="c"
+	title="examples/tutorial/step05-maps/open_filter.bpf.c"
+	mark={['} config SEC(".maps");', 'bpf_get_current_pid_tgid() >> 32', '*tgid != current']}
+/>
+
+The program is the tracepoint program of step02 with one check in front.
+`config` is an array with one `__u32` slot, which holds the ID of the process
+to count. Before Go writes it, the slot is 0, like every new array slot, and
+the program counts nothing, since no process that opens files has ID 0.
+
+`bpf_get_current_pid_tgid()` returns two IDs in one 64-bit value. The
+kernel calls each thread a task, with its own ID, and groups the threads of
+a process under a **thread group ID**, or **TGID**, which is the ID that
+`getpid(2)` returns and user space calls the process ID. The helper returns
+the TGID in the upper 32 bits and the thread's ID in the lower 32 bits, so
+`>> 32` gives the process ID. The lower half would not work: a Go program
+runs its goroutines on several threads, and `os.Open` can make its system
+call from any of them, so comparing the thread ID with the process ID would
+miss every open made outside the main thread.
+
+The program looks up slot 0, checks the pointer, as the verifier requires,
+and returns early when the opening process is not the configured one.
+
+### The Go program
+
+<Code
+	code={goSource}
+	lang="go"
+	title="examples/tutorial/step05-maps/main.go"
+	mark={['binary.NativeEndian.AppendUint32(nil, pid)', 'config.Update(configKey, configValue, libbpf.BPF_ANY)', 'counts.Delete(key, 0)', 'copy(key, name)']}
+/>
+
+The program loads the object first, since the maps exist only after the
+load. It then builds the config map's key and value as byte slices of the
+map's sizes, 4 bytes each, for slot 0 and the process ID.
+`binary.NativeEndian` writes each `__u32` in the CPU's byte order, the order
+in which the BPF program will read it. Both architectures gobpfgo runs on,
+x86-64 and arm64, are little-endian, so the lowest byte comes first: in the
+run below, PID 1693105, `0x0019d5b1`, becomes the bytes `b1 d5 19 00`.
+`config.Update(configKey, configValue, libbpf.BPF_ANY)` stores them.
+
+Only then does the program attach and open its files, so every open it makes
+is counted, and no other process's open is.
+
+To read one count, the program builds the key itself. `nameKey` makes a
+slice of `counts.KeySize()` bytes, 32, all zero, and copies the name into its
+start, which gives the same bytes as the C program's zeroed `name` buffer
+after the copy. `counts.Lookup` with that key reads the count for
+`/etc/hostname`. `dump` walks the map with `NextKey`, as step02 did, and cuts
+each key at its first NUL.
+
+`counts.Delete(key, 0)` removes the element for `/etc/hosts`. The program
+prints the 32 key bytes it passed with `hex.Dump`: the ten bytes of the name,
+then 22 zeros. The second walk shows the map without it. Deleting the same
+key again would fail with `ENOENT`.
+
+### Build and run
+
+<Steps>
+
+1. Build the BPF objects from the `examples` directory:
+
+   ```sh
+   cd examples
+   make
+   ```
+
+2. Run the Go program as root, from the example's directory:
+
+   ```sh
+   cd tutorial/step05-maps
+   sudo env PATH="$PATH" go run .
+   ```
+
+</Steps>
+
+On 6.18 the output is:
+
+```text
+config: key 00 00 00 00, value b1 d5 19 00 (pid 1693105)
+/etc/hostname: 3
+counts:
+   3  /etc/hostname
+   2  /etc/hosts
+deleted key:
+00000000  2f 65 74 63 2f 68 6f 73  74 73 00 00 00 00 00 00  |/etc/hosts......|
+00000010  00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00  |................|
+counts after the delete:
+   3  /etc/hostname
+```
+
+The process ID and its bytes change on every run. Unlike step02, the counts
+are exact, and the map holds only the two files the Go program opened, even
+while other processes open files: the config check drops every other process
+before the program touches `counts`.
+
+## Next
+
+<LinkCard
+	title="Helpers"
+	description="The helpers and kfuncs that BPF programs call. This chapter is planned and not written yet."
+	href="/gobpfgo/guide/helpers/"
+/>

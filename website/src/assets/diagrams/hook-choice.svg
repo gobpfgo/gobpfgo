@@ -1,0 +1,157 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 470" width="720" height="470" role="img" aria-labelledby="hookch-title hookch-desc">
+  <title id="hookch-title">Choosing a hook from the event you need</title>
+  <desc id="hookch-desc">Start from the event. For a system call or a function: a tracepoint when one covers the event, else fentry and fexit when the kernel has BTF, else kprobes, and uprobes for a function in a user program. For a packet or socket data: XDP in the driver before the network stack, tc and tcx with the socket buffer as a packet enters or leaves a device, netfilter at the netfilter hooks, sockmap for data on sockets held in a map. For a security decision: LSM, which can refuse with an errno. For the processes in a cgroup: cgroup programs on their sockets, sysctl and devices. For a kernel subsystem: struct_ops, which implements a kernel operations table. fentry and fexit, LSM and struct_ops need kernel BTF.</desc>
+  <defs>
+    <marker id="hookch-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#d97706"/>
+    </marker>
+    <style>
+      text { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; fill: #0f172a; }
+      .bg { fill: #f8fafc; stroke: #e2e8f0; }
+      .q { font-size: 15px; font-weight: 700; }
+      .c { font-size: 13px; font-weight: 600; }
+      .t { font-size: 14px; font-weight: 600; }
+      .d { font-size: 12px; fill: #334155; }
+      .nd { font-size: 12.5px; fill: #334155; }
+      .badge { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 11px; font-weight: 700; fill: #92400e; }
+      .root { fill: #fef3c7; stroke: #d97706; stroke-width: 1.5; }
+      .cat { fill: #fffbeb; stroke: #d97706; stroke-width: 1.5; }
+      .card { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.25; }
+      .bar { fill: #d97706; }
+      .pill { fill: #fef3c7; stroke: #d97706; stroke-width: 1; }
+      .note { fill: #f8fafc; stroke: #94a3b8; stroke-width: 1.25; stroke-dasharray: 5 4; }
+      .bus { fill: none; stroke: #d97706; stroke-width: 2; }
+      .arrow { fill: none; stroke: #d97706; stroke-width: 2; marker-end: url(#hookch-arrow); }
+    </style>
+  </defs>
+
+  <rect class="bg" x="0.5" y="0.5" width="719" height="469" rx="16"/>
+
+  <!-- The question. -->
+  <rect class="root" x="250" y="16" width="220" height="44" rx="10"/>
+  <text class="q" x="360" y="43" text-anchor="middle">What event do I need?</text>
+
+  <!-- Bus to the five categories. -->
+  <path class="bus" d="M 360 60 V 76 M 80 76 H 640"/>
+  <line class="arrow" x1="80" y1="76" x2="80" y2="94"/>
+  <line class="arrow" x1="220" y1="76" x2="220" y2="94"/>
+  <line class="arrow" x1="360" y1="76" x2="360" y2="94"/>
+  <line class="arrow" x1="500" y1="76" x2="500" y2="94"/>
+  <line class="arrow" x1="640" y1="76" x2="640" y2="94"/>
+
+  <!-- Categories. -->
+  <rect class="cat" x="16" y="96" width="128" height="52" rx="10"/>
+  <text class="c" x="80" y="118" text-anchor="middle">A system call</text>
+  <text class="c" x="80" y="136" text-anchor="middle">or a function</text>
+
+  <rect class="cat" x="156" y="96" width="128" height="52" rx="10"/>
+  <text class="c" x="220" y="118" text-anchor="middle">A packet or</text>
+  <text class="c" x="220" y="136" text-anchor="middle">socket data</text>
+
+  <rect class="cat" x="296" y="96" width="128" height="52" rx="10"/>
+  <text class="c" x="360" y="118" text-anchor="middle">A security</text>
+  <text class="c" x="360" y="136" text-anchor="middle">decision</text>
+
+  <rect class="cat" x="436" y="96" width="128" height="52" rx="10"/>
+  <text class="c" x="500" y="118" text-anchor="middle">The processes</text>
+  <text class="c" x="500" y="136" text-anchor="middle">in a cgroup</text>
+
+  <rect class="cat" x="576" y="96" width="128" height="52" rx="10"/>
+  <text class="c" x="640" y="118" text-anchor="middle">A kernel</text>
+  <text class="c" x="640" y="136" text-anchor="middle">subsystem</text>
+
+  <line class="arrow" x1="80" y1="148" x2="80" y2="166"/>
+  <line class="arrow" x1="220" y1="148" x2="220" y2="166"/>
+  <line class="arrow" x1="360" y1="148" x2="360" y2="166"/>
+  <line class="arrow" x1="500" y1="148" x2="500" y2="166"/>
+  <line class="arrow" x1="640" y1="148" x2="640" y2="166"/>
+
+  <!-- Column 1: system calls and functions. -->
+  <rect class="card" x="16" y="168" width="128" height="66" rx="8"/>
+  <rect class="bar" x="16" y="176" width="4" height="50" rx="2"/>
+  <text class="t" x="28" y="189">Tracepoint</text>
+  <text class="d" x="28" y="207">the kernel marks</text>
+  <text class="d" x="28" y="223">the event</text>
+
+  <rect class="card" x="16" y="242" width="128" height="66" rx="8"/>
+  <rect class="bar" x="16" y="250" width="4" height="50" rx="2"/>
+  <text class="t" x="28" y="263">fentry, fexit</text>
+  <text class="d" x="28" y="281">typed arguments</text>
+  <text class="d" x="28" y="297">from BTF</text>
+  <rect class="pill" x="104" y="284" width="32" height="18" rx="9"/>
+  <text class="badge" x="120" y="297" text-anchor="middle">BTF</text>
+
+  <rect class="card" x="16" y="316" width="128" height="66" rx="8"/>
+  <rect class="bar" x="16" y="324" width="4" height="50" rx="2"/>
+  <text class="t" x="28" y="337">kprobes</text>
+  <text class="d" x="28" y="355">any kernel function,</text>
+  <text class="d" x="28" y="371">entry or return</text>
+
+  <rect class="card" x="16" y="390" width="128" height="66" rx="8"/>
+  <rect class="bar" x="16" y="398" width="4" height="50" rx="2"/>
+  <text class="t" x="28" y="411">uprobes</text>
+  <text class="d" x="28" y="429">a function in a</text>
+  <text class="d" x="28" y="445">user program</text>
+
+  <!-- Column 2: packets and socket data. -->
+  <rect class="card" x="156" y="168" width="128" height="66" rx="8"/>
+  <rect class="bar" x="156" y="176" width="4" height="50" rx="2"/>
+  <text class="t" x="168" y="189">XDP</text>
+  <text class="d" x="168" y="207">in the driver,</text>
+  <text class="d" x="168" y="223">before the stack</text>
+
+  <rect class="card" x="156" y="242" width="128" height="66" rx="8"/>
+  <rect class="bar" x="156" y="250" width="4" height="50" rx="2"/>
+  <text class="t" x="168" y="263">tc and tcx</text>
+  <text class="d" x="168" y="281">the sk_buff, in or</text>
+  <text class="d" x="168" y="297">out of a device</text>
+
+  <rect class="card" x="156" y="316" width="128" height="66" rx="8"/>
+  <rect class="bar" x="156" y="324" width="4" height="50" rx="2"/>
+  <text class="t" x="168" y="337">netfilter</text>
+  <text class="d" x="168" y="355">netfilter hooks,</text>
+  <text class="d" x="168" y="371">such as prerouting</text>
+
+  <rect class="card" x="156" y="390" width="128" height="66" rx="8"/>
+  <rect class="bar" x="156" y="398" width="4" height="50" rx="2"/>
+  <text class="t" x="168" y="411">sockmap</text>
+  <text class="d" x="168" y="429">data on sockets</text>
+  <text class="d" x="168" y="445">held in a map</text>
+
+  <!-- Column 3: security decisions. -->
+  <rect class="card" x="296" y="168" width="128" height="66" rx="8"/>
+  <rect class="bar" x="296" y="176" width="4" height="50" rx="2"/>
+  <text class="t" x="308" y="189">LSM</text>
+  <text class="d" x="308" y="207">allow, or refuse</text>
+  <text class="d" x="308" y="223">with an errno</text>
+  <rect class="pill" x="384" y="176" width="32" height="18" rx="9"/>
+  <text class="badge" x="400" y="189" text-anchor="middle">BTF</text>
+
+  <!-- Column 4: cgroups. -->
+  <rect class="card" x="436" y="168" width="128" height="66" rx="8"/>
+  <rect class="bar" x="436" y="176" width="4" height="50" rx="2"/>
+  <text class="t" x="448" y="189">cgroup</text>
+  <text class="d" x="448" y="207">their sockets,</text>
+  <text class="d" x="448" y="223">sysctl, devices</text>
+
+  <!-- Column 5: kernel subsystems. -->
+  <rect class="card" x="576" y="168" width="128" height="66" rx="8"/>
+  <rect class="bar" x="576" y="176" width="4" height="50" rx="2"/>
+  <text class="t" x="588" y="189">struct_ops</text>
+  <text class="d" x="588" y="207">implement a kernel</text>
+  <text class="d" x="588" y="223">operations table</text>
+  <rect class="pill" x="668" y="176" width="32" height="18" rx="9"/>
+  <text class="badge" x="684" y="189" text-anchor="middle">BTF</text>
+
+  <!-- Note. -->
+  <rect class="note" x="296" y="260" width="408" height="196" rx="8"/>
+  <text class="nd" x="314" y="288">For an event in the kernel, prefer a tracepoint when</text>
+  <text class="nd" x="314" y="306">one covers it. Otherwise use fentry and fexit when</text>
+  <text class="nd" x="314" y="324">the kernel has BTF, and kprobes when it does not.</text>
+  <text class="nd" x="314" y="356">Among packet hooks, XDP runs first and sees raw</text>
+  <text class="nd" x="314" y="374">frames; tc and tcx see the socket buffer, in both</text>
+  <text class="nd" x="314" y="392">directions.</text>
+  <rect class="pill" x="314" y="413" width="32" height="18" rx="9"/>
+  <text class="badge" x="330" y="426" text-anchor="middle">BTF</text>
+  <text class="nd" x="354" y="426">needs a kernel built with BTF</text>
+</svg>

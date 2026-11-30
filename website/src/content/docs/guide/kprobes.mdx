@@ -1,0 +1,297 @@
+---
+title: kprobes
+description: Attach a kprobe and a kretprobe to a kernel function, read its arguments and return value from the saved registers, and know when a kprobe is the right hook.
+---
+
+import { Code } from 'astro-expressive-code/components';
+import { FileTree, LinkCard, Steps } from '@astrojs/starlight/components';
+import Figure from '../../../components/Figure.astro';
+import kprobeFlow from '../../../assets/diagrams/kprobe-flow.svg';
+import bpfSource from '../../../../../examples/tutorial/step03-kprobe/open_kprobe.bpf.c?raw';
+import goSource from '../../../../../examples/tutorial/step03-kprobe/main.go?raw';
+
+A tracepoint exists only where a kernel developer put one. A **kprobe**
+attaches to the entry of almost any kernel function, chosen by name when the
+program is attached, and a **kretprobe** attaches to the point where that
+function returns. This chapter attaches both to `do_sys_openat2`, the kernel
+function that `openat(2)`, `open(2)` and `openat2(2)` all call. The kprobe
+counts opens per file name, as the tracepoint program did; the kretprobe
+counts the opens that failed. The Go program opens one file that exists and
+one that does not, then prints both maps.
+
+<FileTree>
+
+- examples/tutorial/step03-kprobe/
+  - open_kprobe.bpf.c the kprobe and kretprobe programs
+  - main.go the Go program
+
+</FileTree>
+
+## Stable tracepoints, dynamic kprobes
+
+A tracepoint is part of the kernel's source, with a record format the kernel
+publishes. Kernel developers change tracepoints far less often than
+functions, and the system call tracepoints mirror the system call interface,
+which does not change: the `sys_enter_openat` record has the same layout on
+every amd64 kernel checked, from 5.10 to 7.4-rc4.
+
+A kprobe is placed at run time. When the loader attaches it, the kernel
+patches the first instructions of the named function so that each call runs
+the probe first. Nothing in the kernel source promises that the function
+exists, keeps its name or keeps its arguments. Functions are renamed, split,
+merged and removed between versions, and their signatures change:
+`do_sys_openat2` returns a `long` on 5.10 and an `int` on 6.18, as each
+kernel's BTF shows. A kprobe program is tied to the kernel it was written
+for in a way a tracepoint program is not.
+
+Use a tracepoint when one covers the event, and a kprobe for what no
+tracepoint reaches: a function deep inside a subsystem, or arguments the
+tracepoint does not record. On a kernel built with BTF, an fentry program,
+covered in [Choosing a hook](/gobpfgo/guide/hooks/), reaches the same
+functions with typed arguments.
+
+## Which functions can be probed
+
+The kernel can probe a function only if the function exists as a symbol in
+the running kernel. Two files list the candidates:
+
+```sh
+sudo grep -w do_sys_openat2 /sys/kernel/tracing/available_filter_functions
+sudo grep -w do_sys_openat2 /proc/kallsyms
+```
+
+```text
+do_sys_openat2
+ffffffff8557e8e0 t do_sys_openat2
+```
+
+`/proc/kallsyms` lists every kernel symbol with its address; the lowercase
+`t` marks a function that is local to its source file, which a kprobe can
+still reach. `available_filter_functions` lists the functions that ftrace,
+the kernel's function tracer, can hook at their entry; other attach types,
+such as kprobe multi, accept only functions from that list. Read both as
+root: tracefs is usually readable only by root, and `/proc/kallsyms` shows
+zero addresses to other users.
+
+A function can be missing even when the source defines it:
+
+- **Inlining.** When the compiler copies a small function into each of its
+  callers, the function has no entry of its own to probe. If it was inlined
+  into some callers only, a kprobe on the symbol fires only for the calls
+  that were not inlined.
+- **Renaming.** Compiler optimizations can produce copies with suffixes, such
+  as `.isra.0` or `.constprop.0`, which are listed under those names.
+- **Blocked functions.** The kernel refuses kprobes on functions that the
+  probing code itself uses, which it lists in
+  `/sys/kernel/debug/kprobes/blacklist`.
+
+When the function is not there, the attach fails with `ENOENT`. Misspelled
+as `do_sys_openat3`, the attach in this chapter's program fails like this:
+
+```text
+step03: bpf_program__attach_kprobe: no such file or directory
+```
+
+## Registers as the context
+
+At a kprobe, the kernel saves the CPU's registers into a `struct pt_regs`
+and runs the program with `ctx` pointing at it. The program finds the
+function's arguments where the CPU's **calling convention** put them: the
+rule each architecture's compiler follows for passing arguments and return
+values. On x86-64 the first six integer or pointer arguments are in the
+registers `rdi`, `rsi`, `rdx`, `rcx`, `r8` and `r9`, and the return value is
+in `rax`. On arm64 the first eight are in `x0` to `x7`, and the return value
+is in `x0`.
+
+<Figure
+	src={kprobeFlow}
+	alt="An openat call enters do_sys_openat2. At its entry the kprobe fires, and the saved registers hold dfd in rdi or x0, filename in rsi or x1, and how in rdx or x2. kprobe_openat2 receives ctx, reads PT_REGS_PARM2(ctx) and counts the name in the counts hash map. When the function returns, the kretprobe fires, the saved registers hold the result, a file descriptor or a negative errno, in rax or x0, and kretprobe_openat2 reads PT_REGS_RC(ctx) and counts a negative value in the failures array map."
+>
+	The kprobe sees the registers at the function's entry and the kretprobe
+	sees them at its return. Each register is named for x86-64 and arm64.
+</Figure>
+
+The **register macros** of libbpf's `bpf_tracing.h` hide those names.
+`PT_REGS_PARM2(ctx)` reads the second argument's register and
+`PT_REGS_RC(ctx)` the return value's. Which field of the saved registers
+they read depends on the architecture the program will run on, but clang
+compiles for the BPF target, which has no host CPU, so the header cannot
+tell. The `-D__TARGET_ARCH_x86` or `-D__TARGET_ARCH_arm64` flag, which the
+examples' Makefile sets from `uname -m`, tells it. Without the flag, every
+use of a macro stops the build:
+
+```text
+open_kprobe.bpf.c:38:39: error: Must specify a BPF target arch via __TARGET_ARCH_xxx
+```
+
+An object built with `__TARGET_ARCH_x86` reads x86-64 registers and gives
+wrong values on arm64, so build the object for the architecture it will run
+on.
+
+The macros also need the definition of the saved registers. Without a
+generated `vmlinux.h`, the program includes `<linux/ptrace.h>` from the
+system's kernel headers, which defines `struct pt_regs` on x86-64 and
+`struct user_pt_regs` on arm64. On Debian and Ubuntu that header lives in
+the per-architecture include directory that
+[Install](/gobpfgo/start/install/#compile-a-bpf-object) shows how to add.
+
+A kretprobe sees the registers at the return, when the argument registers
+may already hold other values, so it cannot read the function's arguments. To
+connect a return to its call, a program saves what it needs at the entry in
+a hash map keyed by the thread's ID, and the kretprobe looks it up. fexit,
+which sees both the arguments and the return value, avoids that.
+
+## The BPF program
+
+<Code
+	code={bpfSource}
+	lang="c"
+	title="examples/tutorial/step03-kprobe/open_kprobe.bpf.c"
+	mark={['#include <bpf_tracing.h>', 'PT_REGS_PARM2(ctx)', 'PT_REGS_RC(ctx)', 'SEC("kprobe/do_sys_openat2")', 'SEC("kretprobe/do_sys_openat2")']}
+/>
+
+`SEC("kprobe/do_sys_openat2")` and `SEC("kretprobe/do_sys_openat2")` make
+both functions programs of the kprobe type; the loader reads the type from
+the prefix. The function name after the slash is the target that
+`Program.Attach`, the attach from the section name, would use. The Go
+program names the function itself.
+
+`kprobe_openat2` reads the second argument of
+`do_sys_openat2(int dfd, const char __user *filename, struct open_how *how)`,
+the file name. `__user` marks a pointer into the calling process's memory,
+so the program copies the string with `bpf_probe_read_user_str` and counts
+it in a hash map, exactly as the tracepoint program did with the record's
+`filename` field. The kprobe fires when the function is entered, before the
+kernel has looked for the file, so it counts the name of a file that does
+not exist too.
+
+`kretprobe_openat2` reads the return value: a new file descriptor, 0 or
+more, or a negative errno such as `-ENOENT`. It casts the register to `int`.
+On 6.18 the function returns an `int`, and the upper 32 bits of the
+register are not part of the result; on 5.10 it returns a `long`, and the
+low 32 bits still hold the same value. A negative result adds one to slot 0
+of the `failures` array.
+
+## The 512-byte stack
+
+Each BPF program has a stack of 512 bytes, which holds its local variables.
+`name` takes 32 of them. A larger buffer catches longer paths, and 256 bytes
+builds and loads, but the stack also holds the program's other locals and
+the values clang spills, so a buffer of 512 bytes cannot fit. clang 23
+refuses it at compile time:
+
+```text
+open_kprobe.bpf.c:37:5: error: Looks like the BPF stack limit is exceeded. Please move large on stack variables into BPF per-cpu array map. For non-kernel uses, the stack can be increased using -mllvm -bpf-stack-size.
+```
+
+The kernel enforces the same limit. Built anyway, with clang's limit raised
+to 1024 bytes, the program fails to load on 6.18 with `EACCES`. The end of
+the verifier's log shows the store of `one` that clang placed 520 bytes
+below the top of the stack, past the 512-byte limit:
+
+```text
+; __u64 one = 1; @ open_kprobe.bpf.c:40
+66: (b7) r1 = 1                       ; R1=1
+67: (7b) *(u64 *)(r10 -520) = r1
+invalid write to stack R10 off=-520 size=8
+processed 68 insns (limit 1000000) max_states_per_insn 0 total_states 0 peak_states 0 mark_read 0
+```
+
+For a buffer larger than the stack allows, the program uses a map value as
+scratch space: a per-CPU array with one entry gives each CPU its own buffer,
+which the program fills and uses as a key. The [maps
+chapter](/gobpfgo/guide/maps/) covers per-CPU maps.
+
+## The Go program
+
+<Code
+	code={goSource}
+	lang="go"
+	title="examples/tutorial/step03-kprobe/main.go"
+	mark={['entry.AttachKprobe(false, "do_sys_openat2")', 'exit.AttachKprobe(true, "do_sys_openat2")', 'failures.Lookup(key, value, 0)']}
+/>
+
+`entry.AttachKprobe(false, "do_sys_openat2")` attaches the kprobe at the
+function's entry, and `exit.AttachKprobe(true, "do_sys_openat2")` the
+kretprobe at its return; the first argument selects the return. Each call
+returns a link that the program destroys when it returns. The opens follow:
+`/etc/hostname` succeeds, and `/etc/gobpfgo-missing` fails with `ENOENT`,
+which the program checks, since any other result means the test went wrong.
+The walk over `counts` is the one from the tracepoint chapter, and the
+failure count is slot 0 of `failures`, read as the first program read its
+counter.
+
+### How the loader creates a kprobe
+
+The kernel offers two ways to create a kprobe, and the loader picks one.
+With the **kprobe PMU**, a perf event source for kprobes, the loader reads
+the PMU's type number from `/sys/bus/event_source/devices/kprobe/type` and
+calls `perf_event_open` with the function's name; for a kretprobe it also
+reads which bit marks a return probe, from
+`/sys/bus/event_source/devices/kprobe/format/retprobe`. In the older
+**tracefs mode**, it writes a probe definition into
+`/sys/kernel/tracing/kprobe_events` and opens the event that creates. Either
+way the program ends up attached to a perf event, through a BPF link from
+Linux 5.15.
+
+`AttachKprobe` uses the default mode, which takes the PMU when the kernel has
+one, as kernels built with kprobe events do, and tracefs otherwise. The
+kprobe is removed when the link is destroyed, in either mode. You only need
+to choose when you have a reason to: `AttachKprobeOpts` takes
+`libbpf.BpfKprobeOpts`, whose `AttachMode` forces the PMU, the tracefs mode
+or a BPF link.
+
+## Build and run
+
+<Steps>
+
+1. Build the BPF objects from the `examples` directory:
+
+   ```sh
+   cd examples
+   make
+   ```
+
+2. Run the Go program as root, from the example's directory:
+
+   ```sh
+   cd tutorial/step03-kprobe
+   sudo env PATH="$PATH" go run .
+   ```
+
+</Steps>
+
+On 6.18 the output is:
+
+```text
+   3  /sys/bus/event_source/devices/k
+   1  /etc/hostname
+   1  /etc/gobpfgo-missing
+failed opens: 1
+```
+
+Both files appear once: the kprobe counted the name of the missing file at
+the function's entry, and the kretprobe counted its failure at the return.
+
+The first line is the Go program itself. Once the kprobe was attached, the
+second `AttachKprobe` call read `/sys/bus/event_source/devices/kprobe/type`
+twice and `/sys/bus/event_source/devices/kprobe/format/retprobe` once, to
+create the kretprobe through the PMU. Those paths are longer than 31 bytes and
+share their first 31, so the 32-byte key truncates all three to the same
+`/sys/bus/event_source/devices/k`, the case described in [Names longer than
+the buffer](/gobpfgo/guide/tracepoints/#names-longer-than-the-buffer).
+
+As with the tracepoint, the probes fire for every process on the machine, so
+other opens and other failures can add lines and raise the counts, and the
+lines come out in the hash table's order.
+
+## Next
+
+kprobes are one hook among many. The next chapter compares them, and runs an
+fentry program on the same function.
+
+<LinkCard
+	title="Choosing a hook"
+	description="What fires each hook, what it receives and what it needs, with an fentry example on do_sys_openat2."
+	href="/gobpfgo/guide/hooks/"
+/>
