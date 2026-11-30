@@ -15,6 +15,19 @@
 	--sl-color-accent-high: #78350f;
 }
 
+/*
+ * Layout: the left navigation and the right "On this page" column share
+ * --sl-sidebar-width. Starlight's 18.75rem is generous for the short page
+ * titles, and narrowing both columns gives the text the room instead. The
+ * content cap goes from 45rem to 50rem so the extra width is used rather
+ * than left as margin. The variable sizes the sidebar pane only from 50rem
+ * up, so a phone's drawer is unchanged.
+ */
+:root {
+	--sl-sidebar-width: 15rem;
+	--sl-content-width: 50rem;
+}
+
 /* Diagrams: hand-written SVGs on a light card, with a caption below. */
 .sl-markdown-content figure.diagram {
 	margin-block: 1.5rem;
