@@ -1,0 +1,35 @@
+/*
+ * gobpfgo theme: Starlight's defaults with a honey amber accent, taken from
+ * the chip's pads and the honey jar. Dark is Starlight's default theme; the
+ * light values keep link text at AA contrast on white.
+ */
+:root {
+	--sl-color-accent-low: #3d2408;
+	--sl-color-accent: #d97706;
+	--sl-color-accent-high: #fcd34d;
+}
+
+:root[data-theme='light'] {
+	--sl-color-accent-low: #fef3c7;
+	--sl-color-accent: #b45309;
+	--sl-color-accent-high: #78350f;
+}
+
+/* Diagrams: hand-written SVGs on a light card, with a caption below. */
+.sl-markdown-content figure.diagram {
+	margin-block: 1.5rem;
+}
+
+.sl-markdown-content figure.diagram img {
+	display: block;
+	width: 100%;
+	height: auto;
+	border-radius: 1rem;
+	border: 1px solid var(--sl-color-gray-5);
+}
+
+.sl-markdown-content figure.diagram figcaption {
+	margin-top: 0.5rem;
+	font-size: var(--sl-text-sm);
+	color: var(--sl-color-gray-2);
+}

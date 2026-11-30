@@ -1,0 +1,73 @@
+---
+title: gobpfgo
+description: A manual for writing eBPF tools in Go with gobpfgo, a pure-Go port of libbpf that loads, attaches and manages programs compiled from C.
+template: splash
+hero:
+  tagline: Load, attach and manage eBPF programs from Go, with no cgo and no unsafe. This manual starts with the concepts and a first tracepoint program, then adds one topic per chapter.
+  image:
+    file: ../../assets/chip.png
+  actions:
+    - text: Start the tutorial
+      link: /gobpfgo/start/what-is-ebpf/
+      icon: right-arrow
+    - text: GitHub
+      link: https://github.com/gobpfgo/gobpfgo
+      icon: github
+      variant: minimal
+---
+
+import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+## Why gobpfgo
+
+Your BPF programs stay in C and compile with clang. gobpfgo is the user-space
+side: the loader that opens the compiled object, relocates it, creates its
+maps, loads its programs and attaches them.
+
+- **No cgo and no `unsafe`.** `go build` is the whole build. `CGO_ENABLED=0 GOARCH=arm64 go build`
+  cross-compiles a static binary with no C toolchain, libbpf, libelf or zlib.
+- **A 1:1 libbpf core.** The `libbpf` package ports libbpf function by function:
+  `bpf_object__open_file` is `BpfObjectOpenFile`, with the same section names,
+  load steps, CO-RE relocations and errnos.
+- **A thin object layer.** The `bpf` package wraps the core in `Object`,
+  `Program`, `Map` and `Link` types with methods and explicit lifetimes. Each
+  method forwards one core call.
+- **Tested against libbpf.** A C oracle linked against the pinned libbpf runs
+  the same fixtures, and the root and unprivileged suites pass on six kernels
+  from 5.10 to 7.4-rc4, on amd64 and arm64.
+
+## The shape of a program
+
+The first program in this manual counts `openat(2)` calls. With the error
+checks left out, its Go side fits in five lines:
+
+```go
+obj, err := bpf.OpenFile("open_count.bpf.o", nil)
+err = obj.Load()
+link, err := obj.Program("handle_open").AttachTracepoint("syscalls", "sys_enter_openat")
+err = obj.Map("counts").Lookup(key, value, 0)
+link.Destroy(); obj.Close()
+```
+
+The tutorial version checks every error and is built and run as part of the
+repository's examples.
+
+## Where to go next
+
+<CardGrid>
+	<LinkCard
+		title="Your first program"
+		description="Compile a tracepoint program, load it from Go and read its counter."
+		href="/gobpfgo/start/first-program/"
+	/>
+	<LinkCard
+		title="The guide"
+		description="The two layers, then hooks, maps, helpers, CO-RE and buffers, one chapter each."
+		href="/gobpfgo/guide/two-layers/"
+	/>
+	<LinkCard
+		title="Reference"
+		description="The package API, kernel support and the differences from libbpf."
+		href="/gobpfgo/reference/api/"
+	/>
+</CardGrid>
