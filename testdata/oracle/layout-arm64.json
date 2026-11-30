@@ -263,11 +263,10 @@
     ]
   },
   "perf_lost": {
-    "attr_size": 32,
+    "attr_size": 24,
     "fields": [
       {"name": "id", "offset": 8, "size": 8},
-      {"name": "lost", "offset": 16, "size": 8},
-      {"name": "sample_id", "offset": 24, "size": 8}
+      {"name": "lost", "offset": 16, "size": 8}
     ]
   }
 }
