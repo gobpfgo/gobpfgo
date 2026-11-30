@@ -34,6 +34,7 @@ func TestMapAttachStructOps(t *testing.T) {
 	if !kernelEnumHas(t, "bpf_link_type", "BPF_LINK_TYPE_STRUCT_OPS") {
 		t.Skip("kernel lacks struct_ops links")
 	}
+	lockStructOps(t)
 	const cc = "gobpfgo_cc_link"
 	if ccListed(t, cc) {
 		t.Fatalf("congestion control %s is already registered", cc)
@@ -120,6 +121,7 @@ func TestMapAttachCgroupOptsRefused(t *testing.T) {
 // kernel that attaches some types to cgroups refuses a TCP congestion
 // control with EINVAL. It needs root and struct_ops links, from Linux 6.4.
 func TestMapAttachCgroupOpts(t *testing.T) {
+	lockStructOps(t)
 	requireStructOpsLink(t)
 	cgroup := openCgroupV2Root(t)
 	obj := loadObject(t, structOpsLinkObject)
@@ -155,6 +157,7 @@ func TestMapAttachCgroupOpts(t *testing.T) {
 // and an update to a map of a closed Object ErrClosed. It needs root and
 // struct_ops links, from Linux 6.4.
 func TestLinkUpdateMap(t *testing.T) {
+	lockStructOps(t)
 	requireStructOpsLink(t)
 	obj, err := bpf.OpenFile(structOpsLinkObject, nil)
 	if err != nil {
