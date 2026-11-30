@@ -13,11 +13,13 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 
 	"github.com/gobpfgo/gobpfgo/bpf"
 	"github.com/gobpfgo/gobpfgo/libbpf"
+	"golang.org/x/sys/unix"
 )
 
 const (
@@ -394,8 +396,10 @@ type methodCall struct {
 }
 
 // errorMethods returns a call of every Object, Program and Map method that
-// has an error result, plus Link.UpdateProgram with prog. An attach method
-// that returns a Link reports an error for it.
+// has an error result, plus Link.UpdateProgram with prog and Link.UpdateMap
+// with counts. An attach method that returns a Link reports an error for
+// it, and so do Clone for a descriptor other than -1 and InnerMap for a
+// Map.
 func errorMethods(obj *bpf.Object, prog *bpf.Program, counts *bpf.Map) []methodCall {
 	path := "/sys/fs/bpf/gobpfgo_closed"
 	buf := make([]byte, 8)
@@ -408,8 +412,31 @@ func errorMethods(obj *bpf.Object, prog *bpf.Program, counts *bpf.Map) []methodC
 	}
 	return []methodCall{
 		{"Object.Load", obj.Load},
+		{"Object.Prepare", obj.Prepare},
 		{"Object.Pin", func() error { return obj.Pin(path) }},
 		{"Object.Unpin", func() error { return obj.Unpin(path) }},
+		{"Object.PinMaps", func() error { return obj.PinMaps(&path) }},
+		{"Object.UnpinMaps", func() error { return obj.UnpinMaps(nil) }},
+		{"Object.PinPrograms", func() error { return obj.PinPrograms(path) }},
+		{"Object.UnpinPrograms", func() error { return obj.UnpinPrograms(path) }},
+		{"Program.Load", prog.Load},
+		{"Program.Clone", func() error {
+			fd, err := prog.Clone(nil)
+			if fd != -1 {
+				return errors.New("returned a descriptor")
+			}
+			return err
+		}},
+		{"Program.SetType", func() error { return prog.SetType(libbpf.BPF_PROG_TYPE_XDP) }},
+		{"Program.SetExpectedAttachType", func() error { return prog.SetExpectedAttachType(libbpf.BPF_XDP) }},
+		{"Program.SetFlags", func() error { return prog.SetFlags(0) }},
+		{"Program.AddFlags", func() error { return prog.AddFlags(libbpf.BPF_F_SLEEPABLE) }},
+		{"Program.ClearFlags", func() error { return prog.ClearFlags(libbpf.BPF_F_SLEEPABLE) }},
+		{"Program.SetInsns", func() error { return prog.SetInsns(buf) }},
+		{"Program.SetLogLevel", func() error { return prog.SetLogLevel(1) }},
+		{"Program.SetLogBuf", func() error { return prog.SetLogBuf(buf, uintptr(len(buf))) }},
+		{"Program.SetAutoload", func() error { return prog.SetAutoload(true) }},
+		{"Program.SetLoadStrategy", func() error { return prog.SetLoadStrategy(libbpf.BPF_PROG_LOAD_STRATEGY_AUTO) }},
 		{"Program.Pin", func() error { return prog.Pin(path) }},
 		{"Program.Unpin", func() error { return prog.Unpin(path) }},
 		{"Program.Info", func() error { _, err := prog.Info(); return err }},
@@ -451,7 +478,22 @@ func errorMethods(obj *bpf.Object, prog *bpf.Program, counts *bpf.Map) []methodC
 		{"Map.Unpin", func() error { return counts.Unpin(&path) }},
 		{"Map.ReuseFD", func() error { return counts.ReuseFD(0) }},
 		{"Map.AttachStructOps", func() error { return attach(counts.AttachStructOps()) }},
+		{"Map.AttachCgroupOpts", func() error { return attach(counts.AttachCgroupOpts(0, nil)) }},
+		{"Map.SetMaxEntries", func() error { return counts.SetMaxEntries(8) }},
+		{"Map.SetMapExtra", func() error { return counts.SetMapExtra(1) }},
+		{"Map.SetNumaNode", func() error { return counts.SetNumaNode(0) }},
+		{"Map.SetAutocreate", func() error { return counts.SetAutocreate(false) }},
+		{"Map.SetAutoattach", func() error { return counts.SetAutoattach(false) }},
+		{"Map.InnerMap", func() error {
+			inner, err := counts.InnerMap()
+			if inner != nil {
+				return errors.New("returned a Map")
+			}
+			return err
+		}},
+		{"Map.SetInnerMapFD", func() error { return counts.SetInnerMapFD(0) }},
 		{"Link.UpdateProgram", func() error { return (*bpf.Link)(nil).UpdateProgram(prog) }},
+		{"Link.UpdateMap", func() error { return (*bpf.Link)(nil).UpdateMap(counts) }},
 	}
 }
 
@@ -475,11 +517,33 @@ func checkClosedAccessors(t *testing.T, obj *bpf.Object, prog *bpf.Program, coun
 		t.Errorf("Map after Close = %+v, FD %d, pinned %v, internal %v, pin path %q",
 			got, counts.FD(), counts.IsPinned(), counts.IsInternal(), counts.PinPath())
 	}
+	checkZeroSetterAccessors(t, "after Close", prog, counts)
 }
 
-// TestNilReceivers checks that nil wrappers do not panic: Close, Disconnect
-// and Destroy are no-ops, accessors return zero values, and the other methods pass nil
-// to the core, which rejects it with its own error.
+// checkZeroSetterAccessors fails the test unless the accessors of the
+// program and map settings return zero values, as they do for a nil
+// wrapper and after Close, and checks that SetAutoattach, which has no
+// result, is a no-op there.
+func checkZeroSetterAccessors(t *testing.T, when string, prog *bpf.Program, m *bpf.Map) {
+	t.Helper()
+
+	prog.SetAutoattach(true)
+	logBuf, logSize := prog.LogBuf()
+	if prog.Flags() != 0 || prog.Autoload() || prog.Autoattach() || prog.LogLevel() != 0 ||
+		prog.LoadStrategy() != libbpf.BPF_PROG_LOAD_STRATEGY_DISABLED || logBuf != nil || logSize != 0 {
+		t.Errorf("Program %s: flags %#x, autoload %v, autoattach %v, log level %d, strategy %d, log buffer %d bytes of size %d",
+			when, prog.Flags(), prog.Autoload(), prog.Autoattach(), prog.LogLevel(), prog.LoadStrategy(), len(logBuf), logSize)
+	}
+	if m.Autocreate() || m.Autoattach() || m.MapExtra() != 0 || m.NumaNode() != 0 {
+		t.Errorf("Map %s: autocreate %v, autoattach %v, map_extra %d, NUMA node %d",
+			when, m.Autocreate(), m.Autoattach(), m.MapExtra(), m.NumaNode())
+	}
+}
+
+// TestNilReceivers checks that nil wrappers do not panic: Close, Disconnect,
+// Destroy and Program.SetAutoattach are no-ops, accessors return zero
+// values, and the other methods pass nil to the core, which rejects it with
+// its own error: EINVAL, and ENOENT for the object pin calls.
 func TestNilReceivers(t *testing.T) {
 	t.Parallel()
 
@@ -499,6 +563,7 @@ func TestNilReceivers(t *testing.T) {
 		link.FD() != -1 || link.PinPath() != "" {
 		t.Error("a nil wrapper accessor returned a non-zero value")
 	}
+	checkZeroSetterAccessors(t, "nil", prog, m)
 
 	for name, err := range map[string]error{
 		"Object.Load":          obj.Load(),
@@ -519,10 +584,165 @@ func TestNilReceivers(t *testing.T) {
 			return err
 		}(),
 		"Program.SetAttachTarget": prog.SetAttachTarget(3, "xdp_pass"),
+		"Object.Prepare":          obj.Prepare(),
+		"Program.Load":            prog.Load(),
+		"Program.Clone": func() error {
+			fd, err := prog.Clone(nil)
+			if fd != -1 {
+				return errors.New("returned a descriptor")
+			}
+			return err
+		}(),
+		"Program.SetType":               prog.SetType(libbpf.BPF_PROG_TYPE_XDP),
+		"Program.SetExpectedAttachType": prog.SetExpectedAttachType(libbpf.BPF_XDP),
+		"Program.SetFlags":              prog.SetFlags(0),
+		"Program.AddFlags":              prog.AddFlags(libbpf.BPF_F_SLEEPABLE),
+		"Program.ClearFlags":            prog.ClearFlags(libbpf.BPF_F_SLEEPABLE),
+		"Program.SetInsns":              prog.SetInsns(nil),
+		"Program.SetLogLevel":           prog.SetLogLevel(1),
+		"Program.SetLogBuf":             prog.SetLogBuf(nil, 0),
+		"Program.SetAutoload":           prog.SetAutoload(true),
+		"Program.SetLoadStrategy":       prog.SetLoadStrategy(libbpf.BPF_PROG_LOAD_STRATEGY_AUTO),
+		"Map.SetMaxEntries":             m.SetMaxEntries(8),
+		"Map.SetMapExtra":               m.SetMapExtra(1),
+		"Map.SetNumaNode":               m.SetNumaNode(0),
+		"Map.SetAutocreate":             m.SetAutocreate(false),
+		"Map.SetAutoattach":             m.SetAutoattach(false),
+		"Map.SetInnerMapFD":             m.SetInnerMapFD(0),
+		"Map.InnerMap": func() error {
+			inner, err := m.InnerMap()
+			if inner != nil {
+				return errors.New("returned a Map")
+			}
+			return err
+		}(),
+		"Map.AttachCgroupOpts": func() error { _, err := m.AttachCgroupOpts(0, nil); return err }(),
+		"Link.UpdateMap":       link.UpdateMap(m),
 	} {
 		var coreErr *libbpf.Error
 		if !errors.As(err, &coreErr) || coreErr.Errno != syscall.EINVAL {
 			t.Errorf("%s = %v, want the core EINVAL error", name, err)
 		}
 	}
+
+	// The core's object pin calls refuse a nil object as unloaded.
+	path := "/sys/fs/bpf/x"
+	for name, err := range map[string]error{
+		"Object.PinMaps":       obj.PinMaps(&path),
+		"Object.UnpinMaps":     obj.UnpinMaps(nil),
+		"Object.PinPrograms":   obj.PinPrograms(path),
+		"Object.UnpinPrograms": obj.UnpinPrograms(path),
+	} {
+		checkCoreErrno(t, name, err, syscall.ENOENT)
+	}
+}
+
+const mapCallsObject = progsDir + "/map_calls.bpf.o"
+
+// bpffsDir makes a new directory on the bpffs at /sys/fs/bpf and removes it,
+// with the pins left in it, when the test ends. It skips the test when
+// /sys/fs/bpf is no bpffs or the kernel refuses the directory with EPERM or
+// EACCES.
+func bpffsDir(t *testing.T) string {
+	t.Helper()
+
+	var fs unix.Statfs_t
+	if err := unix.Statfs("/sys/fs/bpf", &fs); err != nil || fs.Type != unix.BPF_FS_MAGIC {
+		t.Skip("/sys/fs/bpf is no bpffs")
+	}
+	dir, err := os.MkdirTemp("/sys/fs/bpf", "gobpfgo_layer_")
+	if err != nil {
+		skipIfNotPermitted(t, "bpffs directory", err)
+		t.Fatalf("make a bpffs directory: %v", err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	return dir
+}
+
+// checkPinned fails the test unless each of names exists under dir when
+// want is set, and none does when it is not.
+func checkPinned(t *testing.T, what, dir string, names []string, want bool) {
+	t.Helper()
+
+	for _, name := range names {
+		_, err := os.Stat(filepath.Join(dir, name))
+		if exists := err == nil; exists != want {
+			t.Errorf("%s: %s exists %v, want %v (%v)", what, name, exists, want, err)
+		}
+	}
+}
+
+// TestObjectPinMapsPrograms pins map_calls.bpf.o through the layer in a new
+// bpffs directory. A prepared Object pins its maps with PinMaps, each at
+// the directory and its map name with the dots turned into underscores,
+// while PinPrograms is the core ENOENT until Load; UnpinMaps removes the
+// pins. After Load PinPrograms is EINVAL, and undoes its pins, until
+// Program.Load loads the MANUAL xdp_manual; then it pins every program and
+// UnpinPrograms removes the pins. With a nil path, PinMaps pins only the
+// maps with a stored pin path, there, and UnpinMaps removes those pins. It
+// needs root and a bpffs at /sys/fs/bpf.
+func TestObjectPinMapsPrograms(t *testing.T) {
+	dir := bpffsDir(t)
+	obj := openObject(t, mapCallsObject)
+	prepareObject(t, obj)
+
+	var mapPins, progPins []string
+	for _, m := range obj.Maps() {
+		mapPins = append(mapPins, strings.ReplaceAll(m.Name(), ".", "_"))
+	}
+	for _, p := range obj.Programs() {
+		progPins = append(progPins, p.Name())
+	}
+
+	if err := obj.PinMaps(&dir); err != nil {
+		t.Fatalf("PinMaps after Prepare: %v", err)
+	}
+	checkPinned(t, "after PinMaps", dir, mapPins, true)
+	for _, m := range obj.Maps() {
+		if !m.IsPinned() {
+			t.Errorf("%s is not pinned after PinMaps", m.Name())
+		}
+	}
+	checkCoreErrno(t, "PinPrograms after Prepare", obj.PinPrograms(dir), syscall.ENOENT)
+	if err := obj.UnpinMaps(&dir); err != nil {
+		t.Fatalf("UnpinMaps: %v", err)
+	}
+	checkPinned(t, "after UnpinMaps", dir, mapPins, false)
+
+	if err := obj.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	checkCoreErrno(t, "PinPrograms with xdp_manual unloaded", obj.PinPrograms(dir), syscall.EINVAL)
+	checkPinned(t, "after the failed PinPrograms", dir, progPins, false)
+	if err := obj.Program("xdp_manual").Load(); err != nil {
+		t.Fatalf("Program.Load of xdp_manual: %v", err)
+	}
+	if err := obj.PinPrograms(dir); err != nil {
+		t.Fatalf("PinPrograms: %v", err)
+	}
+	checkPinned(t, "after PinPrograms", dir, progPins, true)
+	if err := obj.UnpinPrograms(dir); err != nil {
+		t.Fatalf("UnpinPrograms: %v", err)
+	}
+	checkPinned(t, "after UnpinPrograms", dir, progPins, false)
+
+	stored := filepath.Join(dir, "stored_counts")
+	for _, m := range obj.Maps() {
+		var path *string
+		if m.Name() == "counts" {
+			path = &stored
+		}
+		if err := m.SetPinPath(path); err != nil {
+			t.Fatalf("SetPinPath on %s: %v", m.Name(), err)
+		}
+	}
+	if err := obj.PinMaps(nil); err != nil {
+		t.Fatalf("PinMaps(nil): %v", err)
+	}
+	checkPinned(t, "after PinMaps(nil)", dir, []string{"stored_counts"}, true)
+	checkPinned(t, "after PinMaps(nil)", dir, mapPins, false)
+	if err := obj.UnpinMaps(nil); err != nil {
+		t.Fatalf("UnpinMaps(nil): %v", err)
+	}
+	checkPinned(t, "after UnpinMaps(nil)", dir, []string{"stored_counts"}, false)
 }

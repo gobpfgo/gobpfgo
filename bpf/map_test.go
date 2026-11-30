@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"syscall"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/gobpfgo/gobpfgo/bpf"
 	"github.com/gobpfgo/gobpfgo/libbpf"
+	"golang.org/x/sys/unix"
 )
 
 // enotsupp is the kernel's ENOTSUPP (524), which a kernel before 5.14
@@ -219,4 +221,258 @@ func TestMapSetInitialValueLoad(t *testing.T) {
 	if got := binary.NativeEndian.Uint64(loaded[8:]); got <= liveCounter {
 		t.Errorf("data_counter = %d, want more than %d", got, liveCounter)
 	}
+}
+
+const (
+	mapAttrsObject = progsDir + "/map_attrs.bpf.o"
+	mapInMapObject = progsDir + "/map_in_map.bpf.o"
+)
+
+// TestMapDefinitionSetters runs the map definition setters of the layer on
+// map_attrs.bpf.o before the prepare, where each succeeds, and checks that
+// the accessors return the definitions' values after the open and the set
+// ones after each setter: the maximum number of entries, map_extra, the
+// NUMA node and autocreate. A .maps definition is no struct_ops map, so it
+// is not marked for autoattach and SetAutoattach is the core EINVAL.
+func TestMapDefinitionSetters(t *testing.T) {
+	t.Parallel()
+
+	obj := openObject(t, mapAttrsObject)
+	numa, numaFar, bloom := obj.Map("numa"), obj.Map("numa_far"), obj.Map("bloom")
+	if numa == nil || numaFar == nil || bloom == nil {
+		t.Fatalf("Map(numa) = %v, Map(numa_far) = %v, Map(bloom) = %v", numa, numaFar, bloom)
+	}
+	if numa.MaxEntries() != 4 || numa.NumaNode() != 0 || numaFar.NumaNode() != 3 || bloom.MapExtra() != 3 {
+		t.Errorf("at open: numa max entries %d, NUMA nodes %d and %d, bloom map_extra %d, want 4, 0, 3 and 3",
+			numa.MaxEntries(), numa.NumaNode(), numaFar.NumaNode(), bloom.MapExtra())
+	}
+	for _, m := range obj.Maps() {
+		if !m.Autocreate() || m.Autoattach() {
+			t.Errorf("%s at open: autocreate %v, autoattach %v, want true and false", m.Name(), m.Autocreate(), m.Autoattach())
+		}
+	}
+
+	if err := numa.SetMaxEntries(8); err != nil {
+		t.Fatalf("SetMaxEntries: %v", err)
+	}
+	if err := numaFar.SetNumaNode(1); err != nil {
+		t.Fatalf("SetNumaNode: %v", err)
+	}
+	if err := bloom.SetMapExtra(4); err != nil {
+		t.Fatalf("SetMapExtra: %v", err)
+	}
+	if numa.MaxEntries() != 8 || numaFar.NumaNode() != 1 || bloom.MapExtra() != 4 {
+		t.Errorf("after the sets: numa max entries %d, numa_far NUMA node %d, bloom map_extra %d, want 8, 1 and 4",
+			numa.MaxEntries(), numaFar.NumaNode(), bloom.MapExtra())
+	}
+	for _, autocreate := range []bool{false, true} {
+		if err := bloom.SetAutocreate(autocreate); err != nil {
+			t.Fatalf("SetAutocreate(%v): %v", autocreate, err)
+		}
+		if got := bloom.Autocreate(); got != autocreate {
+			t.Errorf("Autocreate = %v after SetAutocreate(%v)", got, autocreate)
+		}
+	}
+	checkCoreErrno(t, "SetAutoattach on a .maps definition", numa.SetAutoattach(true), syscall.EINVAL)
+}
+
+// TestMapDefinitionSettersLoad loads map_attrs.bpf.o after the layer set
+// numa's maximum number of entries and bloom's map_extra and left far_arena
+// out with SetAutocreate: the kernel created numa and bloom with the set
+// values, and far_arena reports no autocreate. After the load each setter
+// is the core EBUSY. A kernel without bloom filters, before Linux 5.16,
+// gets neither bloom filter, and the map_extra check is skipped. It needs
+// root.
+func TestMapDefinitionSettersLoad(t *testing.T) {
+	obj := openObject(t, mapAttrsObject)
+	numa, bloom, far := obj.Map("numa"), obj.Map("bloom"), obj.Map("far_arena")
+	hasBloom := kernelEnumHas(t, "bpf_map_type", "BPF_MAP_TYPE_BLOOM_FILTER")
+	leftOut := []*bpf.Map{far}
+	if !hasBloom {
+		leftOut = append(leftOut, bloom, obj.Map("bloom_ulong"))
+	}
+	for _, m := range leftOut {
+		if err := m.SetAutocreate(false); err != nil {
+			t.Fatalf("SetAutocreate(false) on %s: %v", m.Name(), err)
+		}
+	}
+	if err := numa.SetMaxEntries(8); err != nil {
+		t.Fatalf("SetMaxEntries: %v", err)
+	}
+	if err := bloom.SetMapExtra(4); err != nil {
+		t.Fatalf("SetMapExtra: %v", err)
+	}
+	if err := obj.Load(); err != nil {
+		skipIfNotPermitted(t, "bpf()", err)
+		t.Fatalf("Load: %v", err)
+	}
+
+	if got := fdinfo(t, numa.FD())["max_entries"]; got != "8" {
+		t.Errorf("kernel max_entries of numa = %q, want 8", got)
+	}
+	if hasBloom {
+		if got := fdinfo(t, bloom.FD())["map_extra"]; got != "0x4" {
+			t.Errorf("kernel map_extra of bloom = %q, want 0x4", got)
+		}
+	}
+	if far.Autocreate() {
+		t.Error("far_arena reports autocreate after SetAutocreate(false)")
+	}
+
+	for name, err := range map[string]error{
+		"SetMaxEntries": numa.SetMaxEntries(16),
+		"SetMapExtra":   bloom.SetMapExtra(5),
+		"SetNumaNode":   numa.SetNumaNode(0),
+		"SetAutocreate": far.SetAutocreate(true),
+	} {
+		checkCoreErrno(t, name+" after Load", err, syscall.EBUSY)
+	}
+}
+
+// TestMapAutoattach checks the autoattach mark of a struct_ops map of
+// struct_ops_link.bpf.o, which the open sets: SetAutoattach clears and sets
+// it again, and the map of the object's .bss is not marked and refuses
+// the mark with the core EINVAL.
+func TestMapAutoattach(t *testing.T) {
+	t.Parallel()
+
+	obj := openObject(t, structOpsLinkObject)
+	cc, bss := obj.Map("gobpfgo_cc_link"), obj.Map("struct_o.bss")
+	if cc == nil || bss == nil {
+		t.Fatalf("Map(gobpfgo_cc_link) = %v, Map(struct_o.bss) = %v", cc, bss)
+	}
+	if !cc.Autoattach() || bss.Autoattach() {
+		t.Errorf("Autoattach at open: struct_ops %v, .bss %v, want true and false", cc.Autoattach(), bss.Autoattach())
+	}
+	for _, autoattach := range []bool{false, true} {
+		if err := cc.SetAutoattach(autoattach); err != nil {
+			t.Fatalf("SetAutoattach(%v): %v", autoattach, err)
+		}
+		if got := cc.Autoattach(); got != autoattach {
+			t.Errorf("Autoattach = %v after SetAutoattach(%v)", got, autoattach)
+		}
+	}
+	checkCoreErrno(t, "SetAutoattach on .bss", bss.SetAutoattach(true), syscall.EINVAL)
+}
+
+// TestMapInnerMap checks the inner map of map_in_map.bpf.o's outer_array
+// before the load: InnerMap returns a Map of the template the definition
+// gives, an array of one 4-byte value, that is not one of the Object's
+// Maps and has no descriptor, and a SetMaxEntries on it shows in the next
+// InnerMap, which wraps the same core map. A map that is not a map-in-map
+// is the core EINVAL for InnerMap and SetInnerMapFD. SetInnerMapFD, which
+// does not check the descriptor, takes one of /dev/null and drops the
+// inner map, so InnerMap returns nil and no error, and a second
+// SetInnerMapFD is EINVAL. After Close the inner Map follows the Object:
+// InnerMap and its setters return ErrClosed and its accessors zero.
+func TestMapInnerMap(t *testing.T) {
+	t.Parallel()
+
+	obj, err := bpf.OpenFile(mapInMapObject, nil)
+	if err != nil {
+		t.Fatalf("OpenFile: %v", err)
+	}
+	defer obj.Close()
+	outer, result := obj.Map("outer_array"), obj.Map("result")
+
+	inner, err := outer.InnerMap()
+	if err != nil || inner == nil {
+		t.Fatalf("InnerMap = %v, %v, want the inner map", inner, err)
+	}
+	if inner.Name() != "outer_array.inner" || inner.Type() != libbpf.BPF_MAP_TYPE_ARRAY ||
+		inner.MaxEntries() != 1 || inner.ValueSize() != 4 || inner.FD() != -1 {
+		t.Errorf("inner map %q: type %d, max entries %d, value size %d, FD %d, want outer_array.inner, an array of one 4-byte value and -1",
+			inner.Name(), inner.Type(), inner.MaxEntries(), inner.ValueSize(), inner.FD())
+	}
+	for _, m := range obj.Maps() {
+		if m.Name() == inner.Name() {
+			t.Errorf("Maps lists the inner map %s", m.Name())
+		}
+	}
+	if err := inner.SetMaxEntries(2); err != nil {
+		t.Fatalf("SetMaxEntries on the inner map: %v", err)
+	}
+	if again, err := outer.InnerMap(); err != nil || again.MaxEntries() != 2 {
+		t.Errorf("a second InnerMap = %v, %v, want max entries 2", again, err)
+	}
+
+	if m, err := result.InnerMap(); m != nil {
+		t.Errorf("InnerMap of an array = %v, want nil", m)
+	} else {
+		checkCoreErrno(t, "InnerMap of an array", err, syscall.EINVAL)
+	}
+	devNull, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatalf("open %s: %v", os.DevNull, err)
+	}
+	defer devNull.Close()
+	fd := int(devNull.Fd())
+	checkCoreErrno(t, "SetInnerMapFD of an array", result.SetInnerMapFD(fd), syscall.EINVAL)
+
+	if err := outer.SetInnerMapFD(fd); err != nil {
+		t.Fatalf("SetInnerMapFD: %v", err)
+	}
+	if m, err := outer.InnerMap(); m != nil || err != nil {
+		t.Errorf("InnerMap after SetInnerMapFD = %v, %v, want nil and no error", m, err)
+	}
+	checkCoreErrno(t, "a second SetInnerMapFD", outer.SetInnerMapFD(fd), syscall.EINVAL)
+
+	obj.Close()
+	if m, err := outer.InnerMap(); m != nil || !errors.Is(err, bpf.ErrClosed) {
+		t.Errorf("InnerMap after Close = %v, %v, want nil and ErrClosed", m, err)
+	}
+	if err := inner.SetMaxEntries(3); !errors.Is(err, bpf.ErrClosed) {
+		t.Errorf("SetMaxEntries on the inner map after Close = %v, want ErrClosed", err)
+	}
+	if inner.Name() != "" || inner.MaxEntries() != 0 {
+		t.Errorf("inner map after Close: name %q, max entries %d, want zero values", inner.Name(), inner.MaxEntries())
+	}
+}
+
+// TestMapSetInnerMapFDLoad gives map_in_map.bpf.o's outer_array an array
+// of one 8-byte value as its inner map template with SetInnerMapFD and
+// loads the object: outer_array then takes such an array and the kernel
+// refuses the definition's 4-byte one with EINVAL. outer_hash, created from
+// its definition's inner map, has none left after the load, so InnerMap
+// returns nil and no error, and SetInnerMapFD is the core EINVAL. It needs
+// root.
+func TestMapSetInnerMapFDLoad(t *testing.T) {
+	template := newArrayFD(t, "gobpfgo_tmpl8", 8)
+	obj := openObject(t, mapInMapObject)
+	outerArray, outerHash := obj.Map("outer_array"), obj.Map("outer_hash")
+	if err := outerArray.SetInnerMapFD(template); err != nil {
+		t.Fatalf("SetInnerMapFD: %v", err)
+	}
+	if err := obj.Load(); err != nil {
+		skipIfNotPermitted(t, "bpf()", err)
+		t.Fatalf("Load: %v", err)
+	}
+
+	wide, narrow := newArrayFD(t, "gobpfgo_inner8", 8), newArrayFD(t, "gobpfgo_inner4", 4)
+	if err := outerArray.Update(u32Key(0), u32Key(uint32(wide)), libbpf.BPF_ANY); err != nil {
+		t.Errorf("insert an array of the set shape: %v", err)
+	}
+	if err := outerArray.Update(u32Key(1), u32Key(uint32(narrow)), libbpf.BPF_ANY); !errors.Is(err, syscall.EINVAL) {
+		t.Errorf("insert an array of the definition's shape = %v, want EINVAL", err)
+	}
+
+	if m, err := outerHash.InnerMap(); m != nil || err != nil {
+		t.Errorf("InnerMap of outer_hash after Load = %v, %v, want nil and no error", m, err)
+	}
+	checkCoreErrno(t, "SetInnerMapFD after Load", outerHash.SetInnerMapFD(template), syscall.EINVAL)
+}
+
+// newArrayFD creates an array map of one valueSize-byte value through the
+// core and closes it when the test ends. It skips the test when the kernel
+// refuses bpf() with EPERM or EACCES.
+func newArrayFD(t *testing.T, name string, valueSize uint32) int {
+	t.Helper()
+
+	fd, err := libbpf.BpfMapCreate(libbpf.BPF_MAP_TYPE_ARRAY, name, 4, valueSize, 1, nil)
+	if err != nil {
+		skipIfNotPermitted(t, "map create", err)
+		t.Fatalf("create %s: %v", name, err)
+	}
+	t.Cleanup(func() { unix.Close(fd) })
+	return fd
 }

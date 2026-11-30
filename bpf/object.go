@@ -117,6 +117,22 @@ func (o *Object) Load() error {
 	return libbpf.BpfObjectLoad(o.live())
 }
 
+// Prepare creates the object's maps and relocates the code of its programs
+// without loading them, the first half of Load, which then loads the AUTO
+// programs from the prepared code. A prepared Object can load a MANUAL
+// program with Program.Load before Object.Load. Prepare runs only once: a
+// second Prepare, and a Prepare after Load, returns EINVAL with "prepare
+// loading can't be attempted twice" in the log, whether the first call
+// succeeded or failed. It returns ErrClosed after Close and the core
+// *libbpf.Error otherwise; a failed Prepare leaves the Object as a failed
+// Load does. See libbpf.BpfObjectPrepare.
+func (o *Object) Prepare() error {
+	if o.isClosed() {
+		return ErrClosed
+	}
+	return libbpf.BpfObjectPrepare(o.live())
+}
+
 // Close closes the core object and its map, program and BTF descriptors,
 // and marks the Object closed. Programs and Maps of the Object stop working,
 // as described on Object; Links stay attached until destroyed. Close is
@@ -202,4 +218,55 @@ func (o *Object) Unpin(path string) error {
 		return ErrClosed
 	}
 	return libbpf.BpfObjectUnpin(o.live(), path)
+}
+
+// PinMaps pins every map Prepare or Load created on bpffs: at
+// path/<map-name> when path is set, with the dots in the result turned into
+// underscores, and at each map's stored pin path, which Map.PinPath
+// returns, when path is nil, skipping the maps without one. A map left out
+// with Map.SetAutocreate gets no pin, and a failed pin undoes the pins of
+// this call. It returns ErrClosed after Close and the core *libbpf.Error
+// otherwise: ENOENT before Prepare or Load, and EINVAL for a map without a
+// descriptor after a failed one. See libbpf.BpfObjectPinMaps.
+func (o *Object) PinMaps(path *string) error {
+	if o.isClosed() {
+		return ErrClosed
+	}
+	return libbpf.BpfObjectPinMaps(o.live(), path)
+}
+
+// UnpinMaps removes the map pins PinMaps created: under path when path is
+// set, and at each map's stored pin path when path is nil, skipping the
+// maps without one. The map descriptors stay open. It returns ErrClosed
+// after Close and the core *libbpf.Error otherwise. See
+// libbpf.BpfObjectUnpinMaps.
+func (o *Object) UnpinMaps(path *string) error {
+	if o.isClosed() {
+		return ErrClosed
+	}
+	return libbpf.BpfObjectUnpinMaps(o.live(), path)
+}
+
+// PinPrograms pins every program of the Object at path/<program-name> on
+// bpffs, with the dots in the result turned into underscores. A failed pin
+// undoes the pins of this call. It returns ErrClosed after Close and the
+// core *libbpf.Error otherwise: ENOENT before Load, also after Prepare, and
+// EINVAL for a program without a descriptor, such as a DISABLED program, a
+// MANUAL one Program.Load has not loaded, or any program after a failed
+// Load. See libbpf.BpfObjectPinPrograms.
+func (o *Object) PinPrograms(path string) error {
+	if o.isClosed() {
+		return ErrClosed
+	}
+	return libbpf.BpfObjectPinPrograms(o.live(), path)
+}
+
+// UnpinPrograms removes the program pins PinPrograms created under path.
+// The program descriptors stay open. It returns ErrClosed after Close and
+// the core *libbpf.Error otherwise. See libbpf.BpfObjectUnpinPrograms.
+func (o *Object) UnpinPrograms(path string) error {
+	if o.isClosed() {
+		return ErrClosed
+	}
+	return libbpf.BpfObjectUnpinPrograms(o.live(), path)
 }
