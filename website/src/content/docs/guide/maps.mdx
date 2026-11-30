@@ -310,8 +310,11 @@ before the program touches `counts`.
 
 ## Next
 
+The programs read and wrote their maps through helpers, the kernel functions
+a BPF program may call. The next chapter explains what they are.
+
 <LinkCard
 	title="Helpers"
-	description="The helpers and kfuncs that BPF programs call. This chapter is planned and not written yet."
+	description="What a helper is, what the verifier checks, how to list the helpers a program may call, and how kfuncs differ, with a program that records opens and times per process name."
 	href="/gobpfgo/guide/helpers/"
 />
