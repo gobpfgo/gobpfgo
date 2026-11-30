@@ -307,8 +307,9 @@ var libbpfSectionDefs = []libbpfSecDef{
 // SEC_SLEEPABLE and SEC_XDP_FRAGS become the BPF_F_SLEEPABLE and
 // BPF_F_XDP_HAS_FRAGS program flags, SEC_ATTACH_BTF becomes secAttachProg
 // for an EXT program, which attaches to a function of another program, and
-// secAttachBTF for the others, and SEC_USDT becomes secUSDT. SEC_ATTACHABLE
-// and SEC_EXP_ATTACH_OPT have no counterpart.
+// secAttachBTF for the others, SEC_USDT becomes secUSDT and SEC_ATTACHABLE,
+// alone or in SEC_ATTACHABLE_OPT, becomes secAttachable. SEC_EXP_ATTACH_OPT
+// has no counterpart.
 func (e libbpfSecDef) portSecDef() secDef {
 	d := secDef{sec: e.sec, progType: e.progType, attachType: e.attachType}
 	if e.flags&SEC_SLEEPABLE != 0 {
@@ -326,6 +327,9 @@ func (e libbpfSecDef) portSecDef() secDef {
 	}
 	if e.flags&SEC_USDT != 0 {
 		d.flags |= secUSDT
+	}
+	if e.flags&SEC_ATTACHABLE != 0 {
+		d.flags |= secAttachable
 	}
 	return d
 }
@@ -370,6 +374,19 @@ type secFixture struct {
 		LoadStrategy        uint32 `json:"load_strategy"`
 		UnloadedAttachErrno int32  `json:"unloaded_attach_errno"`
 	} `json:"programs"`
+	Names []secNameLookup `json:"names"`
+}
+
+// secNameLookup is what libbpf_prog_type_by_name and
+// libbpf_attach_type_by_name return for a section name: the errno of each,
+// 0 on success, and the types each gave, 0 when it failed.
+type secNameLookup struct {
+	Name               string `json:"name"`
+	ProgTypeErrno      int32  `json:"prog_type_errno"`
+	ProgType           uint32 `json:"prog_type"`
+	ExpectedAttachType uint32 `json:"expected_attach_type"`
+	AttachTypeErrno    int32  `json:"attach_type_errno"`
+	AttachType         uint32 `json:"attach_type"`
 }
 
 func loadSecFixture(t *testing.T) secFixture {
@@ -620,5 +637,167 @@ func TestLoadProgramStructOps(t *testing.T) {
 		if prog.fd != -1 {
 			t.Errorf("%s: program descriptor = %d, want -1", name, prog.fd)
 		}
+	}
+}
+
+// checkTypeByName compares LibbpfProgTypeByName and LibbpfAttachTypeByName
+// of want.Name with want: the types, and for a failure the op and errno.
+func checkTypeByName(t *testing.T, want secNameLookup) {
+	t.Helper()
+
+	progType, expAttach, err := LibbpfProgTypeByName(want.Name)
+	if errno32(err) != want.ProgTypeErrno || uint32(progType) != want.ProgType || uint32(expAttach) != want.ExpectedAttachType {
+		t.Errorf("LibbpfProgTypeByName(%q) = %d, %d, %v; want %d, %d, errno %d", want.Name,
+			progType, expAttach, err, want.ProgType, want.ExpectedAttachType, want.ProgTypeErrno)
+	} else if err != nil {
+		checkProgramError(t, err, "libbpf_prog_type_by_name", unix.Errno(want.ProgTypeErrno))
+	}
+
+	attach, err := LibbpfAttachTypeByName(want.Name)
+	if errno32(err) != want.AttachTypeErrno || uint32(attach) != want.AttachType {
+		t.Errorf("LibbpfAttachTypeByName(%q) = %d, %v; want %d, errno %d", want.Name,
+			attach, err, want.AttachType, want.AttachTypeErrno)
+	} else if err != nil {
+		checkProgramError(t, err, "libbpf_attach_type_by_name", unix.Errno(want.AttachTypeErrno))
+	}
+}
+
+// TestTypeByNameOracle replays the names list of the sec fixture, libbpf's
+// two section name lookups on the section of every program of
+// sec_def.bpf.o, in program order, and on the empty name and "!sockops".
+// The sections cover every table entry, targeted '+' sections, names no
+// entry matches and names that keep a '?' or '!' prefix.
+func TestTypeByNameOracle(t *testing.T) {
+	f := loadSecFixture(t)
+	extra := []string{"", "!sockops"}
+	if len(f.Names) != len(f.Programs)+len(extra) {
+		t.Fatalf("fixture has %d names, want one per program, %d, and %d more", len(f.Names), len(f.Programs), len(extra))
+	}
+	for i, want := range f.Names {
+		section := ""
+		if i < len(f.Programs) {
+			section = f.Programs[i].Section
+		} else {
+			section = extra[i-len(f.Programs)]
+		}
+		if want.Name != section {
+			t.Fatalf("name %d is %q, want %q", i, want.Name, section)
+		}
+		checkTypeByName(t, want)
+	}
+}
+
+// TestTypeByNameTable runs every entry of libbpf's section table, as
+// libbpfSectionDefs transcribes it, through both lookups: its name, and for
+// a '+' entry the bare name and the name with a target. Each gives the
+// entry's program and expected attach types, and the attach type lookup
+// gives the expected attach type of an entry libbpf marks SEC_ATTACHABLE,
+// alone or in SEC_ATTACHABLE_OPT, and EINVAL for the others.
+func TestTypeByNameTable(t *testing.T) {
+	attachable := 0
+	for _, e := range libbpfSectionDefs {
+		for _, section := range secDefSections(e.portSecDef()) {
+			want := secNameLookup{Name: section, ProgType: uint32(e.progType), ExpectedAttachType: uint32(e.attachType)}
+			if e.flags&SEC_ATTACHABLE != 0 {
+				want.AttachType = uint32(e.attachType)
+			} else {
+				want.AttachTypeErrno = int32(unix.EINVAL)
+			}
+			checkTypeByName(t, want)
+		}
+		if e.flags&SEC_ATTACHABLE != 0 {
+			attachable++
+		}
+	}
+	if attachable != 41 {
+		t.Errorf("libbpf's table has %d attachable entries, want 41", attachable)
+	}
+}
+
+// TestTypeByNameHandlers checks the custom handlers in both lookups. A
+// section handler, with or without callbacks, gives the program type
+// lookup the types it was registered with, before the table, so one that
+// takes cgroup/dev from the table changes what the name gives; the attach
+// type lookup refuses every name a handler matches with EINVAL, even with
+// the types of an attachable entry. The fallback handler matches only what
+// neither a section handler nor the table does, the empty name included.
+// Unregistered, the names are unknown again.
+func TestTypeByNameHandlers(t *testing.T) {
+	einval := int32(unix.EINVAL)
+	t.Run("section", func(t *testing.T) {
+		called := func(what string) { t.Errorf("lookup ran the %s callback", what) }
+		registerHandler(t, new("gobpfgo_byname+"), BPF_PROG_TYPE_KPROBE, BPF_TRACE_KPROBE_MULTI, nil)
+		registerHandler(t, new("gobpfgo_byname_cb"), BPF_PROG_TYPE_XDP, BPF_XDP, &LibbpfProgHandlerOpts{
+			Cookie:      1,
+			ProgSetupFn: func(*BpfProgram, int64) error { called("setup"); return nil },
+			ProgPrepareLoadFn: func(*BpfProgram, *BpfProgLoadOpts, int64) error {
+				called("prepare load")
+				return nil
+			},
+			ProgAttachFn: func(*BpfProgram, int64) (*BpfLink, error) { called("attach"); return nil, nil },
+		})
+		registerHandler(t, new("cgroup/dev"), BPF_PROG_TYPE_SOCK_OPS, BPF_CGROUP_SOCK_OPS, nil)
+
+		kprobe, xdp := uint32(BPF_PROG_TYPE_KPROBE), uint32(BPF_PROG_TYPE_XDP)
+		sockOps := uint32(BPF_PROG_TYPE_SOCK_OPS)
+		for _, want := range []secNameLookup{
+			{Name: "gobpfgo_byname", ProgType: kprobe, ExpectedAttachType: uint32(BPF_TRACE_KPROBE_MULTI), AttachTypeErrno: einval},
+			{Name: "gobpfgo_byname/x", ProgType: kprobe, ExpectedAttachType: uint32(BPF_TRACE_KPROBE_MULTI), AttachTypeErrno: einval},
+			{Name: "gobpfgo_byname_cb", ProgType: xdp, ExpectedAttachType: uint32(BPF_XDP), AttachTypeErrno: einval},
+			{Name: "cgroup/dev", ProgType: sockOps, ExpectedAttachType: uint32(BPF_CGROUP_SOCK_OPS), AttachTypeErrno: einval},
+			{Name: "sockops", ProgType: sockOps, ExpectedAttachType: uint32(BPF_CGROUP_SOCK_OPS), AttachType: uint32(BPF_CGROUP_SOCK_OPS)},
+			{Name: "gobpfgo_bynamex", ProgTypeErrno: int32(unix.ESRCH), AttachTypeErrno: einval},
+		} {
+			checkTypeByName(t, want)
+		}
+	})
+	t.Run("fallback", func(t *testing.T) {
+		registerHandler(t, nil, BPF_PROG_TYPE_SOCK_OPS, BPF_CGROUP_SOCK_OPS, nil)
+
+		sockOps := uint32(BPF_PROG_TYPE_SOCK_OPS)
+		for _, want := range []secNameLookup{
+			{Name: "gobpfgo_byname", ProgType: sockOps, ExpectedAttachType: uint32(BPF_CGROUP_SOCK_OPS), AttachTypeErrno: einval},
+			{Name: "", ProgType: sockOps, ExpectedAttachType: uint32(BPF_CGROUP_SOCK_OPS), AttachTypeErrno: einval},
+			{Name: "sockops", ProgType: sockOps, ExpectedAttachType: uint32(BPF_CGROUP_SOCK_OPS), AttachType: uint32(BPF_CGROUP_SOCK_OPS)},
+			{Name: "xdp", ProgType: uint32(BPF_PROG_TYPE_XDP), ExpectedAttachType: uint32(BPF_XDP), AttachType: uint32(BPF_XDP)},
+		} {
+			checkTypeByName(t, want)
+		}
+	})
+	for _, name := range []string{"gobpfgo_byname", "gobpfgo_byname_cb", ""} {
+		checkTypeByName(t, secNameLookup{Name: name, ProgTypeErrno: int32(unix.ESRCH), AttachTypeErrno: einval})
+	}
+	checkTypeByName(t, secNameLookup{Name: "cgroup/dev", ProgType: uint32(BPF_PROG_TYPE_CGROUP_DEVICE),
+		ExpectedAttachType: uint32(BPF_CGROUP_DEVICE), AttachType: uint32(BPF_CGROUP_DEVICE)})
+}
+
+// TestTypeByNameUnknown checks the refusals of a name nothing matches, an
+// unknown one and the empty one, with no handler registered: ESRCH and
+// EINVAL with zero types and libbpf's messages, which name the section.
+func TestTypeByNameUnknown(t *testing.T) {
+	for _, name := range []string{"gobpfgo_unknown", ""} {
+		progType, expAttach, err := LibbpfProgTypeByName(name)
+		if progType != 0 || expAttach != 0 {
+			t.Errorf("LibbpfProgTypeByName(%q) types = %d, %d, want 0, 0", name, progType, expAttach)
+		}
+		checkProgramError(t, err, "libbpf_prog_type_by_name", unix.ESRCH)
+		if want := "failed to guess program type from ELF section '" + name + "'"; !errors.Is(err, unix.ESRCH) || err.(*Error).Log != want {
+			t.Errorf("LibbpfProgTypeByName(%q) = %v, want log %q", name, err, want)
+		}
+
+		attach, err := LibbpfAttachTypeByName(name)
+		if attach != 0 {
+			t.Errorf("LibbpfAttachTypeByName(%q) = %d, want 0", name, attach)
+		}
+		checkProgramError(t, err, "libbpf_attach_type_by_name", unix.EINVAL)
+		if want := "failed to guess attach type based on ELF section name '" + name + "'"; !errors.Is(err, unix.EINVAL) || err.(*Error).Log != want {
+			t.Errorf("LibbpfAttachTypeByName(%q) = %v, want log %q", name, err, want)
+		}
+	}
+
+	_, err := LibbpfAttachTypeByName("kprobe")
+	checkProgramError(t, err, "libbpf_attach_type_by_name", unix.EINVAL)
+	if e, ok := err.(*Error); !ok || e.Log != "" {
+		t.Errorf("LibbpfAttachTypeByName(kprobe) = %#v, want EINVAL without a message", err)
 	}
 }

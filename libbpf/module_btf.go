@@ -3,7 +3,7 @@
 // libbpf-source: src/btf.c
 // libbpf-source: src/features.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: load_module_btfs, btf__load_vmlinux_btf, bpf_object__load_vmlinux_btf, bpf_object_cleanup_btf, probe_module_btf, obj_needs_vmlinux_btf, prog_needs_vmlinux_btf, map_needs_vmlinux_btf
+// libbpf-symbols: load_module_btfs, is_btf_mod_allowed, btf__load_vmlinux_btf, bpf_object__load_vmlinux_btf, bpf_object_cleanup_btf, probe_module_btf, obj_needs_vmlinux_btf, prog_needs_vmlinux_btf, map_needs_vmlinux_btf
 
 //go:build linux && (amd64 || arm64)
 
@@ -125,13 +125,25 @@ func forceVmlinuxBTF(obj *BpfObject) error {
 	return nil
 }
 
+// btfModAllowed reports whether the module name is in allow, the object's
+// copy of BpfObjectOpenOpts.BtfModuleAllowlist, as libbpf's
+// is_btf_mod_allowed does: a nil list allows every module, and any other
+// list exactly the names it holds, none for an empty one.
+func btfModAllowed(allow []string, name string) bool {
+	return allow == nil || slices.Contains(allow, name)
+}
+
 // loadModuleBTFs fills obj's module BTF registry once: every kernel BTF
-// object, in BTF id order, that is a module's, with its descriptor kept open
-// and its types parsed from /sys/kernel/btf/<module> on top of
-// obj.btfVmlinux, which the caller must have loaded. Every module is kept;
-// libbpf's module allowlist is not ported. A kernel without module BTF, or a
-// caller not allowed to list BTF objects, leaves the registry empty, and a
-// BTF object or module that goes away while the registry is read is
+// object, in BTF id order, that is a module's and that the object's module
+// allowlist allows, with its descriptor kept open and its types parsed from
+// /sys/kernel/btf/<module> on top of obj.btfVmlinux, which the caller must
+// have loaded. With a nil allowlist every module is kept; an empty one
+// leaves the registry empty without listing a BTF object, and any other
+// skips a module whose name is not in it, before its BTF file is read,
+// and ends the walk once the registry holds as many modules as the list has
+// names, as libbpf's load_module_btfs does. A kernel without module BTF,
+// or a caller not allowed to list BTF objects, leaves the registry empty,
+// and a BTF object or module that goes away while the registry is read is
 // skipped. Any other failure is returned, and the registry keeps the
 // modules read before it. closeModuleBTFs releases the registry.
 func loadModuleBTFs(obj *BpfObject) error {
@@ -140,6 +152,10 @@ func loadModuleBTFs(obj *BpfObject) error {
 	}
 	obj.btfModulesLoaded = true
 	if !featModuleBTF.supported() {
+		return nil
+	}
+	allow := obj.btfModuleAllowlist
+	if allow != nil && len(allow) == 0 {
 		return nil
 	}
 
@@ -154,20 +170,26 @@ func loadModuleBTFs(obj *BpfObject) error {
 		}
 		id = next
 
-		mod, skip, err := openModuleBTF(id, obj.btfVmlinux)
+		mod, skip, err := openModuleBTF(id, obj.btfVmlinux, allow)
 		if err != nil {
 			return err
 		}
-		if !skip {
-			obj.btfModules = append(obj.btfModules, mod)
+		if skip {
+			continue
+		}
+		obj.btfModules = append(obj.btfModules, mod)
+		if allow != nil && len(obj.btfModules) == len(allow) {
+			return nil
 		}
 	}
 }
 
 // openModuleBTF opens the BTF object id and returns it when it is a module
-// BTF. skip is set for a BTF that is gone, user space BTF and vmlinux, and
+// BTF that allow allows, as btfModAllowed describes. skip is set for a BTF
+// that is gone, user space BTF and vmlinux, for a module allow leaves out,
+// which is skipped after its BTF info is read and before its file is, and
 // for a module whose /sys/kernel/btf file is gone.
-func openModuleBTF(id uint32, vmlinux *btf.Spec) (mod moduleBTF, skip bool, err error) {
+func openModuleBTF(id uint32, vmlinux *btf.Spec, allow []string) (mod moduleBTF, skip bool, err error) {
 	fd, err := sys.BtfGetFDByID(id)
 	if errors.Is(err, unix.ENOENT) {
 		return moduleBTF{}, true, nil
@@ -181,7 +203,7 @@ func openModuleBTF(id uint32, vmlinux *btf.Spec) (mod moduleBTF, skip bool, err 
 		unix.Close(fd)
 		return moduleBTF{}, false, fmt.Errorf("failed to get BTF object #%d info: %w", id, err)
 	}
-	if !info.KernelBtf || info.Name == "vmlinux" {
+	if !info.KernelBtf || info.Name == "vmlinux" || !btfModAllowed(allow, info.Name) {
 		unix.Close(fd)
 		return moduleBTF{}, true, nil
 	}
