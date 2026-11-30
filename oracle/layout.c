@@ -29,7 +29,6 @@ struct perf_sample_lost_layout {
 	struct perf_event_header header;
 	__u64 id;
 	__u64 lost;
-	__u64 sample_id;
 };
 
 #define FSAMPLE(name) {#name, offsetof(struct perf_sample_raw_layout, name), sizeof(((struct perf_sample_raw_layout *)0)->name)}
@@ -242,7 +241,6 @@ int oracle_layout(void) {
 	static const struct oracle_field perf_lost_fields[] = {
 		FLOST(id),
 		FLOST(lost),
-		FLOST(sample_id),
 	};
 	struct oracle_meta meta = {.commit = true};
 	struct json j;

@@ -12,6 +12,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/gobpfgo/gobpfgo/internal/sys"
 	"golang.org/x/sys/unix"
 )
 
@@ -185,5 +186,35 @@ func TestParseCPUMask(t *testing.T) {
 		if _, err := parseCPUMask(in); err == nil {
 			t.Errorf("parseCPUMask(%q) succeeded, want error", in)
 		}
+	}
+}
+
+// TestPerfLostRecord checks that a PERF_RECORD_LOST of the kernel's minimal
+// size reaches the lost callback: the header, the event ID and the lost
+// count, 24 bytes. The kernel writes one after a CPU's ring overflowed,
+// before the next sample from that CPU. A record shorter than that fails
+// with EINVAL, and the reader never reads past it.
+func TestPerfLostRecord(t *testing.T) {
+	var gotCPU int
+	var gotLost uint64
+	pb := &PerfBuffer{lostFn: func(_ any, cpu int, lost uint64) {
+		gotCPU, gotLost = cpu, lost
+	}}
+
+	record := make([]byte, sys.PerfLostSize)
+	binary.NativeEndian.PutUint32(record, sys.PerfRecordLost)
+	binary.NativeEndian.PutUint16(record[6:], uint16(len(record)))
+	binary.NativeEndian.PutUint64(record[sys.PerfLostIDOffset:], 7)
+	binary.NativeEndian.PutUint64(record[sys.PerfLostCountOffset:], 54)
+
+	if err := pb.processRecord(&perfBufferCPUBuf{cpu: 3}, record); err != nil {
+		t.Fatalf("process a %d-byte lost record: %v", len(record), err)
+	}
+	if gotCPU != 3 || gotLost != 54 {
+		t.Errorf("lost callback got cpu %d, lost %d, want cpu 3, lost 54", gotCPU, gotLost)
+	}
+
+	if err := pb.processRecord(&perfBufferCPUBuf{}, record[:sys.PerfLostSize-1]); !errors.Is(err, unix.EINVAL) {
+		t.Errorf("short lost record = %v, want EINVAL", err)
 	}
 }
