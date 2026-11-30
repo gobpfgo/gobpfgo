@@ -422,3 +422,65 @@ func TestFixupSkipsExternDatasecs(t *testing.T) {
 		}
 	}
 }
+
+// TestRawData checks that RawData returns the blob of every spec: the one
+// NewSpec built, Parse's copy, which is also what Raw returns, a split
+// spec's own blob, for which Raw returns nil, nothing for a MergeSplit spec,
+// which holds no blob, and the blob Dedup rebuilt, a new slice that leaves
+// the one returned before as it was.
+func TestRawData(t *testing.T) {
+	order := binary.LittleEndian
+	intType := Type{NameOff: 1, Kind: KindInt, SizeOrType: 4, Int: &Int{Encoding: 32}}
+	built, err := NewSpec(order, []Type{{Kind: KindVoid}, intType}, []byte("\x00int\x00"))
+	if err != nil {
+		t.Fatalf("NewSpec: %v", err)
+	}
+	blob := bytes.Clone(built.RawData())
+	if !bytes.Equal(built.RawData(), built.Raw()) {
+		t.Errorf("built RawData = %x, want Raw %x", built.RawData(), built.Raw())
+	}
+
+	base, err := Parse(blob, order)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if got := base.RawData(); !bytes.Equal(got, blob) || &got[0] != &base.Raw()[0] {
+		t.Errorf("parsed RawData = %x, want %x, the slice Raw returns", got, blob)
+	}
+
+	splitBlob, err := NewSpec(order, []Type{{Kind: KindVoid}, {NameOff: 5, Kind: KindTypedef, SizeOrType: 1}}, []byte("u32\x00"))
+	if err != nil {
+		t.Fatalf("split NewSpec: %v", err)
+	}
+	split, err := ParseSplit(splitBlob.Raw(), order, base)
+	if err != nil {
+		t.Fatalf("ParseSplit: %v", err)
+	}
+	if split.Raw() != nil || !bytes.Equal(split.RawData(), splitBlob.Raw()) {
+		t.Errorf("split Raw = %x, RawData = %x; want nil and %x", split.Raw(), split.RawData(), splitBlob.Raw())
+	}
+	merged, err := MergeSplit(base, split)
+	if err != nil {
+		t.Fatalf("MergeSplit: %v", err)
+	}
+	if got := merged.RawData(); got != nil {
+		t.Errorf("merged RawData = %x, want nil", got)
+	}
+
+	dup, err := NewSpec(order, []Type{{Kind: KindVoid}, intType, intType}, []byte("\x00int\x00"))
+	if err != nil {
+		t.Fatalf("dup NewSpec: %v", err)
+	}
+	before := dup.RawData()
+	saved := bytes.Clone(before)
+	if _, err := dup.Dedup(nil); err != nil {
+		t.Fatalf("Dedup: %v", err)
+	}
+	after := dup.RawData()
+	if !bytes.Equal(after, blob) || dup.TypeCnt() != 2 {
+		t.Errorf("deduplicated RawData = %x with %d types, want %x with 2", after, dup.TypeCnt(), blob)
+	}
+	if !bytes.Equal(before, saved) {
+		t.Errorf("Dedup changed the blob returned before: %x, want %x", before, saved)
+	}
+}

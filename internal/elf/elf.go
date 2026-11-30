@@ -2,7 +2,8 @@
 // gobpfgo-origin: original Go ELF reader
 // libbpf-source: src/elf.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: bpf_object__elf_init, bpf_object__elf_collect, bpf_object__elf_finish
+// libbpf-source: src/btf.c
+// libbpf-symbols: bpf_object__elf_init, bpf_object__elf_collect, bpf_object__elf_finish, btf_find_elf_sections
 
 // Package elf reads the parts of a 64-bit BPF ELF object that the loader
 // needs: sections, symbols, relocations, the .maps, .BTF, .BTF.ext and
@@ -42,6 +43,8 @@ const (
 	STT_FUNC      = elf.STT_FUNC
 	STT_SECTION   = elf.STT_SECTION
 	SHN_LORESERVE = elf.SHN_LORESERVE
+	SHT_PROGBITS  = elf.SHT_PROGBITS
+	SHT_STRTAB    = elf.SHT_STRTAB
 )
 
 // Reloc is one relocation entry. Section is the target section name and
@@ -112,6 +115,14 @@ type Program struct {
 // and .BTF.base sections, nil when the object has no such section and
 // empty but not nil for an empty one. .BTF.base is the distilled base BTF
 // that pahole writes next to the split .BTF of a kernel module.
+//
+// BTFSectionErr is set when a section named .BTF, .BTF.ext or .BTF.base is
+// not SHT_PROGBITS, which libbpf's btf_find_elf_sections refuses with
+// LIBBPF_ERRNO__FORMAT: it names the first such section in section order,
+// where libbpf stops. The section's bytes are kept all the same, none for
+// SHT_NOBITS. A BTF file parse refuses the object for it. The object open
+// checks only .BTF and .BTF.ext, as libbpf's bpf_object__elf_collect does,
+// and does not read this field.
 type Object struct {
 	Class       elf.Class
 	Type        elf.Type
@@ -128,6 +139,8 @@ type Object struct {
 	BTF     []byte
 	BTFExt  []byte
 	BTFBase []byte
+
+	BTFSectionErr error
 }
 
 // Open reads path and parses it as a 64-bit ELF object. The file is read into
@@ -178,6 +191,10 @@ func OpenBytes(data []byte) (*Object, error) {
 		}
 		o.Sections = append(o.Sections, sec)
 
+		btfSection := s.Name == ".BTF" || s.Name == ".BTF.ext" || s.Name == ".BTF.base"
+		if btfSection && s.Type != elf.SHT_PROGBITS && o.BTFSectionErr == nil {
+			o.BTFSectionErr = fmt.Errorf("unexpected section type (%d) of section(%d, %s)", uint32(s.Type), i, s.Name)
+		}
 		switch s.Name {
 		case ".maps":
 			o.Maps = sec.Data

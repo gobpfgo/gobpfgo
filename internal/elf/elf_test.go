@@ -6,6 +6,7 @@ package elf
 import (
 	"bytes"
 	"debug/elf"
+	"fmt"
 	"testing"
 )
 
@@ -38,6 +39,81 @@ func TestOpenBTFBase(t *testing.T) {
 	base.Data = nil
 	if o := open(btf, base); o.BTFBase == nil || len(o.BTFBase) != 0 {
 		t.Errorf("with an empty .BTF.base: BTFBase %#v, want empty but not nil", o.BTFBase)
+	}
+}
+
+// setSectionType sets the section header type of the first section named
+// name in the 64-bit ELF image data to typ, in place, and returns the
+// section's index.
+func setSectionType(t *testing.T, data []byte, name string, typ elf.SectionType) int {
+	t.Helper()
+
+	f, err := elf.NewFile(bytes.NewReader(data))
+	if err != nil {
+		t.Fatalf("parse ELF: %v", err)
+	}
+	for i, s := range f.Sections {
+		if s.Name == name {
+			shoff := f.ByteOrder.Uint64(data[0x28:])
+			shentsize := uint64(f.ByteOrder.Uint16(data[0x3a:]))
+			f.ByteOrder.PutUint32(data[shoff+uint64(i)*shentsize+4:], uint32(typ))
+			return i
+		}
+	}
+	t.Fatalf("no %s section", name)
+	return 0
+}
+
+// TestOpenBTFSectionType checks BTFSectionErr: nil when .BTF, .BTF.ext and
+// .BTF.base are SHT_PROGBITS, and otherwise libbpf's message for the first
+// of them in section order that is not, whose bytes the reader keeps when
+// the type has any. Another section of a type other than SHT_PROGBITS does
+// not count.
+func TestOpenBTFSectionType(t *testing.T) {
+	out := Output{Sections: []OutputSection{
+		{Name: ".BTF.base", Type: elf.SHT_PROGBITS, Addralign: 4, Data: []byte{5, 6, 7, 8}},
+		{Name: ".BTF", Type: elf.SHT_PROGBITS, Addralign: 4, Data: []byte{1, 2, 3, 4}},
+		{Name: ".BTF.ext", Type: elf.SHT_PROGBITS, Addralign: 4, Data: []byte{9, 10, 11, 12}},
+		{Name: ".bss", Type: elf.SHT_NOBITS, Flags: elf.SHF_WRITE | elf.SHF_ALLOC, Addralign: 8, Size: 8},
+		{Name: ".strtab", Type: elf.SHT_STRTAB, Addralign: 1},
+	}}
+	clean, err := Marshal(&out)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	open := func(data []byte) *Object {
+		t.Helper()
+		o, err := OpenBytes(data)
+		if err != nil {
+			t.Fatalf("OpenBytes: %v", err)
+		}
+		return o
+	}
+	if o := open(clean); o.BTFSectionErr != nil {
+		t.Fatalf("BTFSectionErr = %v, want nil", o.BTFSectionErr)
+	}
+
+	data := bytes.Clone(clean)
+	idx := setSectionType(t, data, ".BTF", elf.SHT_NULL)
+	o := open(data)
+	want := fmt.Sprintf("unexpected section type (0) of section(%d, .BTF)", idx)
+	if o.BTFSectionErr == nil || o.BTFSectionErr.Error() != want {
+		t.Errorf("BTFSectionErr = %v, want %q", o.BTFSectionErr, want)
+	}
+	if !bytes.Equal(o.BTF, []byte{1, 2, 3, 4}) {
+		t.Errorf("BTF = %x, want the section's bytes", o.BTF)
+	}
+
+	data = bytes.Clone(clean)
+	setSectionType(t, data, ".BTF.ext", elf.SHT_NOBITS)
+	idx = setSectionType(t, data, ".BTF.base", elf.SHT_NOTE)
+	o = open(data)
+	want = fmt.Sprintf("unexpected section type (%d) of section(%d, .BTF.base)", uint32(elf.SHT_NOTE), idx)
+	if o.BTFSectionErr == nil || o.BTFSectionErr.Error() != want {
+		t.Errorf("BTFSectionErr = %v, want %q", o.BTFSectionErr, want)
+	}
+	if o.BTFExt != nil || !bytes.Equal(o.BTFBase, []byte{5, 6, 7, 8}) {
+		t.Errorf("BTFExt = %x, BTFBase = %x; want none for SHT_NOBITS and the bytes of SHT_NOTE", o.BTFExt, o.BTFBase)
 	}
 }
 

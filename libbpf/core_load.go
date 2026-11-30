@@ -25,10 +25,10 @@ const vmlinuxBTFPath = "/sys/kernel/btf/vmlinux"
 const kernelBTFDir = "/sys/kernel/btf"
 
 // objectCoreRelocations parses the object's .BTF.ext and, when it carries
-// CO-RE records, loads their targets: the vmlinux and module BTFs, or only
-// the object's custom BTF when BpfObjectOpenOpts.BtfCustomPath named one.
-// The targets are nil when there is nothing to relocate, and the custom BTF
-// is then not read.
+// CO-RE records, loads their targets: the vmlinux BTF and the module BTFs
+// the object's module allowlist allows, or only the object's custom BTF
+// when BpfObjectOpenOpts.BtfCustomPath named one. The targets are nil when
+// there is nothing to relocate, and the custom BTF is then not read.
 func objectCoreRelocations(obj *BpfObject) (*btf.ExtSpec, []*btf.Spec, error) {
 	if obj == nil || obj.btf == nil || obj.elf == nil || len(obj.elf.BTFExt) == 0 {
 		return nil, nil, nil
@@ -49,7 +49,7 @@ func objectCoreRelocations(obj *BpfObject) (*btf.ExtSpec, []*btf.Spec, error) {
 		}
 		return ext, []*btf.Spec{custom}, nil
 	}
-	kernels, err := loadKernelBTFs()
+	kernels, err := loadAllowedKernelBTFs(obj.btfModuleAllowlist)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -81,22 +81,33 @@ func loadKernelBTF() (*btf.Spec, error) {
 	return kernel, nil
 }
 
-// loadKernelBTFs loads vmlinux BTF and every module BTF the kernel exposes.
-// A module BTF that cannot be read or parsed is skipped; the matching type may
-// still be in vmlinux or another module.
+// loadKernelBTFs loads vmlinux BTF and every module BTF the kernel exposes,
+// as loadAllowedKernelBTFs does without an allowlist.
 func loadKernelBTFs() ([]*btf.Spec, error) {
+	return loadAllowedKernelBTFs(nil)
+}
+
+// loadAllowedKernelBTFs loads vmlinux BTF and the module BTFs the kernel
+// exposes in /sys/kernel/btf that allow allows, as btfModAllowed describes:
+// every module for a nil list and none for an empty one, which reads no
+// module file. A module BTF that cannot be read or parsed is skipped; the
+// matching type may still be in vmlinux or another module.
+func loadAllowedKernelBTFs(allow []string) ([]*btf.Spec, error) {
 	vmlinux, err := loadKernelBTF()
 	if err != nil {
 		return nil, err
 	}
 	kernels := []*btf.Spec{vmlinux}
+	if allow != nil && len(allow) == 0 {
+		return kernels, nil
+	}
 
 	entries, err := os.ReadDir(kernelBTFDir)
 	if err != nil {
 		return kernels, nil
 	}
 	for _, entry := range entries {
-		if entry.IsDir() || entry.Name() == "vmlinux" {
+		if entry.IsDir() || entry.Name() == "vmlinux" || !btfModAllowed(allow, entry.Name()) {
 			continue
 		}
 		module, err := loadModuleBTFFile(entry.Name(), vmlinux)

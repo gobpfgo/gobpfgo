@@ -2,7 +2,7 @@
 // libbpf-source: src/btf.c
 // libbpf-source: src/libbpf.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: btf__new, btf__parse, btf__parse_elf, btf_parse_elf, btf_find_elf_sections, btf__type_cnt, btf__free, bpf_object__btf, btf__dedup, struct btf_dedup_opts
+// libbpf-symbols: btf__new, btf__parse, btf__parse_elf, btf_parse_elf, btf_find_elf_sections, btf__type_cnt, btf__raw_data, btf__free, bpf_object__btf, btf__dedup, struct btf_dedup_opts
 
 //go:build linux && (amd64 || arm64)
 
@@ -56,8 +56,11 @@ func BtfNew(data []byte) (*Btf, error) {
 // A file that cannot be opened returns the open errno, such as ENOENT, and
 // one that cannot be read, or is shorter than the 2-byte BTF magic, returns
 // EIO. A file without the BTF magic is read as ELF: one that is not an ELF
-// object returns libbpf's LIBBPF_ERRNO__FORMAT (4001), and an ELF object
-// without a .BTF section ENODATA. BTF that does not parse returns EINVAL.
+// object returns libbpf's LIBBPF_ERRNO__FORMAT (4001), and so does one with
+// a .BTF, .BTF.ext or .BTF.base section that is not SHT_PROGBITS, whose
+// Error.Log names the first such section, as libbpf's btf_find_elf_sections
+// does; an ELF object without a .BTF section returns ENODATA. BTF that does
+// not parse returns EINVAL.
 func BtfParse(path string) (*Btf, error) {
 	spec, err := parseBTFFile(path)
 	if err != nil {
@@ -89,6 +92,9 @@ func parseBTFFile(path string) (*btf.Spec, error) {
 	obj, err := elf.OpenBytes(data)
 	if err != nil {
 		return nil, &Error{Op: op, Errno: libbpfErrnoFormat, Path: path, Log: err.Error()}
+	}
+	if obj.BTFSectionErr != nil {
+		return nil, &Error{Op: op, Errno: libbpfErrnoFormat, Path: path, Log: obj.BTFSectionErr.Error()}
 	}
 	if len(obj.BTF) == 0 {
 		return nil, &Error{Op: op, Errno: unix.ENODATA, Path: path, Log: "no .BTF section"}
@@ -157,6 +163,28 @@ func BtfTypeCnt(b *Btf) int {
 		return 0
 	}
 	return int(b.spec.TypeCnt())
+}
+
+// BtfRawData returns the raw blob of b, in b's byte order, as libbpf's
+// btf__raw_data does: for a table BtfNew read, or BtfParse read from a raw
+// BTF file, and nothing changed since, the bytes it was given, and after
+// BtfDedup the blob the deduplication rebuilt. It is the table's own slice,
+// not a copy: the caller must not modify it, and a later BtfDedup replaces
+// it with a new one rather than changing it.
+//
+// For an ELF object BtfParse fills in the DATASEC sizes from the ELF
+// sections, which libbpf's btf__parse_elf leaves as they are, so the blob
+// has those sizes. Split BTF, the .BTF of an ELF object with a .BTF.base,
+// gives its own blob: only the split types and strings, whose type IDs and
+// string offsets continue the base's, which is not loadable alone. For the
+// BTF of an object, from BpfObjectBTF, it is the object's blob.
+//
+// It returns EINVAL for a nil or freed b.
+func BtfRawData(b *Btf) ([]byte, error) {
+	if b == nil || b.spec == nil {
+		return nil, &Error{Op: "btf__raw_data", Errno: unix.EINVAL}
+	}
+	return b.spec.RawData(), nil
 }
 
 // BtfFree releases the table. It is nil-safe and idempotent. A table borrowed

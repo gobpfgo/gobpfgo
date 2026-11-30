@@ -7,6 +7,7 @@ package libbpf
 
 import (
 	"errors"
+	"os"
 	"strings"
 	"testing"
 
@@ -252,6 +253,128 @@ func TestTracingMultiModFD(t *testing.T) {
 		}
 		if prog.attachBTFObjFD != tt.fd {
 			t.Errorf("%q: attach BTF object fd %d, want %d", tt.section, prog.attachBTFObjFD, tt.fd)
+		}
+	}
+}
+
+// TestBtfModAllowed checks the allowlist predicate, libbpf's
+// is_btf_mod_allowed: a nil list allows every module, an empty one none,
+// and any other exactly the names it holds, compared in full.
+func TestBtfModAllowed(t *testing.T) {
+	tests := []struct {
+		allow []string
+		name  string
+		want  bool
+	}{
+		{nil, "mod_a", true},
+		{nil, "", true},
+		{[]string{}, "mod_a", false},
+		{[]string{"mod_a"}, "mod_a", true},
+		{[]string{"mod_a"}, "mod_ab", false},
+		{[]string{"mod_a"}, "mod", false},
+		{[]string{"mod_a", "mod_ab", "other"}, "mod_ab", true},
+		{[]string{"mod_a", "mod_ab", "other"}, "other", true},
+		{[]string{"mod_a", "mod_ab", "other"}, "mod_b", false},
+	}
+	for _, tt := range tests {
+		if got := btfModAllowed(tt.allow, tt.name); got != tt.want {
+			t.Errorf("btfModAllowed(%#v, %q) = %v, want %v", tt.allow, tt.name, got, tt.want)
+		}
+	}
+}
+
+// TestBtfModuleAllowlistOpen checks that the open copies
+// BpfObjectOpenOpts.BtfModuleAllowlist into the object, nil as nil, empty
+// as empty but not nil and a list name for name, and that changing the
+// caller's slice afterwards leaves the copy as it was.
+func TestBtfModuleAllowlistOpen(t *testing.T) {
+	if obj := openProg(t, "kprobe.bpf.o"); obj.btfModuleAllowlist != nil {
+		t.Errorf("allowlist without options = %#v, want nil", obj.btfModuleAllowlist)
+	}
+	if obj := openProgOpts(t, "kprobe.bpf.o", &BpfObjectOpenOpts{}); obj.btfModuleAllowlist != nil {
+		t.Errorf("allowlist of nil = %#v, want nil", obj.btfModuleAllowlist)
+	}
+	obj := openProgOpts(t, "kprobe.bpf.o", &BpfObjectOpenOpts{BtfModuleAllowlist: []string{}})
+	if obj.btfModuleAllowlist == nil || len(obj.btfModuleAllowlist) != 0 {
+		t.Errorf("allowlist of an empty slice = %#v, want empty but not nil", obj.btfModuleAllowlist)
+	}
+
+	allow := make([]string, 2, 4)
+	copy(allow, []string{"mod_a", "other"})
+	obj = openProgOpts(t, "kprobe.bpf.o", &BpfObjectOpenOpts{BtfModuleAllowlist: allow})
+	allow[0] = "changed"
+	_ = append(allow, "appended")
+	if got := obj.btfModuleAllowlist; len(got) != 2 || got[0] != "mod_a" || got[1] != "other" {
+		t.Errorf("allowlist after the caller changed it = %#v, want [mod_a other]", got)
+	}
+}
+
+// TestBtfModuleAllowlistRefusals checks that the open refuses an allowlist
+// with an empty name or a name it holds twice with EINVAL, as libbpf's
+// bpf_object_open does, before it reads the object.
+func TestBtfModuleAllowlistRefusals(t *testing.T) {
+	for _, allow := range [][]string{
+		{""},
+		{"mod_a", ""},
+		{"mod_a", "mod_a"},
+		{"mod_a", "other", "mod_a"},
+	} {
+		obj, err := BpfObjectOpenFile(progsDir+"/no-such-object.bpf.o", &BpfObjectOpenOpts{BtfModuleAllowlist: allow})
+		if obj != nil {
+			BpfObjectClose(obj)
+		}
+		checkProgramError(t, err, "bpf_object__open", unix.EINVAL)
+		obj, err = BpfObjectOpenMem([]byte{0}, &BpfObjectOpenOpts{BtfModuleAllowlist: allow})
+		if obj != nil {
+			BpfObjectClose(obj)
+		}
+		checkProgramError(t, err, "bpf_object__open", unix.EINVAL)
+	}
+}
+
+// TestCoreModuleAllowlist checks that the CO-RE relocation targets follow
+// the object's module allowlist: the vmlinux BTF and every module of
+// /sys/kernel/btf for a nil list, vmlinux alone for an empty list or one
+// that names no loaded module, and vmlinux and the one module a list names.
+// It needs only a readable /sys/kernel/btf and skips without one.
+func TestCoreModuleAllowlist(t *testing.T) {
+	if _, err := os.Stat(vmlinuxBTFPath); err != nil {
+		t.Skipf("kernel BTF unavailable: %v", err)
+	}
+	var module string
+	if entries, err := os.ReadDir(kernelBTFDir); err == nil {
+		for _, e := range entries {
+			if !e.IsDir() && e.Name() != "vmlinux" {
+				module = e.Name()
+				break
+			}
+		}
+	}
+
+	all, err := loadAllowedKernelBTFs(nil)
+	if err != nil {
+		t.Fatalf("loadAllowedKernelBTFs(nil): %v", err)
+	}
+	if module != "" && len(all) < 2 {
+		t.Errorf("nil allowlist loaded %d BTFs, want vmlinux and the modules", len(all))
+	}
+
+	type allowCase struct {
+		allow []string
+		want  int
+	}
+	cases := []allowCase{{[]string{}, 1}, {[]string{"gobpfgo_no_such_module"}, 1}}
+	if module != "" {
+		cases = append(cases, allowCase{[]string{module}, 2})
+	}
+	for _, tt := range cases {
+		obj := openProgOpts(t, "core.bpf.o", &BpfObjectOpenOpts{BtfModuleAllowlist: tt.allow})
+		_, kernels, err := objectCoreRelocations(obj)
+		if err != nil {
+			t.Fatalf("objectCoreRelocations with %#v: %v", tt.allow, err)
+		}
+		if len(kernels) != tt.want {
+			t.Errorf("allowlist %#v gave %d CO-RE targets, want %d", tt.allow, len(kernels), tt.want)
 		}
 	}
 }
