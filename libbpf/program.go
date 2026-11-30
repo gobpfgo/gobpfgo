@@ -45,9 +45,11 @@ type BpfProgram struct {
 	// sectionName is the ELF section name without the '?' or '!' that may
 	// start it, and loadStrategy what that prefix gave the program at open,
 	// unless a setter changed it. secDef is the SEC table entry that
-	// matched sectionName at open, or nil when none did or after
-	// BpfProgramSetType changed the type; the load prepares a program and
-	// BpfProgramAttach attaches it through that entry only. loadCode is the
+	// matched sectionName at open, and handler the custom handler that did,
+	// which serves the program through progHandlerOf; at most one is set,
+	// neither when nothing matched, and BpfProgramSetType clears them when
+	// it changes the type, except a fallback handler. The load prepares a
+	// program and BpfProgramAttach attaches it through them only. loadCode is the
 	// code the prepare relocated for a program that is not DISABLED, with
 	// its function and line records; BpfObjectLoad loads it, or
 	// BpfProgramLoad for a MANUAL program, and BpfProgramClone sends its
@@ -55,6 +57,7 @@ type BpfProgram struct {
 	sectionName  string
 	loadStrategy BpfProgLoadStrategy
 	secDef       *secDef
+	handler      *progHandler
 	loadCode     *progCode
 	// logLevel is the verifier log level the program is loaded with, and
 	// logBuf the buffer BpfProgramSetLogBuf gave it, of which the kernel
@@ -218,7 +221,10 @@ func setLoadStrategy(p *BpfProgram, strategy BpfProgLoadStrategy, op string) err
 // longer prepares the program the way the section does (no kernel BTF
 // attach target is looked up from the section name, a USDT program keeps
 // its expected attach type and a tracing multi program gets no module), and
-// BpfProgramAttach returns EOPNOTSUPP. The section name, the expected attach
+// BpfProgramAttach returns EOPNOTSUPP. It drops a custom section handler the
+// same way, so the load runs no ProgPrepareLoadFn and BpfProgramAttach no
+// ProgAttachFn, also when a ProgSetupFn calls it; a program keeps the
+// fallback handler whatever its type. The section name, the expected attach
 // type and the flags stay, and so does a target BpfProgramSetAttachTarget
 // set. Setting the type the program already has changes nothing. A program
 // whose section has no entry, which opens as BPF_PROG_TYPE_UNSPEC, loads
@@ -239,6 +245,9 @@ func BpfProgramSetType(p *BpfProgram, progType BpfProgType) error {
 	}
 	p.progType = progType
 	p.secDef = nil
+	if p.handler != nil && !p.handler.isFallback() {
+		p.handler = nil
+	}
 	return nil
 }
 

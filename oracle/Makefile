@@ -7,7 +7,7 @@ CPPFLAGS += -I$(LIBBPF)/include/uapi -I$(LIBBPF)/include
 
 BUILD := build
 ORACLE := $(BUILD)/oracle
-ORACLE_SRCS := main.c json.c oracle.c layout.c attr.c open.c load.c attach.c dump.c dump_data.c ringbuf.c perfbuf.c probe.c linker.c dedup.c core.c linfo.c zip.c usdt.c usdt_notes.c kconfig.c subprog.c sanitize.c sec.c struct_ops.c placeholder.c btf_custom.c arena.c user_ringbuf.c btf_parse.c map_in_map.c live_data.c map_attrs.c prepare.c clone.c map_calls.c struct_ops_attach.c
+ORACLE_SRCS := main.c json.c oracle.c layout.c attr.c open.c load.c attach.c dump.c dump_data.c ringbuf.c perfbuf.c probe.c linker.c dedup.c core.c linfo.c zip.c usdt.c usdt_notes.c kconfig.c subprog.c sanitize.c sec.c struct_ops.c placeholder.c btf_custom.c arena.c user_ringbuf.c btf_parse.c map_in_map.c live_data.c map_attrs.c prepare.c clone.c map_calls.c struct_ops_attach.c prog_handlers.c
 ORACLE_HDRS := json.h oracle.h usdt_notes.h
 LIBBPF_SRC := $(BUILD)/libbpf/src
 LIBBPF_OBJ := $(BUILD)/libbpf-obj
@@ -28,7 +28,7 @@ SANITIZE_OBJECTS := $(addprefix ../testdata/progs/,kprobe.bpf.o global_data.bpf.
 # the \n escapes into lines.
 LINKER_KCONFIG := CONFIG_TEST=42\nCONFIG_GOBPFGO_LINKED=1234567890123\n
 
-.PHONY: all fixtures sec-fixture struct-ops-fixture placeholder-fixture btf-custom-fixture arena-fixture user-ringbuf-fixture map-in-map-fixture live-data-fixture map-attrs-fixture prepare-fixture clone-fixture map-calls-fixture struct-ops-attach-fixture load-fixture attach-fixture ringbuf-fixture perfbuf-fixture probe-fixture linker-fixture usdt-fixture subprog-fixture clean
+.PHONY: all fixtures sec-fixture struct-ops-fixture placeholder-fixture btf-custom-fixture arena-fixture user-ringbuf-fixture map-in-map-fixture live-data-fixture map-attrs-fixture prepare-fixture clone-fixture map-calls-fixture struct-ops-attach-fixture prog-handlers-fixture load-fixture attach-fixture ringbuf-fixture perfbuf-fixture probe-fixture linker-fixture usdt-fixture subprog-fixture clean
 
 all: $(ORACLE)
 
@@ -186,6 +186,13 @@ STRUCT_OPS_ATTACH_FIXTURE ?= struct-ops-attach.json
 struct-ops-attach-fixture: $(ORACLE)
 	mkdir -p ../testdata/oracle
 	sudo -n $(ORACLE) struct-ops-attach ../testdata/progs > ../testdata/oracle/$(STRUCT_OPS_ATTACH_FIXTURE)
+
+# The prog-handlers scenario registers custom section handlers, opens
+# prog_handlers.bpf.o under them, and loads and attaches its programs, so
+# it runs as root.
+prog-handlers-fixture: $(ORACLE)
+	mkdir -p ../testdata/oracle
+	sudo -n $(ORACLE) prog-handlers ../testdata/progs > ../testdata/oracle/prog-handlers.json
 
 load-fixture: $(ORACLE)
 	mkdir -p ../testdata/oracle

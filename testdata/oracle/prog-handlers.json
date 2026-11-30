@@ -1,0 +1,306 @@
+{
+  "case": "prog-handlers",
+  "libbpf_commit": "4f05fb027a08a8a66d03916cf6a68a91e2c720ea",
+  "libbpf_version": "1.9.0",
+  "arch": "x86_64",
+  "kernel": "6.18.63-3-lts",
+  "object": "prog_handlers.bpf.o",
+  "register": {
+    "ids": {"exact": 1, "slash": 2, "plus": 3, "fallback": 4},
+    "second_fallback_errno": 16,
+    "all": {
+      "calls": [
+        {"fn": "setup", "cookie": 1, "prog": "handler_exact", "type": 5, "expected_attach_type": 0},
+        {"fn": "setup", "cookie": 2, "prog": "handler_slash", "type": 5, "expected_attach_type": 0},
+        {"fn": "setup", "cookie": 4, "prog": "handler_other", "type": 5, "expected_attach_type": 0},
+        {"fn": "setup", "cookie": 4, "prog": "handler_xdp", "type": 5, "expected_attach_type": 0}
+      ],
+      "open_errno": 0,
+      "warning": "",
+      "programs": [
+        {"name": "handler_exact", "section": "gobpfgo_handler", "type": 5, "expected_attach_type": 0, "flags": 0},
+        {"name": "handler_slash", "section": "gobpfgo_handler/sys_enter_getpid", "type": 5, "expected_attach_type": 0, "flags": 0},
+        {"name": "handler_other", "section": "gobpfgo_handlerx", "type": 5, "expected_attach_type": 0, "flags": 0},
+        {"name": "handler_builtin", "section": "tp/syscalls/sys_enter_getpid", "type": 5, "expected_attach_type": 0, "flags": 0},
+        {"name": "handler_xdp", "section": "gobpfgo_xdp", "type": 5, "expected_attach_type": 0, "flags": 0}
+      ]
+    },
+    "unregister_exact_errno": 0,
+    "without_exact": {
+      "calls": [
+        {"fn": "setup", "cookie": 2, "prog": "handler_slash", "type": 5, "expected_attach_type": 0},
+        {"fn": "setup", "cookie": 4, "prog": "handler_other", "type": 5, "expected_attach_type": 0},
+        {"fn": "setup", "cookie": 4, "prog": "handler_xdp", "type": 5, "expected_attach_type": 0}
+      ],
+      "open_errno": 0,
+      "warning": "",
+      "programs": [
+        {"name": "handler_exact", "section": "gobpfgo_handler", "type": 2, "expected_attach_type": 0, "flags": 0},
+        {"name": "handler_slash", "section": "gobpfgo_handler/sys_enter_getpid", "type": 5, "expected_attach_type": 0, "flags": 0},
+        {"name": "handler_other", "section": "gobpfgo_handlerx", "type": 5, "expected_attach_type": 0, "flags": 0},
+        {"name": "handler_builtin", "section": "tp/syscalls/sys_enter_getpid", "type": 5, "expected_attach_type": 0, "flags": 0},
+        {"name": "handler_xdp", "section": "gobpfgo_xdp", "type": 5, "expected_attach_type": 0, "flags": 0}
+      ]
+    },
+    "unregister_slash_errno": 0,
+    "without_slash": {
+      "calls": [
+        {"fn": "setup", "cookie": 4, "prog": "handler_other", "type": 5, "expected_attach_type": 0},
+        {"fn": "setup", "cookie": 4, "prog": "handler_xdp", "type": 5, "expected_attach_type": 0}
+      ],
+      "open_errno": 0,
+      "warning": "",
+      "programs": [
+        {"name": "handler_exact", "section": "gobpfgo_handler", "type": 2, "expected_attach_type": 0, "flags": 0},
+        {"name": "handler_slash", "section": "gobpfgo_handler/sys_enter_getpid", "type": 2, "expected_attach_type": 0, "flags": 0},
+        {"name": "handler_other", "section": "gobpfgo_handlerx", "type": 5, "expected_attach_type": 0, "flags": 0},
+        {"name": "handler_builtin", "section": "tp/syscalls/sys_enter_getpid", "type": 5, "expected_attach_type": 0, "flags": 0},
+        {"name": "handler_xdp", "section": "gobpfgo_xdp", "type": 5, "expected_attach_type": 0, "flags": 0}
+      ]
+    },
+    "unregister_plus_errno": 0,
+    "without_plus": {
+      "calls": [
+        {"fn": "setup", "cookie": 4, "prog": "handler_exact", "type": 5, "expected_attach_type": 0},
+        {"fn": "setup", "cookie": 4, "prog": "handler_slash", "type": 5, "expected_attach_type": 0},
+        {"fn": "setup", "cookie": 4, "prog": "handler_other", "type": 5, "expected_attach_type": 0},
+        {"fn": "setup", "cookie": 4, "prog": "handler_xdp", "type": 5, "expected_attach_type": 0}
+      ],
+      "open_errno": 0,
+      "warning": "",
+      "programs": [
+        {"name": "handler_exact", "section": "gobpfgo_handler", "type": 5, "expected_attach_type": 0, "flags": 0},
+        {"name": "handler_slash", "section": "gobpfgo_handler/sys_enter_getpid", "type": 5, "expected_attach_type": 0, "flags": 0},
+        {"name": "handler_other", "section": "gobpfgo_handlerx", "type": 5, "expected_attach_type": 0, "flags": 0},
+        {"name": "handler_builtin", "section": "tp/syscalls/sys_enter_getpid", "type": 5, "expected_attach_type": 0, "flags": 0},
+        {"name": "handler_xdp", "section": "gobpfgo_xdp", "type": 5, "expected_attach_type": 0, "flags": 0}
+      ]
+    },
+    "unregister_fallback_errno": 0,
+    "without_fallback": {
+      "calls": [
+      ],
+      "open_errno": 0,
+      "warning": "",
+      "programs": [
+        {"name": "handler_exact", "section": "gobpfgo_handler", "type": 0, "expected_attach_type": 0, "flags": 0},
+        {"name": "handler_slash", "section": "gobpfgo_handler/sys_enter_getpid", "type": 0, "expected_attach_type": 0, "flags": 0},
+        {"name": "handler_other", "section": "gobpfgo_handlerx", "type": 0, "expected_attach_type": 0, "flags": 0},
+        {"name": "handler_builtin", "section": "tp/syscalls/sys_enter_getpid", "type": 5, "expected_attach_type": 0, "flags": 0},
+        {"name": "handler_xdp", "section": "gobpfgo_xdp", "type": 0, "expected_attach_type": 0, "flags": 0}
+      ]
+    },
+    "unregister_zero_errno": 22,
+    "unregister_negative_errno": 22,
+    "unregister_again_errno": 2,
+    "unregister_unknown_errno": 2,
+    "next_id": 5,
+    "unregister_next_errno": 0
+  },
+  "order": {
+    "plus_first": {
+      "calls": [
+      ],
+      "open_errno": 0,
+      "warning": "",
+      "programs": [
+        {"name": "handler_exact", "section": "gobpfgo_handler", "type": 2, "expected_attach_type": 0, "flags": 0},
+        {"name": "handler_slash", "section": "gobpfgo_handler/sys_enter_getpid", "type": 2, "expected_attach_type": 0, "flags": 0},
+        {"name": "handler_other", "section": "gobpfgo_handlerx", "type": 0, "expected_attach_type": 0, "flags": 0},
+        {"name": "handler_builtin", "section": "tp/syscalls/sys_enter_getpid", "type": 5, "expected_attach_type": 0, "flags": 0},
+        {"name": "handler_xdp", "section": "gobpfgo_xdp", "type": 0, "expected_attach_type": 0, "flags": 0}
+      ]
+    }
+  },
+  "override": {
+    "registered": {
+      "calls": [
+        {"fn": "setup", "cookie": 5, "prog": "handler_builtin", "type": 2, "expected_attach_type": 0}
+      ],
+      "open_errno": 0,
+      "warning": "",
+      "programs": [
+        {"name": "handler_exact", "section": "gobpfgo_handler", "type": 0, "expected_attach_type": 0, "flags": 0},
+        {"name": "handler_slash", "section": "gobpfgo_handler/sys_enter_getpid", "type": 0, "expected_attach_type": 0, "flags": 0},
+        {"name": "handler_other", "section": "gobpfgo_handlerx", "type": 0, "expected_attach_type": 0, "flags": 0},
+        {"name": "handler_builtin", "section": "tp/syscalls/sys_enter_getpid", "type": 2, "expected_attach_type": 0, "flags": 0},
+        {"name": "handler_xdp", "section": "gobpfgo_xdp", "type": 0, "expected_attach_type": 0, "flags": 0}
+      ]
+    },
+    "unregister_errno": 0,
+    "unregistered": {
+      "calls": [
+      ],
+      "open_errno": 0,
+      "warning": "",
+      "programs": [
+        {"name": "handler_exact", "section": "gobpfgo_handler", "type": 0, "expected_attach_type": 0, "flags": 0},
+        {"name": "handler_slash", "section": "gobpfgo_handler/sys_enter_getpid", "type": 0, "expected_attach_type": 0, "flags": 0},
+        {"name": "handler_other", "section": "gobpfgo_handlerx", "type": 0, "expected_attach_type": 0, "flags": 0},
+        {"name": "handler_builtin", "section": "tp/syscalls/sys_enter_getpid", "type": 5, "expected_attach_type": 0, "flags": 0},
+        {"name": "handler_xdp", "section": "gobpfgo_xdp", "type": 0, "expected_attach_type": 0, "flags": 0}
+      ]
+    }
+  },
+  "set_type": {
+    "exact_unloaded_errno": 22,
+    "exact_set_type_errno": 0,
+    "exact_retyped_errno": 95,
+    "other_unloaded_errno": 22,
+    "other_set_type_errno": 0,
+    "other_retyped_errno": 22,
+    "builtin_unloaded_errno": 22,
+    "xdp_unloaded_errno": 95
+  },
+  "setup_prepare": {
+    "setup_devmap": {
+      "open": {
+        "calls": [
+          {"fn": "setup", "cookie": 6, "prog": "handler_xdp", "type": 6, "expected_attach_type": 37}
+        ],
+        "open_errno": 0,
+        "warning": "",
+        "programs": [
+          {"name": "handler_exact", "section": "gobpfgo_handler", "type": 0, "expected_attach_type": 0, "flags": 0},
+          {"name": "handler_slash", "section": "gobpfgo_handler/sys_enter_getpid", "type": 0, "expected_attach_type": 0, "flags": 0},
+          {"name": "handler_other", "section": "gobpfgo_handlerx", "type": 0, "expected_attach_type": 0, "flags": 0},
+          {"name": "handler_builtin", "section": "tp/syscalls/sys_enter_getpid", "type": 5, "expected_attach_type": 0, "flags": 0},
+          {"name": "handler_xdp", "section": "gobpfgo_xdp", "type": 6, "expected_attach_type": 33, "flags": 0}
+        ]
+      },
+      "opened_attach_type": 33,
+      "load": {
+        "calls": [
+        ],
+        "errno": 0,
+        "warning": ""
+      },
+      "loaded_attach_type": 33,
+      "devmap_errno": 0
+    },
+    "prepare_devmap": {
+      "open": {
+        "calls": [
+        ],
+        "open_errno": 0,
+        "warning": "",
+        "programs": [
+          {"name": "handler_exact", "section": "gobpfgo_handler", "type": 0, "expected_attach_type": 0, "flags": 0},
+          {"name": "handler_slash", "section": "gobpfgo_handler/sys_enter_getpid", "type": 0, "expected_attach_type": 0, "flags": 0},
+          {"name": "handler_other", "section": "gobpfgo_handlerx", "type": 0, "expected_attach_type": 0, "flags": 0},
+          {"name": "handler_builtin", "section": "tp/syscalls/sys_enter_getpid", "type": 5, "expected_attach_type": 0, "flags": 0},
+          {"name": "handler_xdp", "section": "gobpfgo_xdp", "type": 6, "expected_attach_type": 37, "flags": 0}
+        ]
+      },
+      "opened_attach_type": 37,
+      "load": {
+        "calls": [
+          {"fn": "prepare", "cookie": 7, "prog": "handler_xdp", "expected_attach_type": 37, "prog_flags": 0, "prog_ifindex": 0, "kern_version_set": true, "attach_btf_id": 0, "attach_prog_fd": 0, "attach_btf_obj_fd": 0, "fd_array": false, "fd_array_cnt": 0, "log_level": 0, "log_buf": false, "log_size": 0}
+        ],
+        "errno": 0,
+        "warning": ""
+      },
+      "loaded_attach_type": 37,
+      "devmap_errno": 0
+    },
+    "plain": {
+      "open": {
+        "calls": [
+        ],
+        "open_errno": 0,
+        "warning": "",
+        "programs": [
+          {"name": "handler_exact", "section": "gobpfgo_handler", "type": 0, "expected_attach_type": 0, "flags": 0},
+          {"name": "handler_slash", "section": "gobpfgo_handler/sys_enter_getpid", "type": 0, "expected_attach_type": 0, "flags": 0},
+          {"name": "handler_other", "section": "gobpfgo_handlerx", "type": 0, "expected_attach_type": 0, "flags": 0},
+          {"name": "handler_builtin", "section": "tp/syscalls/sys_enter_getpid", "type": 5, "expected_attach_type": 0, "flags": 0},
+          {"name": "handler_xdp", "section": "gobpfgo_xdp", "type": 6, "expected_attach_type": 37, "flags": 0}
+        ]
+      },
+      "opened_attach_type": 37,
+      "load": {
+        "calls": [
+        ],
+        "errno": 0,
+        "warning": ""
+      },
+      "loaded_attach_type": 37,
+      "devmap_errno": 22
+    },
+    "setup_fail": {
+      "open": {
+        "calls": [
+          {"fn": "setup", "cookie": 9, "prog": "handler_xdp", "type": 6, "expected_attach_type": 37}
+        ],
+        "open_errno": 33,
+        "warning": "prog 'handler_xdp': failed to initialize: -EDOM"
+      }
+    },
+    "prepare_fail": {
+      "open": {
+        "calls": [
+        ],
+        "open_errno": 0,
+        "warning": "",
+        "programs": [
+          {"name": "handler_exact", "section": "gobpfgo_handler", "type": 0, "expected_attach_type": 0, "flags": 0},
+          {"name": "handler_slash", "section": "gobpfgo_handler/sys_enter_getpid", "type": 0, "expected_attach_type": 0, "flags": 0},
+          {"name": "handler_other", "section": "gobpfgo_handlerx", "type": 0, "expected_attach_type": 0, "flags": 0},
+          {"name": "handler_builtin", "section": "tp/syscalls/sys_enter_getpid", "type": 5, "expected_attach_type": 0, "flags": 0},
+          {"name": "handler_xdp", "section": "gobpfgo_xdp", "type": 6, "expected_attach_type": 37, "flags": 0}
+        ]
+      },
+      "opened_attach_type": 37,
+      "load": {
+        "calls": [
+          {"fn": "prepare", "cookie": 10, "prog": "handler_xdp", "expected_attach_type": 37, "prog_flags": 0, "prog_ifindex": 0, "kern_version_set": true, "attach_btf_id": 0, "attach_prog_fd": 0, "attach_btf_obj_fd": 0, "fd_array": false, "fd_array_cnt": 0, "log_level": 0, "log_buf": false, "log_size": 0}
+        ],
+        "errno": 34,
+        "warning": "prog 'handler_xdp': failed to prepare load attributes: -ERANGE"
+      }
+    }
+  },
+  "attach": {
+    "load": {
+      "calls": [
+      ],
+      "errno": 0,
+      "warning": ""
+    },
+    "exact": {
+      "calls": [
+        {"fn": "attach", "cookie": 1, "prog": "handler_exact"}
+      ],
+      "errno": 95
+    },
+    "slash": {
+      "calls": [
+        {"fn": "attach", "cookie": 2, "prog": "handler_slash"}
+      ],
+      "errno": 0,
+      "counted": true
+    }
+  },
+  "fallback": {
+    "unregister_errno": 0,
+    "load": {
+      "calls": [
+      ],
+      "errno": 0,
+      "warning": ""
+    },
+    "unregistered": {
+      "calls": [
+      ],
+      "errno": 95
+    },
+    "register_errno": 0,
+    "registered": {
+      "calls": [
+        {"fn": "attach", "cookie": 11, "prog": "handler_other"}
+      ],
+      "errno": 0,
+      "counted": true
+    }
+  }
+}

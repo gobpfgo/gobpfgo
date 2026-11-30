@@ -55,6 +55,7 @@ BPF_OBJS := kprobe.bpf.o core.bpf.o core_kernel.bpf.o core_missing.bpf.o \
 	xdp_update.bpf.o user_ringbuf.bpf.o ringbuf_size.bpf.o map_in_map.bpf.o \
 	map_in_map_bad_inner.bpf.o live_data.bpf.o map_pin.bpf.o \
 	map_pin_mismatch.bpf.o map_attrs.bpf.o set_insns.bpf.o map_calls.bpf.o \
+	prog_handlers.bpf.o \
 	$(MIM_ERROR_OBJS) $(MA_ERROR_OBJS) $(TARGET_OBJS)
 
 # A big-endian build of kprobe.bpf.c, for the linker's refusal of

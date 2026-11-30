@@ -9,70 +9,15 @@
 package libbpf
 
 import (
-	"encoding/binary"
 	"fmt"
 
 	"github.com/gobpfgo/gobpfgo/internal/sys"
 	"golang.org/x/sys/unix"
 )
 
-// BpfProgramCloneOpts are the load settings of BpfProgramClone. A nonzero
-// field replaces the default the program or its object gives, and zero
-// keeps the default; the log fields have no default and come only from
-// here. The zero value, like nil options, loads the program with every
-// default.
-type BpfProgramCloneOpts struct {
-	// AttachProgFD is the BPF program whose function AttachBtfID names,
-	// for a freplace program or a tracing program attached to another
-	// program. The default is the descriptor BpfProgramSetAttachTarget
-	// gave the program. It cannot go with AttachBtfObjFD.
-	AttachProgFD int
-
-	// ProgFlags are the BPF_F_* load flags, such as BPF_F_SLEEPABLE, in
-	// place of the program's, which its section and BpfProgramSetFlags
-	// give.
-	ProgFlags uint32
-
-	// ProgIfindex is the network interface the program is offloaded or
-	// bound to. A program has none by default. A program loaded with one
-	// does not get the object's arena.
-	ProgIfindex uint32
-
-	// KernVersion is the kernel version code the load sends in place of
-	// the object's, which only kernels before 5.0 read.
-	KernVersion uint32
-
-	// ExpectedAttachType, AttachBtfID and AttachBtfObjFD replace the
-	// program's expected attach type, attach target BTF id and attach
-	// target BTF object after the program's section prepared the load, as
-	// BpfProgramClone describes, so they win over what that step found.
-	ExpectedAttachType BpfAttachType
-	AttachBtfID        uint32
-	AttachBtfObjFD     int
-
-	// FdArray is the array of map and BTF descriptors the program's
-	// instructions name by index, in place of the object's, and
-	// FdArrayCnt how many of its first descriptors the kernel binds to the
-	// program as maps, which only kernels with fd_array_cnt read. The
-	// count may come without an array; it then applies to the object's.
-	// An empty FdArray counts as none. When neither is set, the program
-	// gets the object's array with its arena bound, as BpfObjectLoad
-	// loads it.
-	FdArray    []int
-	FdArrayCnt uint32
-
-	// LogLevel is the verifier log level and LogBuf the buffer the kernel
-	// writes the first LogSize bytes of. LogBuf and LogSize go together:
-	// one without the other is EINVAL. At level 0 the load asks for no
-	// log; when it fails and there is a buffer, it is tried again at level
-	// 1 to write the log there. A nonzero level writes the log from the
-	// first attempt on, and a log that does not fit fails the load with
-	// the kernel's ENOSPC. The program's and the object's log settings are
-	// never used. The slice is not kept after the call.
-	LogLevel uint32
-	LogBuf   []byte
-	LogSize  uint32
-}
+// BpfProgramCloneOpts is the options type of BpfProgramClone, the load
+// settings BpfProgLoadOpts describes.
+type BpfProgramCloneOpts = BpfProgLoadOpts
 
 // BpfProgramClone loads a new instance of the program of an object that
 // BpfObjectPrepare or BpfObjectLoad prepared and returns its descriptor,
@@ -92,12 +37,31 @@ type BpfProgramCloneOpts struct {
 // attach target or expected attach type. The load gets the program's type,
 // name and flags, the object's license, kernel version and BTF, sent with
 // the records on a kernel with BTF function info, and the program's attach
-// program, attach BTF object, BTF id and expected attach type, each
-// replaced by a nonzero field of opts, which may be nil;
-// BpfProgramCloneOpts describes the fields. On a kernel with fd_array_cnt
-// the object's arena is bound to the clone through the object's fd array,
-// unless opts gives an fd array, a count or an interface. The clone binds
-// no .rodata map and neither fixes up nor keeps the verifier log.
+// program, attach BTF object, BTF id and expected attach type. opts may be
+// nil; each nonzero field of it replaces its default: AttachProgFD the
+// attach program BpfProgramSetAttachTarget gave the program, ProgFlags the
+// program's flags, KernVersion the object's kernel version, and
+// ExpectedAttachType, AttachBtfID and AttachBtfObjFD what the program has
+// once its section prepared the load, so they win over what that step
+// found. A program has no interface by default, so ProgIfindex has no
+// default to replace.
+//
+// FdArray replaces the object's fd array and FdArrayCnt is sent as it is;
+// the count may come without an array, and then applies to the object's.
+// When opts gives neither, nor an interface, the object's arena is bound to
+// the clone through the object's fd array on a kernel with fd_array_cnt,
+// as BpfObjectLoad binds it. The log comes only from opts, never from the
+// program or the object: at LogLevel 0 the load asks for no log, and when
+// it fails and LogBuf is set it is tried again at level 1 to write the log
+// there; a nonzero level writes the log from the first attempt on, and a
+// log that does not fit fails the load with the kernel's ENOSPC. The log
+// buffer is not kept after the call. The clone binds no .rodata map and
+// neither fixes up nor keeps the verifier log.
+//
+// A program a custom section handler matched has no section step; when the
+// handler has a ProgPrepareLoadFn, it runs on the clone's settings, as
+// LibbpfProgPrepareLoadFn describes, before the caller's ExpectedAttachType,
+// AttachBtfID and AttachBtfObjFD are applied again.
 //
 // BpfObjectLoad releases the kernel BTFs of an object without a MANUAL
 // program, so a later clone of a program whose instructions or attach
@@ -105,43 +69,77 @@ type BpfProgramCloneOpts struct {
 // the kernel refuses them, as in libbpf.
 //
 // It returns EINVAL for a nil program and a program whose object is
-// closed, is not prepared or failed its prepare or load; then, after the
-// section's step, whose error carries the bpf_program__clone op, for a log
-// buffer without a size or a size without a buffer, a LogSize past the end
-// of LogBuf, and an fd array shorter than FdArrayCnt or than the slots the
-// program's kernel function calls name, which the kernel would read past.
-// The load returns EINVAL with the bpf_prog_load op for a program without
-// instructions and for both an attach program and an attach BTF object,
-// from the program or from opts, and a load the kernel refuses returns its
-// errno with the bpf_prog_load op and the log the kernel wrote into
-// LogBuf, if any.
-func BpfProgramClone(p *BpfProgram, opts *BpfProgramCloneOpts) (int, error) {
+// closed, is not prepared or failed its prepare or load; then the error of
+// the section's step or of the handler's ProgPrepareLoadFn, with the
+// bpf_program__clone op; then EINVAL for a log buffer without a size or a
+// size without a buffer, a LogSize past the end of LogBuf, and an fd array
+// shorter than FdArrayCnt or than the slots the program's kernel function
+// calls name, which the kernel would read past. The load returns EINVAL
+// with the bpf_prog_load op for a program without instructions and for
+// both an attach program and an attach BTF object, from the program or
+// from opts, and a load the kernel refuses returns its errno with the
+// bpf_prog_load op and the log the kernel wrote into LogBuf, if any.
+func BpfProgramClone(p *BpfProgram, opts *BpfProgLoadOpts) (int, error) {
 	const op = "bpf_program__clone"
 
 	if err := checkClone(p); err != nil {
 		return -1, err
 	}
 	if opts == nil {
-		opts = &BpfProgramCloneOpts{}
+		opts = &BpfProgLoadOpts{}
 	}
 	if err := prepareProgLoad(p); err != nil {
 		return -1, &Error{Op: op, Errno: errnoFromError(err), Log: err.Error()}
 	}
-	if err := checkCloneLog(p, opts); err != nil {
-		return -1, err
-	}
 
 	code := cloneCode(p)
 	attr, fdArray := cloneLoadAttr(p.obj, code, opts)
-	if err := checkCloneFdArray(p, attr, code, fdArray); err != nil {
+	log := cloneLog{level: opts.LogLevel, buf: opts.LogBuf, size: opts.LogSize}
+	if h := progHandlerOf(p); h != nil && h.opts.ProgPrepareLoadFn != nil {
+		var err error
+		if fdArray, log, err = clonePrepareLoad(p, h, code, attr, fdArray, log); err != nil {
+			return -1, err
+		}
+	}
+	applyCloneOverrides(attr, opts)
+	if err := checkCloneLog(p, log); err != nil {
 		return -1, err
 	}
-	logBuf := opts.LogBuf[:opts.LogSize]
+	if err := checkLoadFdArray(op, p, attr, code, fdArray); err != nil {
+		return -1, err
+	}
+
+	attr.LogLevel = log.level
+	logBuf := log.buf[:log.size]
 	fd, err := cloneProgLoad(attr, code, append([]byte(p.obj.license), 0), logBuf, fdArray)
 	if err != nil {
 		return -1, &Error{Op: "bpf_prog_load", Errno: errnoFromError(err), Log: p.name + ": " + verifierLogString(logBuf)}
 	}
 	return fd, nil
+}
+
+// cloneLog is the verifier log level, buffer and size of a clone.
+type cloneLog struct {
+	level uint32
+	buf   []byte
+	size  uint32
+}
+
+// clonePrepareLoad runs the ProgPrepareLoadFn of p's custom handler h on
+// the settings of a clone: attr, the fd array fdArray and log. It returns
+// the fd array and log the callback left, with attr holding the rest, and
+// code and attr the program's type and instructions as the callback left
+// them, as libbpf reads them after it; a failed callback returns its
+// error with the bpf_program__clone op and, as libbpf prints nothing, no
+// message of the port's own.
+func clonePrepareLoad(p *BpfProgram, h *progHandler, code *progCode, attr *sys.ProgLoadAttr, fdArray []byte, log cloneLog) ([]byte, cloneLog, error) {
+	opts := progLoadOptsOf(attr, fdArray, log.level, log.buf, log.size)
+	if err := h.opts.ProgPrepareLoadFn(p, opts, h.opts.Cookie); err != nil {
+		return nil, log, callbackError("bpf_program__clone", err)
+	}
+	fdArray = setProgLoadAttr(attr, opts)
+	refreshProgLoadAttr(attr, code, p)
+	return fdArray, cloneLog{level: opts.LogLevel, buf: opts.LogBuf, size: opts.LogSize}, nil
 }
 
 // checkClone returns EINVAL for a clone of p before anything is resolved
@@ -166,31 +164,14 @@ func checkClone(p *BpfProgram) error {
 // checkCloneLog returns EINVAL for a clone of p with a log buffer without
 // a size or a size without a buffer, which the load refuses, and for a size
 // past the end of the buffer, which the kernel would write past.
-func checkCloneLog(p *BpfProgram, opts *BpfProgramCloneOpts) error {
+func checkCloneLog(p *BpfProgram, log cloneLog) error {
 	const op = "bpf_program__clone"
 
-	if (opts.LogBuf == nil) != (opts.LogSize == 0) {
+	if (log.buf == nil) != (log.size == 0) {
 		return &Error{Op: op, Errno: unix.EINVAL, Log: fmt.Sprintf("prog '%s': log buffer and size must go together", p.name)}
 	}
-	if uint64(opts.LogSize) > uint64(len(opts.LogBuf)) {
-		return &Error{Op: op, Errno: unix.EINVAL, Log: fmt.Sprintf("prog '%s': log size %d is past the end of the buffer", p.name, opts.LogSize)}
-	}
-	return nil
-}
-
-// checkCloneFdArray returns EINVAL for a clone of p whose fd array, as
-// fdArray holds it, is shorter than the count attr sends or than the
-// highest slot a kernel function call in code names. The kernel reads that
-// many descriptors from the array, past the end of a shorter slice.
-func checkCloneFdArray(p *BpfProgram, attr *sys.ProgLoadAttr, code *progCode, fdArray []byte) error {
-	const op = "bpf_program__clone"
-
-	n := len(fdArray) / 4
-	if uint64(attr.FdArrayCnt) > uint64(n) {
-		return &Error{Op: op, Errno: unix.EINVAL, Log: fmt.Sprintf("prog '%s': fd_array_cnt %d is past the end of the %d-descriptor array", p.name, attr.FdArrayCnt, n)}
-	}
-	if slot := maxKfuncSlot(code.insns); slot > 0 && slot >= n {
-		return &Error{Op: op, Errno: unix.EINVAL, Log: fmt.Sprintf("prog '%s': a kfunc call names fd array slot %d, past the end of the %d-descriptor array", p.name, slot, n)}
+	if uint64(log.size) > uint64(len(log.buf)) {
+		return &Error{Op: op, Errno: unix.EINVAL, Log: fmt.Sprintf("prog '%s': log size %d is past the end of the buffer", p.name, log.size)}
 	}
 	return nil
 }
@@ -226,11 +207,14 @@ func cloneCode(p *BpfProgram) *progCode {
 // which read the program after its section prepared the load, the
 // object's BTF and the records only on a kernel with BTF function info,
 // the object's fd array with its arena bound unless opts gives an array,
-// a count or an interface, the log level from opts, and every nonzero
-// field of opts in place of its default. The records it drops are dropped
-// from code too.
-func cloneLoadAttr(obj *BpfObject, code *progCode, opts *BpfProgramCloneOpts) (*sys.ProgLoadAttr, []byte) {
-	attr := progLoadAttr(obj, code, opts.LogLevel)
+// a count or an interface, and the nonzero attach program, flags and
+// kernel version of opts in place of their defaults. The records it drops
+// are dropped from code too. The log and the expected attach type, attach
+// BTF id and attach BTF object of opts are left to the caller, which
+// applies the last three after a custom handler's ProgPrepareLoadFn with
+// applyCloneOverrides.
+func cloneLoadAttr(obj *BpfObject, code *progCode, opts *BpfProgLoadOpts) (*sys.ProgLoadAttr, []byte) {
+	attr := progLoadAttr(obj, code, 0)
 	if opts.AttachProgFD != 0 {
 		attr.AttachProgFD = uint32(opts.AttachProgFD)
 	}
@@ -244,15 +228,6 @@ func cloneLoadAttr(obj *BpfObject, code *progCode, opts *BpfProgramCloneOpts) (*
 	if !featBtfFunc.supported() || obj.btfFD <= 0 {
 		dropProgBTF(attr, code)
 	}
-	if opts.ExpectedAttachType != 0 {
-		attr.ExpectedAttachType = uint32(opts.ExpectedAttachType)
-	}
-	if opts.AttachBtfID != 0 {
-		attr.AttachBtfID = opts.AttachBtfID
-	}
-	if opts.AttachBtfObjFD != 0 {
-		attr.AttachBtfObjFD = int32(opts.AttachBtfObjFD)
-	}
 
 	attr.FdArrayCnt = opts.FdArrayCnt
 	if len(opts.FdArray) != 0 {
@@ -264,6 +239,21 @@ func cloneLoadAttr(obj *BpfObject, code *progCode, opts *BpfProgramCloneOpts) (*
 	return attr, fdArrayBytes(obj)
 }
 
+// applyCloneOverrides puts the nonzero expected attach type, attach BTF id
+// and attach BTF object of opts into attr, over what the program, its
+// section and a custom handler gave.
+func applyCloneOverrides(attr *sys.ProgLoadAttr, opts *BpfProgLoadOpts) {
+	if opts.ExpectedAttachType != 0 {
+		attr.ExpectedAttachType = uint32(opts.ExpectedAttachType)
+	}
+	if opts.AttachBtfID != 0 {
+		attr.AttachBtfID = opts.AttachBtfID
+	}
+	if opts.AttachBtfObjFD != 0 {
+		attr.AttachBtfObjFD = int32(opts.AttachBtfObjFD)
+	}
+}
+
 // dropProgBTF clears the object BTF and the function and line records from
 // attr and code, for a kernel that takes no BTF function info.
 func dropProgBTF(attr *sys.ProgLoadAttr, code *progCode) {
@@ -271,16 +261,6 @@ func dropProgBTF(attr *sys.ProgLoadAttr, code *progCode) {
 	attr.FuncInfoRecSize, attr.FuncInfoCnt = 0, 0
 	attr.LineInfoRecSize, attr.LineInfoCnt = 0, 0
 	code.funcInfo, code.lineInfo = nil, nil
-}
-
-// fdsBytes returns fds as the native-endian 32-bit descriptors of an fd
-// array.
-func fdsBytes(fds []int) []byte {
-	buf := make([]byte, 0, 4*len(fds))
-	for _, fd := range fds {
-		buf = binary.NativeEndian.AppendUint32(buf, uint32(fd))
-	}
-	return buf
 }
 
 // cloneProgLoad loads code with attr and returns the new descriptor. At

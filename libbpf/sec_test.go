@@ -360,14 +360,15 @@ type secFixture struct {
 	Object    string `json:"object"`
 	OpenErrno int32  `json:"open_errno"`
 	Programs  []struct {
-		Name               string `json:"name"`
-		Section            string `json:"section"`
-		Type               uint32 `json:"type"`
-		ExpectedAttachType uint32 `json:"expected_attach_type"`
-		Sleepable          bool   `json:"sleepable"`
-		Flags              uint32 `json:"flags"`
-		Autoload           bool   `json:"autoload"`
-		LoadStrategy       uint32 `json:"load_strategy"`
+		Name                string `json:"name"`
+		Section             string `json:"section"`
+		Type                uint32 `json:"type"`
+		ExpectedAttachType  uint32 `json:"expected_attach_type"`
+		Sleepable           bool   `json:"sleepable"`
+		Flags               uint32 `json:"flags"`
+		Autoload            bool   `json:"autoload"`
+		LoadStrategy        uint32 `json:"load_strategy"`
+		UnloadedAttachErrno int32  `json:"unloaded_attach_errno"`
 	} `json:"programs"`
 }
 
@@ -394,7 +395,10 @@ func loadSecFixtureFile(t *testing.T, name string) secFixture {
 
 // TestOpenSecDefObject opens sec_def.bpf.o and compares every program's
 // section, type, expected attach type, sleepable flag, program flags,
-// autoload and load strategy with libbpf's. The object has a program for
+// autoload and load strategy with libbpf's, and the errno of the automatic
+// attach of the unloaded program: EOPNOTSUPP for a section without a
+// definition or whose definition has no automatic attach, checked before
+// the descriptor, and EINVAL for the others. The object has a program for
 // every entry of the table, targeted '+' sections, '+' and exact names with
 // more after them, which have no definition and stay BPF_PROG_TYPE_UNSPEC,
 // and sections that start with '?' or '!', whose prefix the open strips.
@@ -422,11 +426,24 @@ func TestOpenSecDefObject(t *testing.T) {
 			t.Errorf("%s in %q: autoload %v strategy %d, want %v, %d", want.Name, want.Section,
 				BpfProgramAutoload(prog), BpfProgramLoadStrategy(prog), want.Autoload, want.LoadStrategy)
 		}
+		if got := unloadedAttachErrno(prog); got != want.UnloadedAttachErrno {
+			t.Errorf("%s in %q: unloaded attach errno %d, want %d", want.Name, want.Section, got, want.UnloadedAttachErrno)
+		}
 		prog = BpfObjectNextProgram(obj, prog)
 	}
 	if prog != nil {
 		t.Fatalf("extra program %s in %q", prog.name, prog.sectionName)
 	}
+}
+
+// unloadedAttachErrno returns the errno of BpfProgramAttach on the
+// unloaded prog, 0 for a link, which it destroys.
+func unloadedAttachErrno(prog *BpfProgram) int32 {
+	link, err := BpfProgramAttach(prog)
+	if link != nil {
+		BpfLinkDestroy(link)
+	}
+	return errno32(err)
 }
 
 // TestSecDefFixtureCoversTable checks that every entry of the table is the

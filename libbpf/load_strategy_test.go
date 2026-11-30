@@ -43,8 +43,8 @@ func TestProgSectionOf(t *testing.T) {
 	for _, tt := range tests {
 		s := progSectionOf(tt.elfName)
 		def := ""
-		if s.def != nil {
-			def = s.def.sec
+		if d, ok := findSecDef(s.name); ok {
+			def = d.sec
 		}
 		if s.name != tt.name || s.strategy != tt.strategy || def != tt.def {
 			t.Errorf("%q: name %q, strategy %d, definition %q; want %q, %d, %q",

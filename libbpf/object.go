@@ -373,26 +373,48 @@ func openBytes(path string, data []byte, name string, opts *BpfObjectOpenOpts) (
 	for _, m := range maps {
 		m.obj = obj
 	}
+	setOpenOpts(obj, opts)
 	if err := initObjectPrograms(obj, stOpsMaps); err != nil {
-		closeMapFDs(maps)
-		destroyInnerMaps(maps)
+		BpfObjectClose(obj)
 		return nil, withPath(err, path)
 	}
-	setOpenOpts(obj, opts)
 	return obj, nil
 }
 
-// initObjectPrograms collects the programs of obj, the function pointers in
-// its read-only data, which go to their data maps, the programs its
-// struct_ops maps stOpsMaps refer to, and the kernel version its programs
-// are loaded with. A reference to a global __arena variable in an object
-// without an ARENA map fails, as checkArenaRelos describes.
+// initObjectPrograms collects the programs of obj, each with the object's
+// kernel log level, gives them what their sections' definitions give, as
+// initProgs describes, and then collects their relocations, the function
+// pointers in its read-only data, which go to their data maps, and the
+// programs its struct_ops maps stOpsMaps refer to. The kernel version the
+// programs are loaded with is read first. A reference to a global __arena
+// variable in an object without an ARENA map fails, as checkArenaRelos
+// describes. On failure the caller closes the object, which also closes
+// the module BTFs a ProgSetupFn's BpfProgramSetAttachTarget opened, so a
+// program the callback kept is refused by the setters and the loads.
 func initObjectPrograms(obj *BpfObject, stOpsMaps []*BpfMap) error {
 	e := obj.elf
 	programs, textShndx, err := parsePrograms(e)
 	if err != nil {
 		return err
 	}
+	kernVersion, err := objectKernVersion(e, getKernelVersion())
+	if err != nil {
+		return err
+	}
+	obj.programs = programs
+	obj.textShndx = textShndx
+	obj.kernVersion = kernVersion
+	for _, p := range programs {
+		p.obj = obj
+		p.logLevel = obj.logLevel
+	}
+	if err := initProgs(obj); err != nil {
+		return err
+	}
+	if err := collectProgramRelos(e, programs); err != nil {
+		return err
+	}
+
 	if obj.arenaShndx != 0 && obj.arenaMap == nil {
 		if err := checkArenaRelos(e, programs, obj.arenaShndx); err != nil {
 			return err
@@ -406,18 +428,7 @@ func initObjectPrograms(obj *BpfObject, stOpsMaps []*BpfMap) error {
 	if err := collectStOpsRelos(e, obj.btf, stOpsMaps, programs); err != nil {
 		return err
 	}
-	kernVersion, err := objectKernVersion(e, getKernelVersion())
-	if err != nil {
-		return err
-	}
-
-	obj.programs = programs
-	obj.textShndx = textShndx
 	obj.funcPtrs = funcPtrs
-	obj.kernVersion = kernVersion
-	for _, p := range programs {
-		p.obj = obj
-	}
 	return nil
 }
 
@@ -431,15 +442,13 @@ func openPinRootPath(opts *BpfObjectOpenOpts) *string {
 
 // setOpenOpts copies the options of opts that the load reads into obj: the
 // Kconfig text, the BtfCustomPath, whose file the load reads, and the
-// kernel log buffer and level, which every program starts with.
+// kernel log buffer and level; initObjectPrograms gives every program that
+// level.
 func setOpenOpts(obj *BpfObject, opts *BpfObjectOpenOpts) {
 	if opts == nil {
 		return
 	}
 	obj.logBuf, obj.logSize, obj.logLevel = opts.KernelLogBuf, opts.KernelLogSize, opts.KernelLogLevel
-	for _, p := range obj.programs {
-		p.logLevel = opts.KernelLogLevel
-	}
 	if opts.BtfCustomPath != nil {
 		path := *opts.BtfCustomPath
 		obj.btfCustomPath = &path
