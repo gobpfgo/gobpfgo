@@ -339,6 +339,7 @@ func (d *BtfDump) emitType(id, contID uint32) {
 				return
 			}
 			if t.NameOff == 0 {
+				prWarn("anonymous struct/union loop, id:[%d]\n", id)
 				return
 			}
 			d.emitStructFwd(id, t)

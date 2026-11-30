@@ -7,7 +7,11 @@
 
 package btf
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/gobpfgo/gobpfgo/internal/pr"
+)
 
 // coreCompatMaxLevel is the function prototype nesting limit of
 // TypesAreCompat, and coreCompatMaxDepth the number of type steps it follows
@@ -83,6 +87,7 @@ func typesAreCompat(local *Spec, localID uint32, target *Spec, targetID uint32, 
 			// The return types are compared by the next step.
 			localID, targetID = localType.SizeOrType, targetType.SizeOrType
 		default:
+			pr.Warn("unexpected kind %s relocated, local [%d], target [%d]\n", btfKindString(localType.Kind), localID, targetID)
 			return false, nil
 		}
 	}

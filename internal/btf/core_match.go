@@ -6,7 +6,11 @@
 
 package btf
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/gobpfgo/gobpfgo/internal/pr"
+)
 
 // coreMatchMaxLevel is the nesting limit of TypesMatch, counted in struct,
 // union and function prototype levels, and coreMatchMaxDepth the number of
@@ -51,11 +55,13 @@ func typesMatch(local *Spec, localID uint32, target *Spec, targetID uint32, behi
 	}
 
 	for depth := coreMatchMaxDepth; depth > 0; depth-- {
-		localType, _, err := local.skipModsTypedefs(localID)
+		// The IDs past the modifiers and typedefs name the types in the
+		// warning about a kind the match does not know.
+		localType, localSkipID, err := local.skipModsTypedefs(localID)
 		if err != nil {
 			return false, errMatchDepth
 		}
-		targetType, _, err := target.skipModsTypedefs(targetID)
+		targetType, targetSkipID, err := target.skipModsTypedefs(targetID)
 		if err != nil {
 			return false, errMatchDepth
 		}
@@ -110,6 +116,7 @@ func typesMatch(local *Spec, localID uint32, target *Spec, targetID uint32, behi
 			// The return types are matched by the next step.
 			localID, targetID = localType.SizeOrType, targetType.SizeOrType
 		default:
+			pr.Warn("unexpected kind %s relocated, local [%d], target [%d]\n", btfKindString(localType.Kind), localSkipID, targetSkipID)
 			return false, nil
 		}
 	}

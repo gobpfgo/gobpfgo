@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: perf_buffer__new, perf_buffer__free, perf_buffer__poll, perf_buffer__consume, perf_buffer__consume_buffer, perf_buffer__buffer_cnt, perf_buffer__buffer_fd, perf_buffer__buffer, perf_buffer__epoll_fd, libbpf_num_possible_cpus, parse_cpu_mask_file, parse_cpu_mask_str
+// libbpf-symbols: perf_buffer__new, perf_buffer__free, perf_buffer__free_cpu_buf, perf_buffer__poll, perf_buffer__consume, perf_buffer__consume_buffer, perf_buffer__buffer_cnt, perf_buffer__buffer_fd, perf_buffer__buffer, perf_buffer__epoll_fd, libbpf_num_possible_cpus, parse_cpu_mask_file, parse_cpu_mask_str
 
 //go:build linux && (amd64 || arm64)
 
@@ -232,11 +232,13 @@ func (pb *PerfBuffer) release() {
 }
 
 // freePerfBufferCPUBuf disables and closes the perf event and releases its
-// mapping.
+// mapping, with libbpf's warning when the mapping cannot be released.
 func freePerfBufferCPUBuf(cpuBuf *perfBufferCPUBuf) {
 	_ = unix.IoctlSetInt(cpuBuf.fd, unix.PERF_EVENT_IOC_DISABLE, 0)
 	unix.Close(cpuBuf.fd)
-	_ = mmap.Unmap(cpuBuf.base)
+	if err := mmap.Unmap(cpuBuf.base); err != nil {
+		prWarn("failed to munmap cpu_buf #%d\n", cpuBuf.cpu)
+	}
 	cpuBuf.base = nil
 	cpuBuf.data = nil
 	cpuBuf.copy = nil

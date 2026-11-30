@@ -179,6 +179,7 @@ func initKernStructOpsMember(obj *BpfObject, m *BpfMap, member *btf.Member, idx 
 			return structOpsLoadError(unix.ENOTSUP, "struct_ops init_kern %s: Cannot find member %s in kernel BTF", m.name, member.Name)
 		}
 		// The kernel lacks the member and the value leaves it zero.
+		prInfo("struct_ops %s: member %s not found in kernel, skipping it as it's set to zero\n", m.name, member.Name)
 		return nil
 	}
 	kmember := &kern.typ.Members[kidx]

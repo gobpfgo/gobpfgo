@@ -38,7 +38,7 @@ const btfModuleNameLen = 64
 
 // featModuleBTF is kernel module BTF, which the kernel reports with BTF
 // object names.
-var featModuleBTF = kernelFeature{probe: probeModuleBTF}
+var featModuleBTF = kernelFeature{desc: "module BTF support", probe: infallible(probeModuleBTF)}
 
 // probeModuleBTF reports whether the kernel names BTF objects: it loads a
 // BTF with one int type and asks for its name. Module BTF arrived together

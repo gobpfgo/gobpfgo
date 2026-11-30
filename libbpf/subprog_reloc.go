@@ -296,9 +296,9 @@ func (r *relocator) appendSubprogCode(code *progCode, subprog *BpfProgram) {
 
 // relocFuncAndLineInfo appends prog's function and line records to code, at
 // prog's offset in code. When the main program has no records of a kind, that
-// kind is left out for every part. Once the main program has records, a
-// subprogram without them is an error, because the kernel needs a function
-// record for every subprogram.
+// kind is left out for every part, with libbpf's warning. Once the main
+// program has records, a subprogram without them is an error, because the
+// kernel needs a function record for every subprogram.
 func (r *relocator) relocFuncAndLineInfo(code *progCode, prog *BpfProgram) error {
 	if r.ext == nil {
 		return nil
@@ -308,16 +308,22 @@ func (r *relocator) relocFuncAndLineInfo(code *progCode, prog *BpfProgram) error
 
 	if isMain || code.funcInfo != nil {
 		recs := programFuncInfo(r.ext, prog, subInsnOff)
-		if recs == nil && code.funcInfo != nil {
+		switch {
+		case recs == nil && code.funcInfo != nil:
 			return fmt.Errorf("prog '%s': missing .BTF.ext function info", prog.name)
+		case recs == nil:
+			prWarn("prog '%s': missing .BTF.ext function info for the main program, skipping all of .BTF.ext func info.\n", prog.name)
 		}
 		code.funcInfo = append(code.funcInfo, recs...)
 	}
 
 	if isMain || code.lineInfo != nil {
 		recs := programLineInfo(r.ext, prog, subInsnOff)
-		if recs == nil && code.lineInfo != nil {
+		switch {
+		case recs == nil && code.lineInfo != nil:
 			return fmt.Errorf("prog '%s': missing .BTF.ext line info", prog.name)
+		case recs == nil:
+			prWarn("prog '%s': missing .BTF.ext line info for the main program, skipping all of .BTF.ext line info.\n", prog.name)
 		}
 		code.lineInfo = append(code.lineInfo, recs...)
 	}

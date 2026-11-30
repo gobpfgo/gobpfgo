@@ -343,6 +343,8 @@ func setKcfgValueStr(ext *externDesc, data []byte, value string) error {
 
 	str := value[1 : len(value)-1]
 	if len(str) >= ext.kcfg.sz {
+		prWarn("extern (kcfg) '%s': long string '%s' of (%d bytes) truncated to %d bytes\n",
+			ext.name, value, len(str), ext.kcfg.sz-1)
 		str = str[:ext.kcfg.sz-1]
 	}
 	val := data[ext.kcfg.dataOff:]

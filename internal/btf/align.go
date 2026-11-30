@@ -5,7 +5,11 @@
 
 package btf
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/gobpfgo/gobpfgo/internal/pr"
+)
 
 // AlignOf returns the natural alignment of a type in bytes, matching the C
 // library's btf__align_of on a 64-bit target.
@@ -56,6 +60,7 @@ func (s *Spec) AlignOf(id uint32) (int, error) {
 		}
 		return maxAlign, nil
 	default:
+		pr.Warn("unsupported BTF_KIND:%d\n", t.Kind)
 		return 0, fmt.Errorf("btf: type %d has no alignment for kind %v", id, t.Kind)
 	}
 }

@@ -357,7 +357,7 @@ func openBytes(path string, data []byte, name string, opts *BpfObjectOpenOpts) (
 	if e.Machine != elf.EM_BPF {
 		return nil, openError(path, fmt.Errorf("machine %v is not EM_BPF", e.Machine))
 	}
-	if err := checkObjectBTFSections(e); err != nil {
+	if err := walkObjectSections(e); err != nil {
 		return nil, withPath(err, path)
 	}
 	if len(e.BTF) == 0 {
@@ -555,31 +555,6 @@ func withPath(err error, path string) error {
 		return e
 	}
 	return openError(path, err)
-}
-
-// checkObjectBTFSections refuses an object whose .BTF or .BTF.ext section
-// is not SHT_PROGBITS with LIBBPF_ERRNO__FORMAT, as libbpf's
-// bpf_object__elf_collect does, the first such section in section order.
-// A section of the SHT_STRTAB or SHT_LLVM_ADDRSIG type, which libbpf skips
-// before it looks at the name, is not refused. The open does not check
-// .BTF.base, which libbpf's open ignores; BtfParse does, as
-// btf_find_elf_sections does.
-func checkObjectBTFSections(e *elf.Object) error {
-	for _, sec := range e.Sections {
-		if sec.Name != ".BTF" && sec.Name != ".BTF.ext" {
-			continue
-		}
-		switch sec.Type {
-		case elf.SHT_PROGBITS, elf.SHT_STRTAB, elf.SHT_LLVM_ADDRSIG:
-			continue
-		}
-		return &Error{
-			Op:    "bpf_object__open",
-			Errno: libbpfErrnoFormat,
-			Log:   fmt.Sprintf("unexpected section type (%d) of section(%d, %s)", uint32(sec.Type), sec.Index, sec.Name),
-		}
-	}
-	return nil
 }
 
 // openError wraps a parse failure in the public Error type. The current parser

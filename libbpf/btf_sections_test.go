@@ -15,33 +15,61 @@ import (
 	"testing"
 )
 
+// Offsets of the 32-bit sh_type and sh_info fields in an ELF64 section
+// header, and of the 64-bit sh_entsize, whose low half a 32-bit write sets
+// in a little-endian object.
+const (
+	shTypeOff    = 4
+	shInfoOff    = 44
+	shEntsizeOff = 56
+)
+
 // withSectionType returns a copy of the 64-bit ELF image data whose first
 // section named name has the section header type typ, and the section's
 // index. Nothing else changes, so the section keeps its offset and size.
 func withSectionType(t *testing.T, data []byte, name string, typ elf.SectionType) ([]byte, int) {
+	t.Helper()
+	return withSectionHeaderWord(t, data, name, shTypeOff, uint32(typ))
+}
+
+// withSectionInfo returns a copy of the 64-bit ELF image data whose first
+// section named name has the sh_info info, and the section's index.
+func withSectionInfo(t *testing.T, data []byte, name string, info uint32) ([]byte, int) {
+	t.Helper()
+	return withSectionHeaderWord(t, data, name, shInfoOff, info)
+}
+
+// withSectionHeaderWord returns a copy of the 64-bit ELF image data whose
+// first section named name has value in the 32-bit section header field at
+// fieldOff, and the section's index.
+func withSectionHeaderWord(t *testing.T, data []byte, name string, fieldOff uint64, value uint32) ([]byte, int) {
 	t.Helper()
 
 	f, err := elf.NewFile(bytes.NewReader(data))
 	if err != nil {
 		t.Fatalf("parse ELF: %v", err)
 	}
-	idx := -1
-	for i, s := range f.Sections {
-		if s.Name == name {
-			idx = i
-			break
-		}
-	}
-	if idx < 0 {
-		t.Fatalf("no %s section", name)
-	}
-	// e_shoff and e_shentsize of the ELF64 header, and sh_type at offset 4
-	// of a section header.
+	idx := debugElfSectionIndex(t, f, name)
+	// e_shoff and e_shentsize of the ELF64 header.
 	shoff := f.ByteOrder.Uint64(data[0x28:])
 	shentsize := uint64(f.ByteOrder.Uint16(data[0x3a:]))
 	out := bytes.Clone(data)
-	f.ByteOrder.PutUint32(out[shoff+uint64(idx)*shentsize+4:], uint32(typ))
+	f.ByteOrder.PutUint32(out[shoff+uint64(idx)*shentsize+fieldOff:], value)
 	return out, idx
+}
+
+// debugElfSectionIndex returns the index of the first section of f named
+// name.
+func debugElfSectionIndex(t *testing.T, f *elf.File, name string) int {
+	t.Helper()
+
+	for i, s := range f.Sections {
+		if s.Name == name {
+			return i
+		}
+	}
+	t.Fatalf("no %s section", name)
+	return -1
 }
 
 // writeTemp writes data to name in a new temporary directory and returns
