@@ -219,15 +219,11 @@ a CPU is full, the kernel drops the record and counts it; once there is room
 again, it writes a lost record, `PERF_RECORD_LOST`, holding the count, before
 the next sample from that CPU. The reader passes the count to `lost`, so the
 report comes late, with the first record after the gap. On 6.18, with a ring
-of one page and 100 opens before the first read, libbpf in C read 46 samples
-and, after one more open, reported 54 lost and read the 47th sample.
-
-:::caution[A bug in this version]
-On 6.18, in the same test, the gobpfgo perf reader read the 46 samples but
-did not handle the lost record: it expects 32 bytes where the kernel writes
-24, so the read after the gap failed with `EINVAL` and `lost` was not called.
+of one page and 100 opens before the first read, libbpf in C and gobpfgo both
+read 46 samples and, after one more open, reported 54 lost and read the 47th
+sample. The lost record is 24 bytes, the header, the event ID and the count;
+a kernel that appends a sample ID writes 32, which the reader also accepts.
 The example never fills its rings, so its lost count is 0.
-:::
 
 **Backpressure.** The kernel never waits for the reader: when Go falls
 behind, the program loses events, whichever buffer it uses. Size the ring for
