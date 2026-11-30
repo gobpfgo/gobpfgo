@@ -7,14 +7,15 @@ package bpf
 
 import "github.com/gobpfgo/gobpfgo/libbpf"
 
-// Link is an attached program, returned by the Program attach methods or by
+// Link is an attached program or struct_ops map, returned by the Program
+// attach methods, by Map.AttachStructOps and Map.AttachCgroupOpts, or by
 // OpenLink.
 //
 // The Link owns the core link and is independent of the Object: closing the
 // Object neither detaches nor destroys it, and the kernel keeps the attached
 // program alive. The caller must call Destroy, which detaches the program
 // and releases the link. Methods with an error result return the core
-// *libbpf.Error unchanged; only UpdateProgram adds ErrClosed.
+// *libbpf.Error unchanged; only UpdateProgram and UpdateMap add ErrClosed.
 type Link struct {
 	link *libbpf.BpfLink
 }
@@ -81,6 +82,22 @@ func (l *Link) UpdateProgram(p *Program) error {
 		return ErrClosed
 	}
 	return libbpf.BpfLinkUpdateProgram(l.live(), p.live())
+}
+
+// UpdateMap points the link at the loaded struct_ops map m, which then
+// serves what the link's map served. The link must be the BPF link of a
+// struct_ops map, from Map.AttachStructOps or Map.AttachCgroupOpts on a
+// map with BPF_F_LINK, and the kernel takes only a map of the same
+// struct_ops type with BPF_F_LINK. It returns ErrClosed when m's Object is
+// closed and the core *libbpf.Error otherwise: EINVAL before any system
+// call for a map that is not struct_ops or has no descriptor and for a link
+// that is no struct_ops link, and the kernel's errno for a refused update.
+// The Link does not keep m or its Object. See libbpf.BpfLinkUpdateMap.
+func (l *Link) UpdateMap(m *Map) error {
+	if m.isClosed() {
+		return ErrClosed
+	}
+	return libbpf.BpfLinkUpdateMap(l.live(), m.live())
 }
 
 // Detach detaches the program and releases the link's descriptors. The Link
