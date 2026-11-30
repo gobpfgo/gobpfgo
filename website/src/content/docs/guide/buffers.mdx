@@ -335,9 +335,9 @@ gobpfgo tests use it.
 - **User ring buffer:** Linux 6.1. The kfunc `bpf_dynptr_size` needs 6.4.
 
 The minimums for amd64 and arm64 are in [Kernel
-support](/gobpfgo/reference/kernel-support/).
+support](/reference/kernel-support/).
 To check a map type on the running kernel, probe it, as the [production
-chapter](/gobpfgo/guide/production/#feature-probes-and-kernel-support) shows.
+chapter](/guide/production/#feature-probes-and-kernel-support) shows.
 
 ## Which one to use
 
@@ -373,7 +373,7 @@ has no padding, and the `_Static_assert` stops the build if it is ever not
 **The maps.** `events` is a 256 KiB ring buffer, room for 3276 of these
 records, 80 bytes each with the header, when none is read. `perf_events` leaves `max_entries` out, so the loader gives it
 one slot per possible CPU. `target_tgid` is a `.rodata` constant, as in the
-[maps chapter](/gobpfgo/guide/maps/#global-data), that Go sets to its own
+[maps chapter](/guide/maps/#global-data), that Go sets to its own
 process ID before the load, so both programs send only the Go program's
 opens.
 
@@ -478,5 +478,5 @@ pinning and testing.
 <LinkCard
 	title="Production"
 	description="Run a tool for real: capabilities, verifier logs and errors, destruction order, pinning across processes, feature probes, testing and performance."
-	href="/gobpfgo/guide/production/"
+	href="/guide/production/"
 />

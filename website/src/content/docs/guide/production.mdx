@@ -51,7 +51,7 @@ filters, which tracing tools do not use. On the 6.18 host this manual uses,
 it is 2.
 
 The capabilities cover the `bpf()` calls, not the files a tool reads on the
-way. On 6.18, the [buffers chapter](/gobpfgo/guide/buffers/)'s program,
+way. On 6.18, the [buffers chapter](/guide/buffers/)'s program,
 built as a normal user's binary and given file capabilities with `setcap`,
 ran as follows:
 
@@ -137,7 +137,7 @@ processed 53 insns (limit 1000000) max_states_per_insn 0 total_states 3 peak_sta
 
 The log starts with the program's name and holds 71 lines here. Read it from
 the bottom up, as [Your first
-program](/gobpfgo/start/first-program/#a-verifier-log-in-the-error) shows: the
+program](/start/first-program/#a-verifier-log-in-the-error) shows: the
 summary line comes last, the reason just above it, and above that each
 instruction the verifier walked, with its source line and the registers'
 state. The errno says what kind of failure it was: `EACCES` for a program the
@@ -205,7 +205,7 @@ So release in this order: destroy the links, so the programs stop running;
 close the readers; close the object. With `defer`, which runs in reverse,
 register them in the opposite order: the object's `Close` right after the
 open, the readers' `Close` after they are made, each link's `Destroy` after
-its attach. The [buffers example](/gobpfgo/guide/buffers/#the-go-program) does
+its attach. The [buffers example](/guide/buffers/#the-go-program) does
 exactly that.
 
 When the process exits, however it exits, the kernel closes its descriptors:
@@ -225,7 +225,7 @@ with `signal.NotifyContext`, and returns from `main` normally.
 
 A **pin** is a file on **bpffs**, the BPF file system, usually mounted at
 `/sys/fs/bpf`, that holds a reference to a map, a program or a link, as the
-[maps chapter](/gobpfgo/guide/maps/#pinning) introduced. A pinned object
+[maps chapter](/guide/maps/#pinning) introduced. A pinned object
 outlives the process that pinned it, and another process opens it by path.
 `ls` lists pins, and `rm` removes one; removing the pin drops its reference.
 
@@ -493,7 +493,7 @@ off the programs whose feature is missing, before `Load`.
 The minimum kernel for each feature, on amd64 and arm64, the kernel
 configuration a tool needs, such as BTF and a mounted bpffs, and the kernels
 gobpfgo is tested on are in [Kernel
-support](/gobpfgo/reference/kernel-support/).
+support](/reference/kernel-support/).
 Distribution kernels often backport BPF features, which is another reason to
 probe rather than compare version numbers.
 
@@ -514,7 +514,7 @@ modules it reads:
 In this version, an object with CO-RE relocations makes the loader read and
 parse the BTF of every module the list allows, at every load. On 6.18, with
 131 modules that have BTF, the median load of the [CO-RE
-chapter](/gobpfgo/guide/core-and-btf/)'s object, over seven runs, took 18.5
+chapter](/guide/core-and-btf/)'s object, over seven runs, took 18.5
 ms with the default and 9.9 ms with an empty allowlist. A tool whose types
 and functions are all in vmlinux can pass `[]string{}` and load faster; a
 tool that needs one module names that module. The list also keeps the loader
@@ -564,13 +564,13 @@ embeds them.
 place, and read once; a perf buffer record is built on the stack and copied
 into the ring. A ring buffer shares one lock and one memory area among all
 CPUs; a perf buffer has a ring per CPU, `pageCnt` pages each, used or not.
-The [buffers chapter](/gobpfgo/guide/buffers/#sizes-limits-and-lost-records)
+The [buffers chapter](/guide/buffers/#sizes-limits-and-lost-records)
 covers their sizes and how each loses records.
 
 **Count per CPU on busy paths.** An `__atomic_fetch_add` on one counter makes
 every CPU that runs the program write the same cache line. A per-CPU array or
 hash gives each CPU its own value, with no atomic operation, and Go adds them
-up when it reads, as the [maps chapter](/gobpfgo/guide/maps/#when-a-map-exists)
+up when it reads, as the [maps chapter](/guide/maps/#when-a-map-exists)
 describes.
 
 **Read maps with few system calls.** Each `Lookup`, `Update` and `NextKey`
@@ -601,5 +601,5 @@ packages.
 <LinkCard
 	title="API reference"
 	description="The bpf layer and the libbpf core, type by type."
-	href="/gobpfgo/reference/api/"
+	href="/reference/api/"
 />

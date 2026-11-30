@@ -55,7 +55,7 @@ map replaces an operations table with BPF programs.
 
 The table lists, for each hook, what fires it, what `ctx` points to, whether
 it needs kernel BTF, and the oldest kernel where gobpfgo uses it, from
-[Kernel support](/gobpfgo/reference/kernel-support/), which has the details
+[Kernel support](/reference/kernel-support/), which has the details
 and the kernel configuration.
 
 | Hook | Fires when | Context | BTF | amd64 | arm64 |
@@ -158,7 +158,7 @@ step04: bpf_object__load: no such process: prog 'fentry_openat2': failed to find
 ```
 
 A kernel built without BTF fails the same load with the same errno, `ESRCH`.
-[Install](/gobpfgo/start/install/#check-your-kernel) shows how to check for
+[Install](/start/install/#check-your-kernel) shows how to check for
 `/sys/kernel/btf/vmlinux`.
 
 <Steps>
@@ -308,12 +308,12 @@ open on `cgroupFD`, such as a directory under `/sys/fs/cgroup`.
 
 No chapter of this guide covers LSM, XDP, tc or cgroup programs. Reading
 kernel structs such as the `struct file` an LSM program receives is the
-subject of [CO-RE and BTF](/gobpfgo/guide/core-and-btf/). The attach calls
+subject of [CO-RE and BTF](/guide/core-and-btf/). The attach calls
 are documented in the `bpf` package, which `go doc
 github.com/gobpfgo/gobpfgo/bpf Program` lists and the [API
-reference](/gobpfgo/reference/api/#attach) indexes, and the minimum kernels
+reference](/reference/api/#attach) indexes, and the minimum kernels
 are in the table above and on the [support
-page](/gobpfgo/reference/kernel-support/).
+page](/reference/kernel-support/).
 
 ## Next
 
@@ -323,5 +323,5 @@ map types, how to declare them, and how Go reads and writes them.
 <LinkCard
 	title="Maps"
 	description="Map declarations and types, flags, global data and pinning, with a config map that Go writes before the program runs."
-	href="/gobpfgo/guide/maps/"
+	href="/guide/maps/"
 />

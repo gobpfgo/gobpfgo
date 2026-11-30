@@ -1,6 +1,6 @@
 # gobpfgo examples
 
-The tutorial programs of the [gobpfgo manual](https://gobpfgo.github.io/gobpfgo/).
+The tutorial programs of the [gobpfgo manual](https://gobpfgo.com/).
 Each step is a directory under [`tutorial/`](tutorial) with a BPF program in
 C, a `*.bpf.c` file that clang compiles, and a Go program, `main.go`, that
 loads the compiled object with gobpfgo. The manual embeds these files, so
@@ -8,22 +8,22 @@ they are built and run before a page shows them.
 
 | Step | What it does | Chapter |
 |---|---|---|
-| [`step01`](tutorial/step01) | Counts `openat(2)` calls with a tracepoint program and an array map; `core/` is the same program on the `libbpf` core. | [Your first program](https://gobpfgo.github.io/gobpfgo/start/first-program/), [The two layers](https://gobpfgo.github.io/gobpfgo/guide/two-layers/) |
-| [`step02-tracepoint`](tutorial/step02-tracepoint) | Counts opens per file name in a hash map. | [Tracepoints](https://gobpfgo.github.io/gobpfgo/guide/tracepoints/) |
-| [`step03-kprobe`](tutorial/step03-kprobe) | A kprobe and a kretprobe on `do_sys_openat2`. | [kprobes](https://gobpfgo.github.io/gobpfgo/guide/kprobes/) |
-| [`step04-fentry`](tutorial/step04-fentry) | An fentry program on the same function. | [Choosing a hook](https://gobpfgo.github.io/gobpfgo/guide/hooks/) |
-| [`step05-maps`](tutorial/step05-maps) | A config map that Go writes before the program runs. | [Maps](https://gobpfgo.github.io/gobpfgo/guide/maps/) |
-| [`step06-helpers`](tutorial/step06-helpers) | Opens and times per process name, with helpers. | [Helpers](https://gobpfgo.github.io/gobpfgo/guide/helpers/) |
-| [`step07-core`](tutorial/step07-core) | Opens per user ID, read through CO-RE. | [CO-RE and BTF](https://gobpfgo.github.io/gobpfgo/guide/core-and-btf/) |
-| [`step08-buffers`](tutorial/step08-buffers) | One record per open, through a ring buffer and a perf buffer. | [Buffers](https://gobpfgo.github.io/gobpfgo/guide/buffers/) |
-| [`step09-production`](tutorial/step09-production) | A pinned map and link that outlive the process that made them. | [Production](https://gobpfgo.github.io/gobpfgo/guide/production/) |
+| [`step01`](tutorial/step01) | Counts `openat(2)` calls with a tracepoint program and an array map; `core/` is the same program on the `libbpf` core. | [Your first program](https://gobpfgo.com/start/first-program/), [The two layers](https://gobpfgo.com/guide/two-layers/) |
+| [`step02-tracepoint`](tutorial/step02-tracepoint) | Counts opens per file name in a hash map. | [Tracepoints](https://gobpfgo.com/guide/tracepoints/) |
+| [`step03-kprobe`](tutorial/step03-kprobe) | A kprobe and a kretprobe on `do_sys_openat2`. | [kprobes](https://gobpfgo.com/guide/kprobes/) |
+| [`step04-fentry`](tutorial/step04-fentry) | An fentry program on the same function. | [Choosing a hook](https://gobpfgo.com/guide/hooks/) |
+| [`step05-maps`](tutorial/step05-maps) | A config map that Go writes before the program runs. | [Maps](https://gobpfgo.com/guide/maps/) |
+| [`step06-helpers`](tutorial/step06-helpers) | Opens and times per process name, with helpers. | [Helpers](https://gobpfgo.com/guide/helpers/) |
+| [`step07-core`](tutorial/step07-core) | Opens per user ID, read through CO-RE. | [CO-RE and BTF](https://gobpfgo.com/guide/core-and-btf/) |
+| [`step08-buffers`](tutorial/step08-buffers) | One record per open, through a ring buffer and a perf buffer. | [Buffers](https://gobpfgo.com/guide/buffers/) |
+| [`step09-production`](tutorial/step09-production) | A pinned map and link that outlive the process that made them. | [Production](https://gobpfgo.com/guide/production/) |
 
 ## What you need
 
 - Linux 5.10 or newer, on amd64 or arm64, and root to run the steps.
   `step04-fentry` and `step07-core` use fentry, which needs kernel BTF, and
   on arm64 Linux 6.0. The manual's [kernel
-  support](https://gobpfgo.github.io/gobpfgo/reference/kernel-support/) page
+  support](https://gobpfgo.com/reference/kernel-support/) page
   lists the minimums.
 - Go 1.27 or newer.
 - To build the BPF objects: `make`, clang with the BPF target, the libbpf
@@ -90,7 +90,7 @@ sudo env PATH="$PATH" go run .
 `step01`'s core version runs from `tutorial/step01` with
 `sudo env PATH="$PATH" go run ./core`. Instead of root, a built binary can be
 given capabilities, as the manual's [production
-chapter](https://gobpfgo.github.io/gobpfgo/guide/production/#privileges)
+chapter](https://gobpfgo.com/guide/production/#privileges)
 describes.
 
 ## step09 and its pins
