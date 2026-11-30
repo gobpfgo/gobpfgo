@@ -74,6 +74,27 @@
     "set_inner_errno": 0,
     "placeholders_after_set": 0
   },
+  "slots": {
+    "object": "map_slots.bpf.o",
+    "load_errno": 0,
+    "outer_array": [{"lookup_errno": 0, "is_target": true}],
+    "inner_write_errno": 0,
+    "inner_value": 17185,
+    "jump_table": [{"lookup_errno": 0, "is_target": true}, {"lookup_errno": 2, "is_target": false}, {"lookup_errno": 0, "is_target": true}]
+  },
+  "manual": {
+    "object": "map_slots_manual.bpf.o",
+    "load_errno": 22,
+    "load_warning": "map 'jump_table': slot [0] prog 'slot_target' is MANUAL but not loaded",
+    "prepared_load_errno": 0,
+    "jump_table": [{"lookup_errno": 0, "is_target": true}, {"lookup_errno": 2, "is_target": false}, {"lookup_errno": 0, "is_target": true}]
+  },
+  "slot_failures": {
+    "disabled_target": {"load_errno": 9, "load_warning": "map 'jump_table': failed to initialize slot [0] to prog 'slot_target' fd=-2: -EBADF"},
+    "uncreated_jump_table": {"load_errno": 22},
+    "uncreated_inner": {"load_errno": 22}
+  },
+  "relaxed": {"object": "map_slots_err_unknown.bpf.o", "open_errno": 0, "def": {"name": "refused", "type": 2, "key_size": 4, "value_size": 4, "max_entries": 1, "map_flags": 0, "btf_key_type_id": 8, "btf_value_type_id": 8, "autocreate": true}},
   "errors": [
     {"object": "map_in_map_err_not_last.bpf.o", "open_errno": 22, "open_warning": "map 'refused': 'values' member should be last."},
     {"object": "map_in_map_err_hash.bpf.o", "open_errno": 95, "open_warning": "map 'refused': should be map-in-map or prog-array."},
@@ -84,6 +105,14 @@
     {"object": "map_in_map_err_prog_struct.bpf.o", "open_errno": 22, "open_warning": "map 'refused': prog-array value def is of unexpected kind struct."},
     {"object": "map_in_map_err_nested.bpf.o", "open_errno": 95, "open_warning": "map 'refused.inner': multi-level inner maps not supported."},
     {"object": "map_in_map_err_inner_untyped.bpf.o", "open_errno": 22, "open_warning": "map 'refused.inner': map type isn't specified."},
-    {"object": "map_in_map_err_inner_pinned.bpf.o", "open_errno": 22, "open_warning": "map 'refused.inner': inner def can't be pinned."}
+    {"object": "map_in_map_err_inner_pinned.bpf.o", "open_errno": 22, "open_warning": "map 'refused.inner': inner def can't be pinned."},
+    {"object": "map_slots_err_unknown.bpf.o", "open_errno": 95, "open_warning": "map 'refused': unknown field 'unknown'."},
+    {"object": "map_slots_err_inner_unknown.bpf.o", "open_errno": 95, "open_warning": "map 'refused.inner': unknown field 'unknown'."},
+    {"object": "map_slots_err_array_values.bpf.o", "open_errno": 95, "open_warning": "map 'refused': should be map-in-map or prog-array."},
+    {"object": "map_slots_err_key_conflict.bpf.o", "open_errno": 22, "open_warning": "map 'refused': conflicting key size 4 != 8."},
+    {"object": "map_slots_err_mim_prog.bpf.o", "open_errno": 4005, "open_warning": ".maps relo #0: 'not_a_map' isn't a BTF-defined map"},
+    {"object": "map_slots_err_mim_data.bpf.o", "open_errno": 4005, "open_warning": ".maps relo #0: 'not_a_map' isn't a BTF-defined map"},
+    {"object": "map_slots_err_hash_key.bpf.o", "open_errno": 22, "open_warning": ".maps relo #0: hash-of-maps 'refused' should have key size 4."},
+    {"object": "map_slots_err_prog_subprog.bpf.o", "open_errno": 3, "open_warning": ".maps relo #0: 'subprog' isn't a valid program reference"}
   ]
 }

@@ -18,12 +18,26 @@
 #define MIM_OBJECT "map_in_map.bpf.o"
 #define MIM_BAD_INNER_OBJECT "map_in_map_bad_inner.bpf.o"
 
+/* The objects whose .maps definitions initialize slots, the one whose
+ * program array names a MANUAL program, and the one with a member libbpf
+ * does not know, which relaxed_maps opens.
+ */
+#define SLOTS_OBJECT "map_slots.bpf.o"
+#define SLOTS_MANUAL_OBJECT "map_slots_manual.bpf.o"
+#define SLOTS_RELAXED_OBJECT "map_slots_err_unknown.bpf.o"
+#define SLOTS_JUMP_TABLE_SLOTS 3
+
 /* The values the inner maps hold for read_inner to copy into result. */
 #define MIM_ARRAY_VALUE 0x1234
 #define MIM_HASH_VALUE 0x5678
 #define MIM_SET_VALUE 0x9abc
 
-/* The objects whose map definitions libbpf refuses at open. */
+/* The value written through slot 0 of outer_array into inner_array. */
+#define SLOTS_INNER_VALUE 0x4321
+
+/* The objects whose map definitions or .maps slot initializers libbpf
+ * refuses at open.
+ */
 static const char *const mim_errors[] = {
 	"map_in_map_err_not_last.bpf.o",
 	"map_in_map_err_hash.bpf.o",
@@ -35,6 +49,14 @@ static const char *const mim_errors[] = {
 	"map_in_map_err_nested.bpf.o",
 	"map_in_map_err_inner_untyped.bpf.o",
 	"map_in_map_err_inner_pinned.bpf.o",
+	"map_slots_err_unknown.bpf.o",
+	"map_slots_err_inner_unknown.bpf.o",
+	"map_slots_err_array_values.bpf.o",
+	"map_slots_err_key_conflict.bpf.o",
+	"map_slots_err_mim_prog.bpf.o",
+	"map_slots_err_mim_data.bpf.o",
+	"map_slots_err_hash_key.bpf.o",
+	"map_slots_err_prog_subprog.bpf.o",
 };
 
 /* op_errno turns a libbpf return value into a positive errno, 0 for success. */
@@ -400,6 +422,204 @@ static int failed_json(struct json *j, const char *dir) {
 	return 0;
 }
 
+/* map_fd_id returns the kernel id of the map descriptor fd, or 0. */
+static __u32 map_fd_id(int fd) {
+	struct bpf_map_info info = {};
+	__u32 len                = sizeof(info);
+
+	return bpf_map_get_info_by_fd(fd, &info, &len) ? 0 : info.id;
+}
+
+/* prog_fd_id returns the kernel id of the program descriptor fd, or 0. */
+static __u32 prog_fd_id(int fd) {
+	struct bpf_prog_info info = {};
+	__u32 len                 = sizeof(info);
+
+	return bpf_prog_get_info_by_fd(fd, &info, &len) ? 0 : info.id;
+}
+
+/*
+ * slots_lookup_json prints, for each of the first n slots of map, the
+ * errno of its lookup and whether it holds the map or program of kernel id
+ * id.
+ */
+static void slots_lookup_json(struct json *j, const char *key, struct bpf_map *map, __u32 n, __u32 id) {
+	__u32 slot, got;
+	int err;
+
+	json_arr_begin_compact(j, key);
+	for (slot = 0; slot < n; slot++) {
+		got = 0;
+		err = bpf_map__lookup_elem(map, &slot, sizeof(slot), &got, sizeof(got), 0);
+		json_obj_begin_compact(j, NULL);
+		json_s32(j, "lookup_errno", op_errno(err));
+		json_bool(j, "is_target", !err && got == id);
+		json_obj_end(j);
+	}
+	json_arr_end(j);
+}
+
+/*
+ * through_slot_json writes SLOTS_INNER_VALUE into element 0 of the map in
+ * slot 0 of outer, through a descriptor of its id, and prints the errno of
+ * the write and what element 0 of inner then holds.
+ */
+static void through_slot_json(struct json *j, struct bpf_map *outer, struct bpf_map *inner) {
+	__u32 key = 0, id = 0, value = SLOTS_INNER_VALUE, got = 0;
+	int fd, err;
+
+	err = bpf_map__lookup_elem(outer, &key, sizeof(key), &id, sizeof(id), 0);
+	if (!err) {
+		fd  = bpf_map_get_fd_by_id(id);
+		err = fd < 0 ? -errno : 0;
+		if (!err) {
+			err = bpf_map_update_elem(fd, &key, &value, 0) ? -errno : 0;
+			close(fd);
+		}
+	}
+	json_s32(j, "inner_write_errno", op_errno(err));
+	if (!err && bpf_map__lookup_elem(inner, &key, sizeof(key), &got, sizeof(got), 0))
+		got = 0;
+	json_u32(j, "inner_value", got);
+}
+
+/*
+ * slots_json loads map_slots.bpf.o and prints the slots libbpf filled:
+ * slot 0 of outer_array, which holds inner_array, a write through it, and
+ * the slots of jump_table, of which 0 and 2 hold slot_target.
+ */
+static int slots_json(struct json *j, const char *dir) {
+	struct bpf_map *outer, *inner, *jump_table;
+	struct bpf_program *target;
+	struct bpf_object *obj;
+	int open_errno, err;
+
+	obj = open_object(dir, SLOTS_OBJECT, &open_errno);
+	if (!obj)
+		return -open_errno;
+	outer      = bpf_object__find_map_by_name(obj, "outer_array");
+	inner      = bpf_object__find_map_by_name(obj, "inner_array");
+	jump_table = bpf_object__find_map_by_name(obj, "jump_table");
+	target     = bpf_object__find_program_by_name(obj, "slot_target");
+
+	json_obj_begin(j, "slots");
+	json_str(j, "object", SLOTS_OBJECT);
+	err = bpf_object__load(obj);
+	json_s32(j, "load_errno", op_errno(err));
+	if (!err) {
+		slots_lookup_json(j, "outer_array", outer, 1, map_fd_id(bpf_map__fd(inner)));
+		through_slot_json(j, outer, inner);
+		slots_lookup_json(j, "jump_table", jump_table, SLOTS_JUMP_TABLE_SLOTS, prog_fd_id(bpf_program__fd(target)));
+	}
+	json_obj_end(j);
+	bpf_object__close(obj);
+	return err;
+}
+
+/*
+ * relaxed_json opens the object with a map definition member libbpf does
+ * not know with relaxed_maps and prints the open errno and the map's
+ * definition.
+ */
+static void relaxed_json(struct json *j, const char *dir) {
+	LIBBPF_OPTS(bpf_object_open_opts, opts, .relaxed_maps = true);
+	char path[PATH_MAX];
+	struct bpf_object *obj;
+
+	snprintf(path, sizeof(path), "%s/%s", dir, SLOTS_RELAXED_OBJECT);
+	obj = bpf_object__open_file(path, &opts);
+	json_obj_begin_compact(j, "relaxed");
+	json_str(j, "object", SLOTS_RELAXED_OBJECT);
+	json_s32(j, "open_errno", (int32_t)-libbpf_get_error(obj));
+	if (!libbpf_get_error(obj))
+		map_def_json(j, "def", bpf_object__find_map_by_name(obj, "refused"));
+	json_obj_end(j);
+	bpf_object__close(obj);
+}
+
+/*
+ * manual_json loads map_slots_manual.bpf.o, whose jump_table names the
+ * MANUAL slot_target, and prints the errno and libbpf's first warning;
+ * then opens it again, prepares it, loads slot_target and loads the
+ * object, and prints the errno and jump_table's slots.
+ */
+static int manual_json(struct json *j, const char *dir) {
+	struct bpf_program *target;
+	struct bpf_object *obj;
+	int open_errno, err;
+
+	obj = open_object(dir, SLOTS_MANUAL_OBJECT, &open_errno);
+	if (!obj)
+		return -open_errno;
+	json_obj_begin(j, "manual");
+	json_str(j, "object", SLOTS_MANUAL_OBJECT);
+	oracle_warning_reset();
+	json_s32(j, "load_errno", op_errno(bpf_object__load(obj)));
+	json_str(j, "load_warning", oracle_first_warning());
+	bpf_object__close(obj);
+
+	obj = open_object(dir, SLOTS_MANUAL_OBJECT, &open_errno);
+	if (!obj) {
+		json_obj_end(j);
+		return -open_errno;
+	}
+	target = bpf_object__find_program_by_name(obj, "slot_target");
+	err    = bpf_object__prepare(obj);
+	err    = err ?: bpf_program__load(target);
+	err    = err ?: bpf_object__load(obj);
+	json_s32(j, "prepared_load_errno", op_errno(err));
+	if (!err)
+		slots_lookup_json(j, "jump_table", bpf_object__find_map_by_name(obj, "jump_table"), SLOTS_JUMP_TABLE_SLOTS, prog_fd_id(bpf_program__fd(target)));
+	json_obj_end(j);
+	bpf_object__close(obj);
+	return err;
+}
+
+/*
+ * slot_failure_json opens map_slots.bpf.o, turns autoload off for prog
+ * when it is not NULL and autocreate off for map when it is not NULL, and
+ * prints the errno of the load and, when warning is set, libbpf's first
+ * warning.
+ */
+static int slot_failure_json(struct json *j, const char *key, const char *dir, const char *prog, const char *map, bool warning) {
+	struct bpf_object *obj;
+	int open_errno, err;
+
+	obj = open_object(dir, SLOTS_OBJECT, &open_errno);
+	if (!obj)
+		return -open_errno;
+	err = prog ? bpf_program__set_autoload(bpf_object__find_program_by_name(obj, prog), false) : 0;
+	err = err ?: map ? bpf_map__set_autocreate(bpf_object__find_map_by_name(obj, map), false) : 0;
+	if (!err) {
+		oracle_warning_reset();
+		json_obj_begin_compact(j, key);
+		json_s32(j, "load_errno", op_errno(bpf_object__load(obj)));
+		if (warning)
+			json_str(j, "load_warning", oracle_first_warning());
+		json_obj_end(j);
+	}
+	bpf_object__close(obj);
+	return err;
+}
+
+/*
+ * slot_failures_json prints the loads of map_slots.bpf.o that fail filling
+ * a slot: slot_target not loaded, so jump_table gets bpf_program__fd's
+ * -ENOENT, and jump_table or inner_array not created, so the update goes
+ * to or names a placeholder descriptor. The warnings of the last two name
+ * descriptor numbers, which are not printed.
+ */
+static int slot_failures_json(struct json *j, const char *dir) {
+	int err;
+
+	json_obj_begin(j, "slot_failures");
+	err = slot_failure_json(j, "disabled_target", dir, "slot_target", NULL, true);
+	err = err ?: slot_failure_json(j, "uncreated_jump_table", dir, NULL, "jump_table", false);
+	err = err ?: slot_failure_json(j, "uncreated_inner", dir, NULL, "inner_array", false);
+	json_obj_end(j);
+	return err;
+}
+
 /* error_json opens name and prints the open errno and libbpf's first warning. */
 static void error_json(struct json *j, const char *dir, const char *name) {
 	struct bpf_object *obj;
@@ -418,8 +638,12 @@ static void error_json(struct json *j, const char *dir, const char *name) {
  * oracle_map_in_map prints how libbpf handles maps of maps for the objects
  * in the progs directory dir: the open, load and run of map_in_map.bpf.o,
  * an inner map set with bpf_map__set_inner_map_fd, a map of maps left out
- * of the load, a load that fails creating an inner map, and the refused
- * definitions. It needs root: it loads, creates maps and attaches.
+ * of the load, a load that fails creating an inner map, the slots
+ * map_slots.bpf.o initializes, the MANUAL program one of its program
+ * arrays names, the loads that fail filling a slot, an unknown member that
+ * relaxed_maps opens, and the refused
+ * definitions and slot initializers. It needs root: it loads, creates maps
+ * and attaches.
  */
 int oracle_map_in_map(const char *dir) {
 	struct oracle_meta meta = {.case_name = "map-in-map", .commit = true, .version = true};
@@ -436,7 +660,11 @@ int oracle_map_in_map(const char *dir) {
 	err = err ?: set_inner_json(&j, dir);
 	err = err ?: unused_json(&j, dir);
 	err = err ?: failed_json(&j, dir);
+	err = err ?: slots_json(&j, dir);
+	err = err ?: manual_json(&j, dir);
+	err = err ?: slot_failures_json(&j, dir);
 	if (!err) {
+		relaxed_json(&j, dir);
 		json_arr_begin(&j, "errors");
 		for (i = 0; i < ORACLE_ARRAY_SIZE(mim_errors); i++)
 			error_json(&j, dir, mim_errors[i]);

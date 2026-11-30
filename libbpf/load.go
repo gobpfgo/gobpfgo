@@ -307,7 +307,9 @@ func gateMapAutocreate(m *BpfMap, percpuData func() bool) {
 // and records its id. A reused map keeps its descriptor and only gets the
 // id. A global data map gets its initial contents after creation, and an
 // ARENA map is mapped and gets the global __arena variables, as mmapArena
-// describes.
+// describes. A created map whose definition initializes slots with maps,
+// and that is not a program array, then gets them, as initMapInMapSlots
+// describes; a reused map does not.
 func createMap(m *BpfMap, btfFD int) error {
 	if !m.reused {
 		if err := createKernelMap(m, btfFD); err != nil {
@@ -319,6 +321,11 @@ func createMap(m *BpfMap, btfFD int) error {
 			}
 		} else if m.mapType == BPF_MAP_TYPE_ARENA {
 			if err := mmapArena(m); err != nil {
+				return err
+			}
+		}
+		if len(m.initMapSlots) != 0 && m.mapType != BPF_MAP_TYPE_PROG_ARRAY {
+			if err := initMapInMapSlots(m); err != nil {
 				return err
 			}
 		}

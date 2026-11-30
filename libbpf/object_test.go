@@ -412,8 +412,12 @@ func TestOpenMapsPointAtObject(t *testing.T) {
 		// maps; TestArenaOpenErrors covers them. The open refuses each
 		// map_in_map_err_*.bpf.o and map_attrs_err_*.bpf.o for its map
 		// definition; TestMapInMapOpenErrors and TestMapAttrsErrorsOracle
+		// cover them. It refuses each map_slots_err_*.bpf.o for its map
+		// definition or slot initializer, except prog_sec, which opens as
+		// built; TestMapInMapOpenErrors and TestMapSlotsProgramOfOtherSection
 		// cover them.
-		if strings.HasPrefix(name, "map_in_map_err_") || strings.HasPrefix(name, "map_attrs_err_") {
+		if strings.HasPrefix(name, "map_in_map_err_") || strings.HasPrefix(name, "map_attrs_err_") ||
+			(strings.HasPrefix(name, "map_slots_err_") && name != "map_slots_err_prog_sec.bpf.o") {
 			continue
 		}
 		switch name {
