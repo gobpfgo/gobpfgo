@@ -134,6 +134,7 @@ func kernelHasStructOpsLink(t *testing.T) bool {
 // ids, offsets and sizes are compared on the kernel that produced the
 // fixtures; elsewhere the types and members are compared by name.
 func TestStructOpsLoadOracle(t *testing.T) {
+	lockStructOps(t)
 	for _, tc := range structOpsFixtures {
 		want := loadStructOpsFixture(t, tc.fixture)
 		if want.OpenErrno != 0 {
@@ -468,6 +469,7 @@ func structOpsSlotOf(obj *BpfObject, member string, value uint64) structOpsSlot 
 // init callback, and after the destroy the kernel no longer lists it. The
 // connection is left out before tcpCATrafficKernel.
 func TestStructOpsRegisterTCP(t *testing.T) {
+	lockStructOps(t)
 	for _, tc := range []struct {
 		object, cc string
 		link       bool
