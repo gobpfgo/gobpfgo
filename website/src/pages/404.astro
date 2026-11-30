@@ -1,0 +1,22 @@
+---
+// The site's 404 page. astro.config.mjs disables Starlight's injected 404
+// route, so this page can link back into the manual under the site's base.
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+---
+
+<StarlightPage
+	frontmatter={{
+		title: 'Page not found',
+		description: 'The page you asked for does not exist in the gobpfgo manual.',
+		template: 'splash',
+		pagefind: false,
+		hero: {
+			title: 'Page not found',
+			tagline: 'The page you asked for does not exist, or it has moved.',
+			actions: [
+				{ text: 'Go to the overview', link: '/gobpfgo/', icon: 'right-arrow' },
+				{ text: 'What is eBPF', link: '/gobpfgo/start/what-is-ebpf/', variant: 'minimal' },
+			],
+		},
+	}}
+/>
