@@ -59,9 +59,105 @@ func (m *Map) MaxEntries() uint32 {
 	return libbpf.BpfMapMaxEntries(m.live())
 }
 
+// SetMaxEntries sets the maximum number of entries Prepare, or the prepare
+// Load runs, creates the map with, which MaxEntries then returns. A ring
+// buffer or user ring buffer map rounds it up as the open rounds its
+// declared size, to a power-of-2 multiple of the page size, and a perf
+// event array set to 0 gets an entry per possible CPU. It returns ErrClosed
+// after the Object is closed and the core *libbpf.Error otherwise: EBUSY
+// after ReuseFD and once Prepare or Load has run, even a failed one. See
+// libbpf.BpfMapSetMaxEntries.
+func (m *Map) SetMaxEntries(maxEntries uint32) error {
+	if m.isClosed() {
+		return ErrClosed
+	}
+	return libbpf.BpfMapSetMaxEntries(m.live(), maxEntries)
+}
+
 // Flags returns the BPF_F_* map flags.
 func (m *Map) Flags() uint32 {
 	return libbpf.BpfMapMapFlags(m.live())
+}
+
+// MapExtra returns the map_extra the map is created with: the definition's
+// map_extra, the value SetMapExtra set, or the one of the kernel map
+// ReuseFD gave the map. A bloom filter reads it as its number of hash
+// functions and an arena as its address in user space. See
+// libbpf.BpfMapMapExtra.
+func (m *Map) MapExtra() uint64 {
+	return libbpf.BpfMapMapExtra(m.live())
+}
+
+// SetMapExtra sets the map_extra Prepare, or the prepare Load runs, passes
+// to BPF_MAP_CREATE for the map; an ARENA map is created without it. It
+// returns ErrClosed after the Object is closed and the core *libbpf.Error
+// otherwise: EBUSY after ReuseFD and once Prepare or Load has run, even a
+// failed one. See libbpf.BpfMapSetMapExtra.
+func (m *Map) SetMapExtra(mapExtra uint64) error {
+	if m.isClosed() {
+		return ErrClosed
+	}
+	return libbpf.BpfMapSetMapExtra(m.live(), mapExtra)
+}
+
+// NumaNode returns the NUMA node the map is created on: the definition's
+// numa_node or the value SetNumaNode set. The kernel reads it only when
+// Flags has BPF_F_NUMA_NODE. See libbpf.BpfMapNumaNode.
+func (m *Map) NumaNode() uint32 {
+	return libbpf.BpfMapNumaNode(m.live())
+}
+
+// SetNumaNode sets the NUMA node Prepare, or the prepare Load runs, passes
+// to BPF_MAP_CREATE for the map; with BPF_F_NUMA_NODE the kernel refuses a
+// node that is not online with EINVAL. It returns ErrClosed after the
+// Object is closed and the core *libbpf.Error otherwise, with the errors
+// of SetMapExtra. See libbpf.BpfMapSetNumaNode.
+func (m *Map) SetNumaNode(numaNode uint32) error {
+	if m.isClosed() {
+		return ErrClosed
+	}
+	return libbpf.BpfMapSetNumaNode(m.live(), numaNode)
+}
+
+// Autocreate reports whether Prepare, or the prepare Load runs, creates
+// the map. It is true after the open, except for the first map of a
+// struct_ops section whose name starts with '?', and SetAutocreate changes
+// it. See libbpf.BpfMapAutocreate.
+func (m *Map) Autocreate() bool {
+	return libbpf.BpfMapAutocreate(m.live())
+}
+
+// SetAutocreate sets whether Prepare, or the prepare Load runs, creates
+// the map. A map left out keeps its placeholder descriptor, gets no pin,
+// and fails the load of a program that reaches it. It returns ErrClosed
+// after the Object is closed and the core *libbpf.Error otherwise: EBUSY
+// after ReuseFD and once Prepare or Load has run, even a failed one. See
+// libbpf.BpfMapSetAutocreate.
+func (m *Map) SetAutocreate(autocreate bool) error {
+	if m.isClosed() {
+		return ErrClosed
+	}
+	return libbpf.BpfMapSetAutocreate(m.live(), autocreate)
+}
+
+// Autoattach reports whether a struct_ops map is marked for registration
+// by an attach of the whole object; the open marks every struct_ops map
+// and no other map. Nothing in the layer or the core reads the mark:
+// AttachStructOps registers a map whatever its mark. See
+// libbpf.BpfMapAutoattach.
+func (m *Map) Autoattach() bool {
+	return libbpf.BpfMapAutoattach(m.live())
+}
+
+// SetAutoattach marks or unmarks a struct_ops map, as Autoattach
+// describes, in any state of the Object. It returns ErrClosed after the
+// Object is closed and the core *libbpf.Error otherwise, EINVAL for a map
+// that is not a struct_ops map. See libbpf.BpfMapSetAutoattach.
+func (m *Map) SetAutoattach(autoattach bool) error {
+	if m.isClosed() {
+		return ErrClosed
+	}
+	return libbpf.BpfMapSetAutoattach(m.live(), autoattach)
 }
 
 // BtfKeyTypeID returns the BTF type ID of the key, or zero without one.
@@ -251,6 +347,22 @@ func (m *Map) AttachStructOps() (*Link, error) {
 	return newLink(libbpf.BpfMapAttachStructOps(m.live()))
 }
 
+// AttachCgroupOpts attaches a loaded struct_ops map of a .struct_ops.link
+// section to the cgroup v2 directory cgroupFD through a BPF_STRUCT_OPS
+// link, with the placement, flags and expected revision in opts, which may
+// be nil. The caller keeps cgroupFD and owns the Link, which Destroy
+// detaches. Only a struct_ops type the kernel attaches to cgroups makes a
+// cgroup link: a kernel that has such types refuses any other with EINVAL,
+// and a kernel before Linux 7.4 ignores the target and registers the map
+// for the whole system. It returns ErrClosed after the Object is closed
+// and the core *libbpf.Error otherwise. See libbpf.BpfMapAttachCgroupOpts.
+func (m *Map) AttachCgroupOpts(cgroupFD int, opts *libbpf.BpfCgroupOpts) (*Link, error) {
+	if m.isClosed() {
+		return nil, ErrClosed
+	}
+	return newLink(libbpf.BpfMapAttachCgroupOpts(m.live(), cgroupFD, opts))
+}
+
 // ReuseFD makes Load use the existing kernel map fd instead of creating
 // this map. The map's placeholder descriptor number now refers to that map,
 // through a duplicate the Object owns, and the caller keeps fd. Call it
@@ -261,4 +373,44 @@ func (m *Map) ReuseFD(fd int) error {
 		return ErrClosed
 	}
 	return libbpf.BpfMapReuseFD(m.live(), fd)
+}
+
+// InnerMap returns the inner map of a map-in-map: the template the open
+// made from the values member of its definition, named after the map with
+// ".inner". Its definition can be read, and changed with the Map setters,
+// until Load; it is not one of Maps, has no descriptor and is never created
+// on its own. Each call returns a new Map for the same core map, governed
+// by the outer map's Object: after Close its methods return ErrClosed and
+// its accessors a zero value. Once SetInnerMapFD or Load dropped the inner
+// map, a Map returned earlier no longer affects the load.
+//
+// It returns nil and no error when the map has no inner map: without one
+// in its definition, after SetInnerMapFD, and after Load created the map.
+// It returns ErrClosed after the Object is closed and the core
+// *libbpf.Error otherwise, EINVAL for a map that is not an array or hash of
+// maps. See libbpf.BpfMapInnerMap.
+func (m *Map) InnerMap() (*Map, error) {
+	if m.isClosed() {
+		return nil, ErrClosed
+	}
+	inner, err := libbpf.BpfMapInnerMap(m.live())
+	if inner == nil {
+		return nil, err
+	}
+	return &Map{m: inner, obj: m.obj}, err
+}
+
+// SetInnerMapFD makes Load create the map-in-map with the map fd as its
+// inner map template, in place of the inner map of its definition, which
+// it drops. The caller keeps fd and must keep it open until Load. It
+// returns ErrClosed after the Object is closed and the core *libbpf.Error
+// otherwise: EINVAL for a map that is not an array or hash of maps and
+// once the map has an inner map descriptor, after an earlier call or once
+// Prepare or Load created the map from its inner map. See
+// libbpf.BpfMapSetInnerMapFD.
+func (m *Map) SetInnerMapFD(fd int) error {
+	if m.isClosed() {
+		return ErrClosed
+	}
+	return libbpf.BpfMapSetInnerMapFD(m.live(), fd)
 }
