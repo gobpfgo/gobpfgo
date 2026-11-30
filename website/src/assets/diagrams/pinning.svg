@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 486" width="720" height="486" role="img" aria-labelledby="pinning-title pinning-desc">
+  <title id="pinning-title">A map, a program and a link pinned on bpffs, shared by two processes</title>
+  <desc id="pinning-desc">The bpffs directory /sys/fs/bpf/gobpfgo-tutorial holds three pins: open_count, a map; count_openat, a program, which the example does not pin; and count_link, a link. Process 1, the pin mode, loads the object, and LIBBPF_PIN_BY_NAME pins open_count; it attaches the program, counts opens, pins the link with Link.Pin, destroys its link and closes the object, and exits, which closes its descriptors. Process 2, the reuse mode, loads with the same pin root, which reuses open_count, reads the count, opens count_link with OpenLink, unpins both and removes the directory. In the kernel, the link holds the program, attached to sys_enter_openat, and the program holds the map. After process 1 exits, the pins keep the map and the link, and through the link the program stays attached. After process 2 removes the link pin and closes its descriptor, the link goes and the program is detached and freed; after it removes the map pin and closes the object, the map is freed.</desc>
+  <defs>
+    <marker id="pinning-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#d97706"/>
+    </marker>
+    <style>
+      text { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; fill: #0f172a; }
+      .bg { fill: #f8fafc; stroke: #e2e8f0; }
+      .t { font-size: 15px; font-weight: 700; }
+      .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 12px; fill: #92400e; }
+      .i { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 11px; fill: #475569; }
+      .d { font-size: 12.5px; fill: #334155; }
+      .f { font-size: 12.5px; font-weight: 600; fill: #0f172a; }
+      .l { font-size: 12px; fill: #334155; }
+      .panel { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.25; }
+      .key { fill: #fef3c7; stroke: #d97706; stroke-width: 1.25; }
+      .box { fill: #ffffff; stroke: #94a3b8; stroke-width: 1.25; }
+      .free { fill: #f8fafc; stroke: #94a3b8; stroke-width: 1.25; stroke-dasharray: 4 3; }
+      .tree { fill: none; stroke: #94a3b8; stroke-width: 1.25; }
+      .arrow { fill: none; stroke: #d97706; stroke-width: 1.5; marker-end: url(#pinning-arrow); }
+    </style>
+  </defs>
+
+  <rect class="bg" x="0.5" y="0.5" width="719" height="485" rx="16"/>
+
+  <!-- Process 1. -->
+  <rect class="panel" x="16" y="16" width="216" height="186" rx="10"/>
+  <text class="t" x="30" y="42">Process 1: pin</text>
+  <text class="d" x="30" y="68">1. Load: the loader pins</text>
+  <text class="d" x="46" y="85">open_count by name</text>
+  <text class="d" x="30" y="106">2. Attach, count 5 opens</text>
+  <text class="d" x="30" y="127">3. Link.Pin(count_link)</text>
+  <text class="d" x="30" y="148">4. Destroy the link, close</text>
+  <text class="d" x="46" y="165">the object, exit: its</text>
+  <text class="d" x="46" y="182">descriptors close</text>
+
+  <!-- bpffs. -->
+  <rect class="panel" x="246" y="16" width="228" height="186" rx="10"/>
+  <text class="t" x="260" y="42">bpffs</text>
+  <text class="m" x="260" y="64">/sys/fs/bpf/</text>
+  <text class="m" x="272" y="84">gobpfgo-tutorial/</text>
+  <path class="tree" d="M 280 90 V 168 M 280 108 H 292 M 280 138 H 292 M 280 168 H 292"/>
+  <rect class="key" x="292" y="96" width="168" height="24" rx="4"/>
+  <text class="m" x="302" y="112">open_count</text>
+  <text class="i" x="452" y="112" text-anchor="end">map</text>
+  <rect class="free" x="292" y="126" width="168" height="24" rx="4"/>
+  <text class="m" x="302" y="142">count_openat</text>
+  <text class="i" x="452" y="142" text-anchor="end">program</text>
+  <rect class="key" x="292" y="156" width="168" height="24" rx="4"/>
+  <text class="m" x="302" y="172">count_link</text>
+  <text class="i" x="452" y="172" text-anchor="end">link</text>
+  <text class="i" x="260" y="194">dashed: not pinned in the example</text>
+
+  <!-- Process 2. -->
+  <rect class="panel" x="488" y="16" width="216" height="186" rx="10"/>
+  <text class="t" x="502" y="42">Process 2: reuse</text>
+  <text class="d" x="502" y="68">1. Load with the same pin</text>
+  <text class="d" x="518" y="85">root: reuses open_count</text>
+  <text class="d" x="502" y="106">2. Read the count: 5</text>
+  <text class="d" x="502" y="127">3. OpenLink(count_link)</text>
+  <text class="d" x="502" y="148">4. Unpin the link and the</text>
+  <text class="d" x="518" y="165">map, remove the directory</text>
+
+  <line class="arrow" x1="232" y1="76" x2="290" y2="106"/>
+  <line class="arrow" x1="232" y1="124" x2="290" y2="166"/>
+  <line class="arrow" x1="460" y1="108" x2="486" y2="78"/>
+  <line class="arrow" x1="460" y1="168" x2="486" y2="124"/>
+
+  <!-- Kernel. -->
+  <rect class="panel" x="16" y="216" width="688" height="254" rx="10"/>
+  <text class="t" x="30" y="242">In the kernel</text>
+  <rect class="box" x="30" y="258" width="200" height="44" rx="6"/>
+  <text class="m" x="42" y="276">open_count</text>
+  <text class="l" x="42" y="293">array map</text>
+  <rect class="box" x="260" y="258" width="200" height="44" rx="6"/>
+  <text class="m" x="272" y="276">count_openat</text>
+  <text class="l" x="272" y="293">tracepoint program</text>
+  <rect class="box" x="490" y="258" width="200" height="44" rx="6"/>
+  <text class="m" x="502" y="276">count_link</text>
+  <text class="l" x="502" y="293">perf link, sys_enter_openat</text>
+  <line class="arrow" x1="490" y1="280" x2="462" y2="280"/>
+  <line class="arrow" x1="260" y1="280" x2="232" y2="280"/>
+  <text class="i" x="476" y="318" text-anchor="middle">holds</text>
+  <text class="i" x="246" y="318" text-anchor="middle">holds</text>
+
+  <text class="f" x="30" y="346">After process 1 exits</text>
+  <text class="d" x="30" y="366">No process holds a descriptor. The map pin keeps the map and the link pin keeps the</text>
+  <text class="d" x="30" y="383">link; the link keeps the program attached, and the program keeps the map. The program</text>
+  <text class="d" x="30" y="400">still runs on every openat in the system.</text>
+  <text class="f" x="30" y="426">After process 2 unpins</text>
+  <text class="d" x="30" y="446">Without its pin and its last descriptor, the link goes: the program is detached and freed.</text>
+  <text class="d" x="30" y="463">Without its pin, the map goes when the last descriptor to it, the Object's, closes.</text>
+</svg>
