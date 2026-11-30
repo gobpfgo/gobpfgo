@@ -187,7 +187,7 @@ func relocateCore(obj *BpfObject, insns map[*BpfProgram][]byte, ext *btf.ExtSpec
 		}
 		secIdx := elfSecIdxByName(obj, section.Section)
 
-		for _, relo := range section.Relos {
+		for reloIdx, relo := range section.Relos {
 			if relo.InsnOff%bpfInsnLength != 0 {
 				return fmt.Errorf("core relocation at insn %d is not aligned", relo.InsnOff)
 			}
@@ -209,7 +209,7 @@ func relocateCore(obj *BpfObject, insns map[*BpfProgram][]byte, ext *btf.ExtSpec
 			if err != nil {
 				return fmt.Errorf("core relocation at insn %d: %w", relo.InsnOff, err)
 			}
-			if err := patchCoreInsn(code[off:], res); err != nil {
+			if err := patchCoreInsn(p.name, code[off:], insnIdx-p.secInsnOff, reloIdx, res); err != nil {
 				return fmt.Errorf("core relocation at insn %d: %w", relo.InsnOff, err)
 			}
 		}

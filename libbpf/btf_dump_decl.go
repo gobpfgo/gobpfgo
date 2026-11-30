@@ -95,6 +95,7 @@ func (d *BtfDump) emitTypeDecl(id uint32, fname string, level int) {
 			d.declStack = d.declStack[:stackStart]
 			return
 		default:
+			prWarn("unexpected type in decl chain, kind:%d, id:[%d]\n", t.Kind, id)
 			d.emitTypeChain(&dumpIDStack{start: stackStart, cnt: len(d.declStack) - stackStart}, fname, level)
 			d.declStack = d.declStack[:stackStart]
 			return
@@ -255,6 +256,7 @@ func (d *BtfDump) emitTypeChain(s *dumpIDStack, fname string, level int) {
 			d.print(")")
 			return
 		default:
+			prWarn("unexpected type in decl chain, kind:%d, id:[%d]\n", t.Kind, id)
 			return
 		}
 

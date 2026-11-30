@@ -370,7 +370,7 @@ func prepareObject(obj *BpfObject) error {
 					libbpfErrstr(errnoFromError(err))),
 			}
 		}
-		libbpfPrint(LIBBPF_INFO, "libbpf: Error loading .BTF into kernel: %s. BTF is optional, ignoring.\n",
+		prInfo("Error loading .BTF into kernel: %s. BTF is optional, ignoring.\n",
 			libbpfErrstr(errnoFromError(err)))
 		obj.btfFD = -1
 	}

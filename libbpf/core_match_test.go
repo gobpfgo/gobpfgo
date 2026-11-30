@@ -220,7 +220,7 @@ func checkCoreMatchResult(t *testing.T, local *btf.Spec, relo btf.CoreRelo, kern
 		t.Fatalf("%s: instruction %d out of bounds", entry.Name, off)
 	}
 	insns := append([]byte(nil), program...)
-	if err := patchCoreInsn(insns[off:], res); err != nil {
+	if err := patchCoreInsn(entry.Section, insns[off:], off/bpfInsnLength, 0, res); err != nil {
 		t.Fatalf("%s: patchCoreInsn: %v", entry.Name, err)
 	}
 	if got := decodeBpfInsn(insns[off:]); got != entry.NewInsn.bpfInsn() {

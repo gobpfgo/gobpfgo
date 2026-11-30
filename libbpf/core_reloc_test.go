@@ -169,7 +169,7 @@ func TestCoreReloc(t *testing.T) {
 		if insn != wantOrig {
 			t.Fatalf("relocation %d: instruction = %+v, want %+v", i, insn, wantOrig)
 		}
-		if err := patchCoreInsn(insns[off:], res); err != nil {
+		if err := patchCoreInsn(ref.section, insns[off:], off/bpfInsnLength, i, res); err != nil {
 			t.Fatalf("relocation %d: patchCoreInsn: %v", i, err)
 		}
 		wantNew := bpfInsn{

@@ -72,8 +72,11 @@ func encodeBpfInsn(b []byte, insn bpfInsn) {
 
 // patchCoreInsn applies a resolved CO-RE relocation to the instruction bytes
 // at b. It mirrors the ALU, LDX, ST, STX and LDIMM64 cases of libbpf's
-// bpf_core_patch_insn.
-func patchCoreInsn(b []byte, res *btf.CoreReloResult) error {
+// bpf_core_patch_insn. progName, reloIdx and insnIdx name the program, the
+// relocation's index in its .BTF.ext section and the instruction's index in
+// the program for the warning printed when a memory access of the wrong size
+// is poisoned.
+func patchCoreInsn(progName string, b []byte, insnIdx, reloIdx int, res *btf.CoreReloResult) error {
 	if len(b) < bpfInsnLength {
 		return fmt.Errorf("core patch: truncated instruction")
 	}
@@ -103,6 +106,9 @@ func patchCoreInsn(b []byte, res *btf.CoreReloResult) error {
 			return fmt.Errorf("core patch: memory offset %d is too large", res.NewVal)
 		}
 		if res.FailMemSizeAdjust {
+			prWarn("prog '%s': relo #%d: insn #%d (LDX/ST/STX) accesses field incorrectly. "+
+				"Make sure you are accessing pointers, unsigned integers, or fields of matching type and size.\n",
+				progName, reloIdx, insnIdx)
 			poisonCoreInsn(b, insn.Code)
 			return nil
 		}

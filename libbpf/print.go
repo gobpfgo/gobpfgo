@@ -3,7 +3,7 @@
 // libbpf-source: src/libbpf_internal.h
 // libbpf-source: src/libbpf_utils.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: libbpf_set_print, libbpf_print_fn_t, libbpf_print_level, libbpf_print, __base_pr, pr_warn, libbpf_errstr
+// libbpf-symbols: libbpf_set_print, libbpf_print_fn_t, libbpf_print_level, libbpf_print, __base_pr, pr_warn, pr_info, libbpf_errstr
 
 //go:build linux && (amd64 || arm64)
 
@@ -12,11 +12,11 @@ package libbpf
 import (
 	"fmt"
 	"os"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 
+	"github.com/gobpfgo/gobpfgo/internal/pr"
 	"golang.org/x/sys/unix"
 )
 
@@ -41,6 +41,8 @@ var printFn atomic.Pointer[LibbpfPrintFn]
 func init() {
 	fn := LibbpfPrintFn(basePrint)
 	printFn.Store(&fn)
+	// The internal packages print their warnings through prWarn.
+	pr.SetWarn(prWarn)
 }
 
 // LibbpfSetPrint makes fn the print function of every library message in the
@@ -76,6 +78,12 @@ func libbpfPrint(level LibbpfPrintLevel, format string, args ...any) {
 // prWarn prints a warning with the library's "libbpf: " prefix.
 func prWarn(format string, args ...any) {
 	libbpfPrint(LIBBPF_WARN, "libbpf: "+format, args...)
+}
+
+// prInfo prints an informational message with the library's "libbpf: "
+// prefix.
+func prInfo(format string, args ...any) {
+	libbpfPrint(LIBBPF_INFO, "libbpf: "+format, args...)
 }
 
 // logLevelEnv names the environment variable of the default print
@@ -121,68 +129,8 @@ func basePrint(level LibbpfPrintLevel, msg string) {
 	fmt.Fprint(os.Stderr, msg)
 }
 
-// libbpfErrnoNames are the errnos libbpf_errstr names.
-var libbpfErrnoNames = map[unix.Errno]string{
-	unix.E2BIG:           "E2BIG",
-	unix.EACCES:          "EACCES",
-	unix.EADDRINUSE:      "EADDRINUSE",
-	unix.EADDRNOTAVAIL:   "EADDRNOTAVAIL",
-	unix.EAGAIN:          "EAGAIN",
-	unix.EALREADY:        "EALREADY",
-	unix.EBADF:           "EBADF",
-	unix.EBADFD:          "EBADFD",
-	unix.EBUSY:           "EBUSY",
-	unix.ECANCELED:       "ECANCELED",
-	unix.ECHILD:          "ECHILD",
-	unix.EDEADLK:         "EDEADLK",
-	unix.EDOM:            "EDOM",
-	unix.EEXIST:          "EEXIST",
-	unix.EFAULT:          "EFAULT",
-	unix.EFBIG:           "EFBIG",
-	unix.EILSEQ:          "EILSEQ",
-	unix.EINPROGRESS:     "EINPROGRESS",
-	unix.EINTR:           "EINTR",
-	unix.EINVAL:          "EINVAL",
-	unix.EIO:             "EIO",
-	unix.EISDIR:          "EISDIR",
-	unix.ELOOP:           "ELOOP",
-	unix.EMFILE:          "EMFILE",
-	unix.EMLINK:          "EMLINK",
-	unix.EMSGSIZE:        "EMSGSIZE",
-	unix.ENAMETOOLONG:    "ENAMETOOLONG",
-	unix.ENFILE:          "ENFILE",
-	unix.ENODATA:         "ENODATA",
-	unix.ENODEV:          "ENODEV",
-	unix.ENOENT:          "ENOENT",
-	unix.ENOEXEC:         "ENOEXEC",
-	unix.ENOLINK:         "ENOLINK",
-	unix.ENOMEM:          "ENOMEM",
-	unix.ENOSPC:          "ENOSPC",
-	unix.ENOTBLK:         "ENOTBLK",
-	unix.ENOTDIR:         "ENOTDIR",
-	enotsupp:             "ENOTSUPP",
-	unix.ENOTTY:          "ENOTTY",
-	unix.ENXIO:           "ENXIO",
-	unix.EOPNOTSUPP:      "EOPNOTSUPP",
-	unix.EOVERFLOW:       "EOVERFLOW",
-	unix.EPERM:           "EPERM",
-	unix.EPIPE:           "EPIPE",
-	unix.EPROTO:          "EPROTO",
-	unix.EPROTONOSUPPORT: "EPROTONOSUPPORT",
-	unix.ERANGE:          "ERANGE",
-	unix.EROFS:           "EROFS",
-	unix.ESPIPE:          "ESPIPE",
-	unix.ESRCH:           "ESRCH",
-	unix.ETXTBSY:         "ETXTBSY",
-	unix.EUCLEAN:         "EUCLEAN",
-	unix.EXDEV:           "EXDEV",
-}
-
 // libbpfErrstr formats errno as libbpf's messages do: the negated name of
 // an errno libbpf knows, such as -ENOMEM, and the negated number otherwise.
 func libbpfErrstr(errno unix.Errno) string {
-	if name, ok := libbpfErrnoNames[errno]; ok {
-		return "-" + name
-	}
-	return strconv.Itoa(-int(errno))
+	return pr.Errstr(errno)
 }

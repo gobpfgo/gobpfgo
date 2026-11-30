@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/gobpfgo/gobpfgo/internal/pr"
 	"golang.org/x/sys/unix"
 )
 
@@ -172,20 +173,38 @@ func ProcessSegments(pid int, path string) ([]Segment, error) {
 	return segs, nil
 }
 
-// mappedPath returns the name /proc/<pid>/maps uses for path.
+// mappedPath returns the name /proc/<pid>/maps uses for path. A path that
+// cannot be resolved is used as it is, with libbpf's warning.
 func mappedPath(pid int, path string) string {
 	if rest, ok := procRootPath(pid, path); ok {
 		return rest
 	}
-	abs, err := filepath.Abs(path)
+	resolved, err := realpath(path)
 	if err != nil {
-		return path
-	}
-	resolved, err := filepath.EvalSymlinks(abs)
-	if err != nil {
+		pr.Warn("usdt: failed to get absolute path of '%s' (err %s), using path as is...\n", path, pr.Errstr(realpathErrno(err)))
 		return path
 	}
 	return resolved
+}
+
+// realpath returns path made absolute, with every symbolic link resolved.
+func realpath(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(abs)
+}
+
+// realpathErrno returns the errno realpath(3) fails with where realpath
+// returned err: the errno of the system call that failed, or ELOOP for the
+// limit filepath.EvalSymlinks puts on symbolic links, which is not an errno.
+func realpathErrno(err error) unix.Errno {
+	var errno unix.Errno
+	if errors.As(err, &errno) {
+		return errno
+	}
+	return unix.ELOOP
 }
 
 // procRootPath strips a /proc/<pid>/root prefix naming pid itself and returns
