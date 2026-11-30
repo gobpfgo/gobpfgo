@@ -15,8 +15,10 @@ import (
 )
 
 // btfParseFixture is testdata/oracle/btf-parse.json: libbpf's btf__new of
-// blobs with bad references, names and section headers, and libbpf's
-// re-encoding of blobs with a kind layout section.
+// blobs with bad references, names, string sections and section headers,
+// and of hand-written blobs with a type that the kind layout section sizes,
+// and libbpf's re-encoding of blobs with a kind layout section, and its
+// dedup of them or the errno the dedup fails with.
 type btfParseFixture struct {
 	Parse []struct {
 		Name    string `json:"name"`
@@ -25,12 +27,13 @@ type btfParseFixture struct {
 		Warning string `json:"warning"`
 	} `json:"parse"`
 	Layout []struct {
-		Name      string `json:"name"`
-		BigEndian bool   `json:"big_endian"`
-		BTF       string `json:"btf"`
-		Parsed    string `json:"parsed"`
-		Added     string `json:"added"`
-		Deduped   string `json:"deduped"`
+		Name       string `json:"name"`
+		BigEndian  bool   `json:"big_endian"`
+		BTF        string `json:"btf"`
+		Parsed     string `json:"parsed"`
+		Added      string `json:"added"`
+		DedupErrno int    `json:"dedup_errno"`
+		Deduped    string `json:"deduped"`
 	} `json:"layout"`
 }
 
@@ -48,14 +51,20 @@ func loadBtfParseFixture(t *testing.T) btfParseFixture {
 	return f
 }
 
-// TestParseOracle parses every blob libbpf's btf__new took or refused: the
-// port refuses the same ones with libbpf's errno, and with libbpf's warning
-// as its message where libbpf warns. A prototype's return type past the
-// table is accepted, as libbpf does not check it.
+// TestParseOracle parses every blob libbpf's btf__new took or refused, in
+// the byte order of its magic: the port refuses the same ones with
+// libbpf's errno, and with libbpf's warning as its message where libbpf
+// warns. A prototype's return type past the table is accepted, as libbpf
+// does not check it.
 func TestParseOracle(t *testing.T) {
 	for _, want := range loadBtfParseFixture(t).Parse {
 		t.Run(want.Name, func(t *testing.T) {
-			_, err := Parse(decodeHex(t, want.BTF), binary.LittleEndian)
+			blob := decodeHex(t, want.BTF)
+			var order binary.ByteOrder = binary.LittleEndian
+			if len(blob) >= 2 && binary.BigEndian.Uint16(blob) == 0xeb9f {
+				order = binary.BigEndian
+			}
+			_, err := Parse(blob, order)
 			if want.Errno == 0 {
 				mustSucceed(t, "Parse", err)
 				return
@@ -71,10 +80,12 @@ func TestParseOracle(t *testing.T) {
 }
 
 // TestLayoutOracle parses blobs with libbpf's kind layout section in both
-// byte orders, and one whose header has layout_off without a section, and
-// compares with libbpf byte for byte: Raw after the parse, the blob rebuilt
-// after adding a pointer and a variable, where the layout section moves
-// after the new types unchanged, and the blob after dedup.
+// byte orders, among them blobs with the LOC kinds and one with a type the
+// layout section sizes, and one whose header has layout_off without a
+// section, and compares with libbpf byte for byte: Raw after the parse, the
+// blob rebuilt after adding a pointer and a variable, where the layout
+// section moves after the new types unchanged, and the blob after dedup,
+// or the errno the dedup fails with.
 func TestLayoutOracle(t *testing.T) {
 	for _, want := range loadBtfParseFixture(t).Layout {
 		t.Run(want.Name, func(t *testing.T) {
@@ -94,6 +105,12 @@ func TestLayoutOracle(t *testing.T) {
 
 			spec = parseOrder(t, blob, order)
 			_, err = spec.Dedup(nil)
+			if want.DedupErrno != 0 {
+				if !errors.Is(err, syscall.Errno(want.DedupErrno)) {
+					t.Fatalf("Dedup = %v, want errno %d", err, want.DedupErrno)
+				}
+				return
+			}
 			mustSucceed(t, "Dedup", err)
 			checkRaw(t, "deduped", spec, want.Deduped)
 		})

@@ -278,7 +278,8 @@ func (d *BtfDump) dumpTypeData(fname string, id uint32, off int, bitsOffset, bit
 	}
 	var err int
 	switch t.Kind {
-	case btf.KindVoid, btf.KindFwd, btf.KindFunc, btf.KindFuncProto, btf.KindDeclTag:
+	case btf.KindVoid, btf.KindFwd, btf.KindFunc, btf.KindFuncProto, btf.KindDeclTag,
+		btf.KindLocParam, btf.KindLocProto, btf.KindLocSec:
 		d.print("<unsupported kind:%d>", uint8(t.Kind))
 		err = negErrno(unix.ENOTSUP)
 	case btf.KindInt:

@@ -2,7 +2,7 @@
 // libbpf-source: src/btf.c
 // libbpf-source: src/libbpf.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: btf__new, btf__parse, btf__type_cnt, btf__free, bpf_object__btf, btf__dedup, struct btf_dedup_opts
+// libbpf-symbols: btf__new, btf__parse, btf__parse_elf, btf_parse_elf, btf_find_elf_sections, btf__type_cnt, btf__free, bpf_object__btf, btf__dedup, struct btf_dedup_opts
 
 //go:build linux && (amd64 || arm64)
 
@@ -42,6 +42,16 @@ func BtfNew(data []byte) (*Btf, error) {
 // BtfParse parses a BTF file: a raw BTF blob, such as
 // /sys/kernel/btf/vmlinux, in either byte order, or an ELF object with a
 // .BTF section, whose DATASEC sizes are filled in from the ELF sections.
+//
+// An ELF object with a .BTF.base section, the distilled base BTF that
+// pahole writes for a kernel module, has it parsed first and its .BTF
+// parsed as split BTF on top of it, as libbpf's btf__parse_elf does
+// without a base: the distilled base stays the table's base, so BtfTypeCnt
+// counts its types and the .BTF's, and a .BTF type may refer to the base's
+// types and strings. The distilled base is only parsed, never relocated
+// against the running kernel's BTF, as libbpf's btf__relocate would for
+// btf__parse_elf_split, which is not ported: no caller here has a real base
+// to relocate against.
 //
 // A file that cannot be opened returns the open errno, such as ENOENT, and
 // one that cannot be read, or is shorter than the 2-byte BTF magic, returns
@@ -83,7 +93,7 @@ func parseBTFFile(path string) (*btf.Spec, error) {
 	if len(obj.BTF) == 0 {
 		return nil, &Error{Op: op, Errno: unix.ENODATA, Path: path, Log: "no .BTF section"}
 	}
-	spec, err := btf.Parse(obj.BTF, obj.ByteOrder)
+	spec, err := parseELFBTF(obj)
 	if err != nil {
 		return nil, &Error{Op: op, Errno: errnoFromError(err), Path: path, Log: err.Error()}
 	}
@@ -91,6 +101,21 @@ func parseBTFFile(path string) (*btf.Spec, error) {
 		return nil, &Error{Op: op, Errno: unix.EINVAL, Path: path, Log: err.Error()}
 	}
 	return spec, nil
+}
+
+// parseELFBTF parses the .BTF section of obj in the object's byte order,
+// as split BTF on top of its .BTF.base section when it has one, as libbpf's
+// btf_parse_elf does: the distilled base first, then the .BTF on it. A
+// failure of either is returned as it is.
+func parseELFBTF(obj *elf.Object) (*btf.Spec, error) {
+	if obj.BTFBase == nil {
+		return btf.Parse(obj.BTF, obj.ByteOrder)
+	}
+	base, err := btf.Parse(obj.BTFBase, obj.ByteOrder)
+	if err != nil {
+		return nil, fmt.Errorf(".BTF.base: %w", err)
+	}
+	return btf.ParseSplit(obj.BTF, obj.ByteOrder, base)
 }
 
 // readBTFFile returns the contents of path, read into a buffer of the size

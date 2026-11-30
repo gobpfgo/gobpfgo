@@ -563,9 +563,10 @@ func argCtxTagBTF() []byte {
 }
 
 // btfTypeInfo returns the info word of a BTF type of kind with vlen, which
-// for a FUNC is its linkage.
+// for a FUNC is its linkage, as libbpf's BTF_INFO_ENC builds it: the kind in
+// bits 24 to 30 and the vlen in bits 0 to 23.
 func btfTypeInfo(kind btf.Kind, vlen uint32) uint32 {
-	return uint32(kind)<<24 | vlen&0xffff
+	return (uint32(kind)&0x7f)<<24 | vlen&0xffffff
 }
 
 // rawBTFHdrLen is the size of struct btf_header, with the layout section

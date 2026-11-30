@@ -339,10 +339,15 @@ func (in *linkerInput) parseBTF() error {
 }
 
 // sanityCheckBTF rejects a type that refers to a type ID past the end of the
-// table. Parse already checked the string offsets.
+// table, and one of a kind past BTF_KIND_MAX, whose type IDs and string
+// offsets libbpf's btf_field_iter_init cannot find, so its references could
+// not be renumbered. Parse already checked the string offsets.
 func (in *linkerInput) sanityCheckBTF() error {
 	n := in.btf.TypeCnt()
-	return in.btf.WalkRefs(1, func(i uint32, _ btf.Kind, refs []uint32) error {
+	return in.btf.WalkRefs(1, func(i uint32, kind btf.Kind, refs []uint32) error {
+		if kind > btf.KindMax {
+			return linkerErrorf(unix.EINVAL, "BTF type #%d in %s has unsupported kind %d", i, in.name, kind)
+		}
 		for _, id := range refs {
 			if id >= n {
 				return linkerErrorf(unix.EINVAL, "BTF type #%d in %s refers to missing type #%d", i, in.name, id)

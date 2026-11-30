@@ -206,7 +206,8 @@ func (d *BtfDump) markReferenced(id uint32, kind btf.Kind, refs []uint32) error 
 	}
 
 	switch kind {
-	case btf.KindInt, btf.KindEnum, btf.KindEnum64, btf.KindFwd, btf.KindFloat:
+	case btf.KindInt, btf.KindEnum, btf.KindEnum64, btf.KindFwd, btf.KindFloat,
+		btf.KindLocParam, btf.KindLocProto, btf.KindLocSec:
 	case btf.KindArray:
 		// refs holds the element type, then the index type, which is
 		// marked first.
@@ -308,7 +309,8 @@ func (d *BtfDump) orderType(id uint32, throughPtr bool) (bool, error) {
 			strong = strong || paramStrong
 		}
 		return strong, nil
-	case btf.KindFunc, btf.KindVar, btf.KindDatasec, btf.KindDeclTag:
+	case btf.KindFunc, btf.KindVar, btf.KindDatasec, btf.KindDeclTag,
+		btf.KindLocParam, btf.KindLocProto, btf.KindLocSec:
 		state.order = dumpOrdered
 		return false, nil
 	default:
