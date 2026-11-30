@@ -21,10 +21,12 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// perfEventAttrSize is sizeof(struct perf_event_attr) on 64-bit Linux. An
-// older kernel accepts the current size as long as the bytes past its own
-// struct size are zero, which the zeroed Go struct guarantees.
-const perfEventAttrSize = 128
+// perfEventAttrSize is sizeof(struct perf_event_attr) in the pinned UAPI
+// header, PERF_ATTR_SIZE_VER10, which libbpf passes to perf_event_open. The
+// Go struct covers the first 128 bytes; sys.PerfEventOpen appends the zero
+// bytes up to this size, and an older kernel accepts the larger size as
+// long as the bytes past its own struct are zero.
+const perfEventAttrSize = 176
 
 // maxEventNameLen is the tracefs event name limit, including the terminator.
 const maxEventNameLen = 64
@@ -237,7 +239,7 @@ func openTracepointPerf(id, pid, cpu int) (int, error) {
 		Size:   perfEventAttrSize,
 		Config: uint64(id),
 	}
-	return unix.PerfEventOpen(&attr, pid, cpu, -1, unix.PERF_FLAG_FD_CLOEXEC)
+	return sys.PerfEventOpen(&attr, pid, cpu, -1, unix.PERF_FLAG_FD_CLOEXEC)
 }
 
 // probePidCPU returns the perf_event_open pid and cpu of a probe for pid: -1
