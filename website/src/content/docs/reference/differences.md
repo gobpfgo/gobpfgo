@@ -60,9 +60,9 @@ fields of the wrong attach type are refused.
 
 ## Where to go next
 
-- [API reference](/gobpfgo/reference/api/): the calls of both packages, by
+- [API reference](/reference/api/): the calls of both packages, by
   task.
-- [Kernel support](/gobpfgo/reference/kernel-support/): the oldest kernel
+- [Kernel support](/reference/kernel-support/): the oldest kernel
   for each feature, and the kernel configuration.
-- [The two layers](/gobpfgo/guide/two-layers/): when to use the `bpf` layer
+- [The two layers](/guide/two-layers/): when to use the `bpf` layer
   and when the `libbpf` core.

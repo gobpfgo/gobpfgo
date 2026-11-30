@@ -21,7 +21,7 @@ Read the versions below with four rules in mind:
 - **Distribution kernels backport BPF features**, so a feature can work on a
   kernel whose version number is older than the minimum. Probe for the
   feature, as the [production
-  chapter](/gobpfgo/guide/production/#feature-probes-and-kernel-support)
+  chapter](/guide/production/#feature-probes-and-kernel-support)
   shows, rather than compare versions.
 
 "any" means the feature runs in user space and makes no `bpf()` call.
@@ -119,15 +119,15 @@ per-CPU global data, tracing multi, callx and cgroup struct_ops.
 - **Permissions:** loading and attaching need root, or `CAP_BPF` with
   `CAP_PERFMON` for tracing programs and `CAP_NET_ADMIN` for networking ones.
   Opening objects, linking, dedup and dumps need no privilege. The
-  [production chapter](/gobpfgo/guide/production/#privileges) covers the
+  [production chapter](/guide/production/#privileges) covers the
   files a tool also reads.
 
-[Install](/gobpfgo/start/install/#check-your-kernel) shows the commands that
+[Install](/start/install/#check-your-kernel) shows the commands that
 check a kernel before the tutorial.
 
 ## Where to go next
 
-- [Differences from libbpf](/gobpfgo/reference/differences/): what gobpfgo
+- [Differences from libbpf](/reference/differences/): what gobpfgo
   does differently from libbpf, and what it does not support.
-- [API reference](/gobpfgo/reference/api/): the calls of both packages, by
+- [API reference](/reference/api/): the calls of both packages, by
   task.

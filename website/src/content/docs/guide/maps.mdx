@@ -97,7 +97,7 @@ write records of any size into one buffer shared by all CPUs, and user space
 reads them in order; `max_entries` is the buffer's size in bytes. The older
 **perf event array**, `BPF_MAP_TYPE_PERF_EVENT_ARRAY`, keeps one buffer per
 CPU instead. Both stream events to user space, and the [buffers
-chapter](/gobpfgo/guide/buffers/) covers them.
+chapter](/guide/buffers/) covers them.
 
 **Program array**, `BPF_MAP_TYPE_PROG_ARRAY`, holds program descriptors. A
 program jumps to the program in one of its slots with the
@@ -316,5 +316,5 @@ a BPF program may call. The next chapter explains what they are.
 <LinkCard
 	title="Helpers"
 	description="What a helper is, what the verifier checks, how to list the helpers a program may call, and how kfuncs differ, with a program that records opens and times per process name."
-	href="/gobpfgo/guide/helpers/"
+	href="/guide/helpers/"
 />

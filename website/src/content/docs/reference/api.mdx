@@ -23,7 +23,7 @@ port a C loader line by line. The calls only the core has take no object,
 program, map, link or buffer, so a program written against the layer calls
 them directly; the layer does not give out the core handle inside its types,
 so an object opened with one package stays with that package. [The two
-layers](/gobpfgo/guide/two-layers/) shows the same program on both.
+layers](/guide/two-layers/) shows the same program on both.
 
 The source of each package is on GitHub, in
 [`bpf/`](https://github.com/gobpfgo/gobpfgo/tree/main/bpf) and
@@ -66,7 +66,7 @@ only** has no layer method; call the core function from layer code.
 ### Attach
 
 Every attach returns a link that the caller owns; see [Links](#links). The
-oldest kernels are from [Kernel support](/gobpfgo/reference/kernel-support/).
+oldest kernels are from [Kernel support](/reference/kernel-support/).
 
 | Job | bpf layer | libbpf core | Note |
 |---|---|---|---|
@@ -100,7 +100,7 @@ oldest kernels are from [Kernel support](/gobpfgo/reference/kernel-support/).
 | Job | bpf layer | libbpf core | Note |
 |---|---|---|---|
 | Detach and release | `Link.Destroy` | `BpfLinkDestroy` | Idempotent. A pinned link stays on bpffs. |
-| Detach now, release later | `Link.Detach` | `BpfLinkDetach` | Detaches and closes the descriptors in one call; see [Differences](/gobpfgo/reference/differences/#intentional-api-differences). |
+| Detach now, release later | `Link.Detach` | `BpfLinkDetach` | Detaches and closes the descriptors in one call; see [Differences](/reference/differences/#intentional-api-differences). |
 | Release without detaching | `Link.Disconnect`, then `Link.Destroy` | `BpfLinkDisconnect` | For an attachment that must outlive the link, such as a pinned one. |
 | Pin, unpin | `Link.Pin`, `Link.Unpin` | `BpfLinkPin`, `BpfLinkUnpin` | Only a BPF link, with a descriptor of its own, can be pinned. |
 | Open a pinned link | `bpf.OpenLink` | `BpfLinkOpen` | |
@@ -153,7 +153,7 @@ oldest kernels are from [Kernel support](/gobpfgo/reference/kernel-support/).
 | Pin or unpin every program | `Object.PinPrograms`, `Object.UnpinPrograms` | `BpfObjectPinPrograms`, `BpfObjectUnpinPrograms` | |
 | Pin or unpin everything | `Object.Pin`, `Object.Unpin` | `BpfObjectPin`, `BpfObjectUnpin` | Every map and program. Links pin one at a time. |
 
-The [production chapter](/gobpfgo/guide/production/#pinning) covers pin paths
+The [production chapter](/guide/production/#pinning) covers pin paths
 and reusing a pinned map.
 
 ### Buffers
@@ -218,7 +218,7 @@ of `libbpf.Error` are:
 `errors.Is(err, unix.ENOENT)` tests the errno with the constants of
 `golang.org/x/sys/unix` or `syscall`, and `errors.As` with a
 `*libbpf.Error` target gives the fields. The [tracepoints
-chapter](/gobpfgo/guide/tracepoints/#the-go-program) ends its map walk on
+chapter](/guide/tracepoints/#the-go-program) ends its map walk on
 `errors.Is(err, unix.ENOENT)`. Common errnos are `EPERM` for missing
 privilege, `EACCES` for a program the verifier proved unsafe, `EINVAL` for
 an argument or program the kernel or loader cannot accept, and `EOPNOTSUPP`
@@ -241,7 +241,7 @@ loads that succeed too, set a level and, if you want, a buffer:
 
 Messages where libbpf warns and carries on go to the print function that
 `LibbpfSetPrint` sets, and to standard error by default. The [production
-chapter](/gobpfgo/guide/production/#errors-and-the-verifier-log) shows a
+chapter](/guide/production/#errors-and-the-verifier-log) shows a
 verifier log in an error and a print function.
 
 ## Options
@@ -282,7 +282,7 @@ receives one filled with what the load is about to send. Its fields are
 `FdArrayCnt`, and the log's `LogLevel`, `LogBuf` and `LogSize`. It has no
 BPF token, program BTF or function and line records, unlike libbpf's
 `bpf_prog_load_opts`; [Differences from
-libbpf](/gobpfgo/reference/differences/) gives the reason.
+libbpf](/reference/differences/) gives the reason.
 
 ### Attach options
 
@@ -308,7 +308,7 @@ libbpf](/gobpfgo/reference/differences/) gives the reason.
 
 `AttachMode` is a `libbpf.ProbeAttachMode`: `ProbeAttachModeDefault`,
 `ProbeAttachModeLegacy`, `ProbeAttachModePerf` or `ProbeAttachModeLink`,
-as the [kprobes chapter](/gobpfgo/guide/kprobes/#how-the-loader-creates-a-kprobe)
+as the [kprobes chapter](/guide/kprobes/#how-the-loader-creates-a-kprobe)
 describes. A BPF cookie needs a perf link, from Linux 5.15.
 
 ## Build constraints
@@ -355,11 +355,11 @@ object's program and map handles.
 	<LinkCard
 		title="Kernel support"
 		description="The oldest kernel for each feature on amd64 and arm64, the tested kernels and the kernel configuration."
-		href="/gobpfgo/reference/kernel-support/"
+		href="/reference/kernel-support/"
 	/>
 	<LinkCard
 		title="Differences from libbpf"
 		description="The intentional API differences and the features gobpfgo does not support."
-		href="/gobpfgo/reference/differences/"
+		href="/reference/differences/"
 	/>
 </CardGrid>

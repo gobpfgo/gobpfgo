@@ -101,7 +101,7 @@ declares, unless the program defines `BPF_NO_PRESERVE_ACCESS_INDEX` first:
 
 The next section explains what `preserve_access_index` does. At its end the
 file also declares the kernel's kfuncs, which the [helpers
-chapter](/gobpfgo/guide/helpers/#kfuncs) covers.
+chapter](/guide/helpers/#kfuncs) covers.
 
 The examples' Makefile generates `vmlinux.h` in `examples/`:
 
@@ -395,7 +395,7 @@ initializer of its type.
 
 ## Global data
 
-The [maps chapter](/gobpfgo/guide/maps/#global-data) showed that global
+The [maps chapter](/guide/maps/#global-data) showed that global
 variables become maps: one array map with a single element for each of the
 `.data`, `.bss` and `.rodata` sections. A fourth section, `.kconfig`, holds
 **kconfig externs**: `extern` variables declared with `__kconfig`, which
@@ -542,5 +542,5 @@ next chapter streams records to Go as they happen.
 <LinkCard
 	title="Buffers"
 	description="Stream one record per open to Go through a ring buffer and a perf buffer, and send records to a program through a user ring buffer."
-	href="/gobpfgo/guide/buffers/"
+	href="/guide/buffers/"
 />

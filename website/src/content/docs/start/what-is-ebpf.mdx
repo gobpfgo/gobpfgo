@@ -193,7 +193,7 @@ each step is one call:
 
 Loading and attaching are privileged. The kernel requires root, or the
 `CAP_BPF` capability together with `CAP_PERFMON` for tracing programs or
-`CAP_NET_ADMIN` for networking programs. The [install page](/gobpfgo/start/install/)
+`CAP_NET_ADMIN` for networking programs. The [install page](/start/install/)
 covers the details.
 
 ## BTF and CO-RE
@@ -253,7 +253,7 @@ with `BPF_PROG_LOAD`. `Program.AttachTracepoint` calls
 
 The `bpf` package is the layer you use in application code. The `libbpf`
 package, the core, keeps libbpf's names and behavior. [The two
-layers](/gobpfgo/guide/two-layers/) compares them.
+layers](/guide/two-layers/) compares them.
 
 ## What gobpfgo does not do
 
@@ -267,12 +267,12 @@ layers](/gobpfgo/guide/two-layers/) compares them.
   its programs and maps by name.
 
 The full list of unsupported features and of intentional differences from
-libbpf is in [Differences from libbpf](/gobpfgo/reference/differences/).
+libbpf is in [Differences from libbpf](/reference/differences/).
 
 ## Next
 
 <LinkCard
 	title="Install"
 	description="The kernel, permissions and toolchain the tutorial needs, and how to compile a BPF object."
-	href="/gobpfgo/start/install/"
+	href="/start/install/"
 />

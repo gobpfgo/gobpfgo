@@ -109,7 +109,7 @@ one, but most tracing programs soon use one, such as `bpf_probe_read_kernel`.
 />
 
 The program follows the lifecycle from [What is
-eBPF](/gobpfgo/start/what-is-ebpf/#how-user-space-loads-and-attaches), one
+eBPF](/start/what-is-ebpf/#how-user-space-loads-and-attaches), one
 call per step.
 
 1. **Open.** `bpf.OpenFile("open_count.bpf.o", nil)` reads and parses the
@@ -204,7 +204,7 @@ step01: bpf_map_create: operation not permitted: counts
 The program ran without privilege. The kernel refused the object's BTF, which
 is optional, and then refused to create the map. Run it with `sudo`, or give
 the binary `CAP_BPF` and `CAP_PERFMON`. See [the permission
-notes](/gobpfgo/start/install/#two-permission-notes).
+notes](/start/install/#two-permission-notes).
 
 ### A verifier log in the error
 
@@ -278,5 +278,5 @@ when to use each package.
 <LinkCard
 	title="The two layers"
 	description="The bpf layer and the libbpf core side by side, and how to choose between them."
-	href="/gobpfgo/guide/two-layers/"
+	href="/guide/two-layers/"
 />

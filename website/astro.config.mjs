@@ -4,8 +4,8 @@ import starlight from '@astrojs/starlight';
 
 // https://astro.build/config
 export default defineConfig({
-	site: 'https://gobpfgo.github.io',
-	base: '/gobpfgo/',
+	site: 'https://gobpfgo.com',
+	base: '/',
 	vite: {
 		server: {
 			// Pages embed the example sources from ../examples with ?raw
