@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: LGPL-2.1-only
 """Check every internal link of the built site.
 
-Usage: check-links.py [--base /gobpfgo/] [--site https://gobpfgo.github.io] DIST
+Usage: check-links.py [--base /] [--site https://gobpfgo.com] DIST
 
 Reads every HTML file under DIST, the output of `npm run build`, and checks
 each href, src and srcset that points inside the site: a path under the base,
@@ -83,8 +83,8 @@ def resolve(dist, url_path, base):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("dist", help="the built site, such as dist")
-    parser.add_argument("--base", default="/gobpfgo/", help="the URL path the site is served under")
-    parser.add_argument("--site", default="https://gobpfgo.github.io", help="the site's origin")
+    parser.add_argument("--base", default="/", help="the URL path the site is served under")
+    parser.add_argument("--site", default="https://gobpfgo.com", help="the site's origin")
     args = parser.parse_args()
 
     dist = args.dist

@@ -95,7 +95,7 @@ Each flag has a job:
   tested at `-O2`, and an unoptimized build of even the first program carries
   BTF that the kernel refuses.
 - `-g` makes clang write BTF, the type information described in
-  [What is eBPF](/gobpfgo/start/what-is-ebpf/#btf-and-co-re), and the line
+  [What is eBPF](/start/what-is-ebpf/#btf-and-co-re), and the line
   information the verifier puts in its log.
 - `-D__TARGET_ARCH_x86` tells libbpf's `bpf_tracing.h` which CPU's registers
   hold function arguments. The Makefile sets `x86` or `arm64` from
@@ -154,7 +154,7 @@ program types, map types and helpers the running kernel supports.
 
 The minimum kernel for each feature, on amd64 and on arm64, the kernel
 configuration options and the kernels the test suites run on are listed in
-[Kernel support](/gobpfgo/reference/kernel-support/).
+[Kernel support](/reference/kernel-support/).
 
 ## Two permission notes
 
@@ -187,12 +187,12 @@ first program runs either way. Most current distribution kernels enable BTF.
 gobpfgo does not provide skeleton generation, big-endian linker input,
 split-BTF dedup, fixed-address arenas or `perf_buffer__new_raw`. The reasons,
 and every intentional difference from libbpf, are in [Differences from
-libbpf](/gobpfgo/reference/differences/).
+libbpf](/reference/differences/).
 
 ## Next
 
 <LinkCard
 	title="Your first program"
 	description="Count openat(2) calls with a tracepoint program and read the count from Go."
-	href="/gobpfgo/start/first-program/"
+	href="/start/first-program/"
 />

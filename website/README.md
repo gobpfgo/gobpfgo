@@ -1,6 +1,6 @@
 # gobpfgo documentation site
 
-The manual at <https://gobpfgo.github.io/gobpfgo/>, built with
+The manual at <https://gobpfgo.com/>, built with
 [Starlight](https://starlight.astro.build/) on Astro. It teaches eBPF with
 gobpfgo, from the concepts and a first tracepoint program to one topic per
 guide chapter, and ends with a reference: the API of both packages, kernel
@@ -13,7 +13,7 @@ Node 26 and npm 12, and CI builds it with Node 22:
 
 ```sh
 npm ci
-npm run dev      # http://localhost:4321/gobpfgo/
+npm run dev      # http://localhost:4321/
 npm run build    # static site in dist/
 npm run check    # check the links in dist/
 npm run preview  # serve dist/
@@ -62,8 +62,9 @@ scripts/check-links.py    the internal link checker, npm run check
 - Every chapter ends with a `## Next` section holding a `LinkCard` to the next
   page; a reference page ends with `## Where to go next`. Starlight adds
   previous and next links in the footer from the sidebar order.
-- Internal links are absolute and include the base: `/gobpfgo/start/install/`,
-  with the trailing slash. Links to repository files use
+- Internal links are absolute from the site root: `/start/install/`, with the
+  trailing slash. The site is served at `https://gobpfgo.com/`, so the root is
+  the domain root. Links to repository files use
   `https://github.com/gobpfgo/gobpfgo/blob/main/<path>`.
 
 ### Placeholders
