@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 470" width="720" height="470" role="img" aria-labelledby="maptypes-title maptypes-desc">
+  <title id="maptypes-title">Five kinds of BPF map, their layout and what they are for</title>
+  <desc id="maptypes-desc">Array: numbered slots from 0 to max_entries minus 1, preallocated and zeroed, for counters and configuration. Hash: any fixed-size key mapped to a value, with entries inserted and deleted, for state per name or per process; the LRU form evicts the least recently used entry when full. Per-CPU array and hash: one value per CPU for each key, which user space sums, for busy counters without atomic operations. Ring buffer: variable-size records in order in one buffer shared by all CPUs; the program reserves and submits records, and Go reads them; a perf event array keeps one buffer per CPU instead. Map-in-map: an outer array or hash whose values are other maps, so Go can replace a whole inner map with one update.</desc>
+  <defs>
+    <marker id="maptypes-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#d97706"/>
+    </marker>
+    <style>
+      text { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; fill: #0f172a; }
+      .bg { fill: #f8fafc; stroke: #e2e8f0; }
+      .t { font-size: 15px; font-weight: 700; }
+      .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 12px; fill: #92400e; }
+      .v { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 12px; fill: #0f172a; }
+      .i { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 11px; fill: #475569; }
+      .d { font-size: 12.5px; fill: #334155; }
+      .f { font-size: 12.5px; font-weight: 600; fill: #0f172a; }
+      .l { font-size: 12px; fill: #334155; }
+      .panel { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.25; }
+      .slot { fill: #ffffff; stroke: #94a3b8; stroke-width: 1.25; }
+      .key { fill: #fef3c7; stroke: #d97706; stroke-width: 1.25; }
+      .rec { fill: #fef3c7; stroke: #d97706; stroke-width: 1.25; }
+      .free { fill: #f8fafc; stroke: #94a3b8; stroke-width: 1.25; stroke-dasharray: 4 3; }
+      .arrow { fill: none; stroke: #d97706; stroke-width: 1.5; marker-end: url(#maptypes-arrow); }
+    </style>
+  </defs>
+
+  <rect class="bg" x="0.5" y="0.5" width="719" height="469" rx="16"/>
+
+  <!-- Array. -->
+  <rect class="panel" x="16" y="16" width="220" height="200" rx="10"/>
+  <text class="t" x="30" y="42">Array</text>
+  <text class="m" x="30" y="60">BPF_MAP_TYPE_ARRAY</text>
+  <text class="i" x="52" y="86" text-anchor="middle">0</text>
+  <text class="i" x="96" y="86" text-anchor="middle">1</text>
+  <text class="i" x="140" y="86" text-anchor="middle">2</text>
+  <text class="i" x="184" y="86" text-anchor="middle">3</text>
+  <rect class="key" x="30" y="92" width="44" height="30"/>
+  <rect class="slot" x="74" y="92" width="44" height="30"/>
+  <rect class="slot" x="118" y="92" width="44" height="30"/>
+  <rect class="slot" x="162" y="92" width="44" height="30"/>
+  <text class="v" x="52" y="112" text-anchor="middle">5</text>
+  <text class="v" x="96" y="112" text-anchor="middle">0</text>
+  <text class="v" x="140" y="112" text-anchor="middle">12</text>
+  <text class="v" x="184" y="112" text-anchor="middle">0</text>
+  <text class="d" x="30" y="160">slots 0 to max_entries - 1,</text>
+  <text class="d" x="30" y="177">preallocated and zeroed</text>
+  <text class="f" x="30" y="200">For: counters, settings</text>
+
+  <!-- Hash. -->
+  <rect class="panel" x="250" y="16" width="220" height="200" rx="10"/>
+  <text class="t" x="264" y="42">Hash</text>
+  <text class="m" x="264" y="60">BPF_MAP_TYPE_HASH</text>
+  <rect class="key" x="264" y="72" width="112" height="22" rx="4"/>
+  <text class="v" x="272" y="88">/etc/hostname</text>
+  <line class="arrow" x1="376" y1="83" x2="402" y2="83"/>
+  <rect class="slot" x="404" y="72" width="52" height="22" rx="4"/>
+  <text class="v" x="430" y="88" text-anchor="middle">3</text>
+  <rect class="key" x="264" y="100" width="112" height="22" rx="4"/>
+  <text class="v" x="272" y="116">/etc/hosts</text>
+  <line class="arrow" x1="376" y1="111" x2="402" y2="111"/>
+  <rect class="slot" x="404" y="100" width="52" height="22" rx="4"/>
+  <text class="v" x="430" y="116" text-anchor="middle">2</text>
+  <rect class="free" x="264" y="128" width="192" height="12" rx="4"/>
+  <text class="d" x="264" y="160">any fixed-size key; entries are</text>
+  <text class="d" x="264" y="177">added and removed at run time</text>
+  <text class="f" x="264" y="200">For: state per name or PID</text>
+
+  <!-- Per-CPU. -->
+  <rect class="panel" x="484" y="16" width="220" height="200" rx="10"/>
+  <text class="t" x="498" y="42">Per-CPU</text>
+  <text class="m" x="498" y="60">PERCPU_ARRAY, PERCPU_HASH</text>
+  <rect class="key" x="498" y="94" width="40" height="22" rx="4"/>
+  <text class="v" x="518" y="110" text-anchor="middle">0</text>
+  <path class="arrow" d="M 538 105 H 552 V 81 H 574"/>
+  <path class="arrow" d="M 552 105 H 574"/>
+  <path class="arrow" d="M 552 105 V 129 H 574"/>
+  <rect class="slot" x="576" y="72" width="114" height="18" rx="3"/>
+  <text class="i" x="584" y="85">cpu0</text>
+  <text class="v" x="680" y="85" text-anchor="end">7</text>
+  <rect class="slot" x="576" y="96" width="114" height="18" rx="3"/>
+  <text class="i" x="584" y="109">cpu1</text>
+  <text class="v" x="680" y="109" text-anchor="end">3</text>
+  <rect class="slot" x="576" y="120" width="114" height="18" rx="3"/>
+  <text class="i" x="584" y="133">cpu2 ...</text>
+  <text class="v" x="680" y="133" text-anchor="end">0</text>
+  <text class="d" x="498" y="160">one value per CPU for each</text>
+  <text class="d" x="498" y="177">key; user space adds them</text>
+  <text class="f" x="498" y="200">For: busy counters</text>
+
+  <!-- Ring buffer. -->
+  <rect class="panel" x="16" y="232" width="336" height="222" rx="10"/>
+  <text class="t" x="30" y="258">Ring buffer</text>
+  <text class="m" x="30" y="276">BPF_MAP_TYPE_RINGBUF</text>
+  <text class="l" x="118" y="298" text-anchor="middle">Go reads</text>
+  <line class="arrow" x1="118" y1="302" x2="118" y2="314"/>
+  <text class="l" x="262" y="298" text-anchor="middle">program writes</text>
+  <line class="arrow" x1="262" y1="302" x2="262" y2="314"/>
+  <rect class="free" x="30" y="316" width="88" height="28"/>
+  <rect class="rec" x="118" y="316" width="40" height="28"/>
+  <rect class="rec" x="158" y="316" width="64" height="28"/>
+  <rect class="rec" x="222" y="316" width="40" height="28"/>
+  <rect class="free" x="262" y="316" width="76" height="28"/>
+  <path class="arrow" d="M 338 350 C 338 366, 30 366, 30 352"/>
+  <text class="l" x="184" y="382" text-anchor="middle">the end wraps to the start</text>
+  <text class="d" x="30" y="406">records of any size, in order, in one buffer</text>
+  <text class="d" x="30" y="423">for all CPUs; a perf event array has one per CPU</text>
+  <text class="f" x="30" y="444">For: streaming events to user space</text>
+
+  <!-- Map-in-map. -->
+  <rect class="panel" x="368" y="232" width="336" height="222" rx="10"/>
+  <text class="t" x="382" y="258">Map-in-map</text>
+  <text class="m" x="382" y="276">ARRAY_OF_MAPS, HASH_OF_MAPS</text>
+  <text class="i" x="374" y="306">0</text>
+  <rect class="key" x="384" y="292" width="64" height="22"/>
+  <text class="i" x="374" y="328">1</text>
+  <rect class="key" x="384" y="314" width="64" height="22"/>
+  <text class="i" x="374" y="350">2</text>
+  <rect class="slot" x="384" y="336" width="64" height="22"/>
+  <text class="v" x="416" y="351" text-anchor="middle">-</text>
+  <text class="v" x="416" y="307" text-anchor="middle">map</text>
+  <text class="v" x="416" y="329" text-anchor="middle">map</text>
+  <line class="arrow" x1="448" y1="303" x2="508" y2="303"/>
+  <line class="arrow" x1="448" y1="325" x2="508" y2="335"/>
+  <rect class="slot" x="510" y="288" width="180" height="26" rx="4"/>
+  <text class="l" x="520" y="306">inner hash: table A</text>
+  <rect class="slot" x="510" y="322" width="180" height="26" rx="4"/>
+  <text class="l" x="520" y="340">inner hash: table B</text>
+  <text class="d" x="382" y="406">the values are other maps of one shape;</text>
+  <text class="d" x="382" y="423">one update replaces a whole inner map</text>
+  <text class="f" x="382" y="444">For: swapping tables at run time</text>
+</svg>

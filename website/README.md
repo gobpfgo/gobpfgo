@@ -85,8 +85,10 @@ To write the chapter, replace the placeholder's body and remove the badge and
 - `examples/` is its own Go module, `github.com/gobpfgo/gobpfgo/examples`,
   with a `replace` to the repository root, so the root `go test ./...` does
   not build it.
-- Each step is a directory `examples/tutorial/stepNN/` with a `*.bpf.c`
-  program and a `main.go` that opens the object from the current directory.
+- Each step is a directory `examples/tutorial/stepNN-topic/`, such as
+  `step02-tracepoint/`, with a `*.bpf.c` program and a `main.go` that opens
+  the object from the current directory. `step01/` predates the topic
+  suffix.
   A `.bpf.c` file starts with the SPDX line and then `//go:build ignore`, so
   the Go tool skips it.
 - `make` in `examples/` builds every `tutorial/*/*.bpf.c` to a `.bpf.o` next

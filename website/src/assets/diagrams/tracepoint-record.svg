@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 420" width="720" height="420" role="img" aria-labelledby="tprec-title tprec-desc">
+  <title id="tprec-title">The sys_enter_openat tracepoint record and how the program reads the file name</title>
+  <desc id="tprec-desc">The program's ctx points at offset 0 of the record. The record holds the 8-byte common header, the 4-byte system call number and 4 bytes of padding at offset 8, then the four openat arguments in 8-byte slots: dfd at 16, filename at 24, flags at 32 and mode at 40. filename points into the calling process's memory, at a string such as /etc/hostname. bpf_probe_read_user_str copies at most 32 bytes of it into char name[32] on the BPF stack, which is the key of the counts hash map.</desc>
+  <defs>
+    <marker id="tprec-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#d97706"/>
+    </marker>
+    <style>
+      text { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; fill: #0f172a; }
+      .bg { fill: #f8fafc; stroke: #e2e8f0; }
+      .region { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; fill: #475569; }
+      .t { font-size: 14px; font-weight: 600; }
+      .d { font-size: 12.5px; fill: #334155; }
+      .l { font-size: 12px; fill: #334155; }
+      .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 12px; fill: #92400e; }
+      .off { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 12px; fill: #475569; }
+      .pm { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 12px; fill: #0f172a; }
+      .box { fill: #ffffff; stroke: #94a3b8; stroke-width: 1.25; }
+      .offbox { fill: #f1f5f9; stroke: #94a3b8; stroke-width: 1.25; }
+      .hot { fill: #fef3c7; stroke: #d97706; stroke-width: 1.5; }
+      .note { fill: #f8fafc; stroke: #94a3b8; stroke-width: 1.25; stroke-dasharray: 5 4; }
+      .pill { fill: #ffffff; stroke: #d97706; stroke-width: 1.5; }
+      .arrow { fill: none; stroke: #d97706; stroke-width: 2; marker-end: url(#tprec-arrow); }
+    </style>
+  </defs>
+
+  <rect class="bg" x="0.5" y="0.5" width="719" height="419" rx="16"/>
+
+  <text class="region" x="96" y="34">TRACEPOINT RECORD</text>
+  <text class="region" x="500" y="34">WHAT THE PROGRAM READS</text>
+
+  <!-- ctx points at offset 0. -->
+  <rect class="pill" x="16" y="53" width="60" height="26" rx="13"/>
+  <text class="pm" x="46" y="70" text-anchor="middle">ctx</text>
+  <line class="arrow" x1="76" y1="66" x2="94" y2="66"/>
+
+  <!-- Offsets. -->
+  <rect class="offbox" x="96" y="48" width="40" height="36"/>
+  <rect class="offbox" x="96" y="84" width="40" height="36"/>
+  <rect class="offbox" x="96" y="120" width="40" height="36"/>
+  <rect class="offbox" x="96" y="156" width="40" height="36"/>
+  <rect class="offbox" x="96" y="192" width="40" height="36"/>
+  <rect class="offbox" x="96" y="228" width="40" height="36"/>
+  <text class="off" x="116" y="71" text-anchor="middle">0</text>
+  <text class="off" x="116" y="107" text-anchor="middle">8</text>
+  <text class="off" x="116" y="143" text-anchor="middle">16</text>
+  <text class="off" x="116" y="179" text-anchor="middle">24</text>
+  <text class="off" x="116" y="215" text-anchor="middle">32</text>
+  <text class="off" x="116" y="251" text-anchor="middle">40</text>
+
+  <!-- Fields, one 8-byte row each. -->
+  <rect class="box" x="136" y="48" width="256" height="36"/>
+  <text class="t" x="148" y="71">common header</text>
+  <text class="l" x="380" y="71" text-anchor="end">8 bytes</text>
+
+  <rect class="box" x="136" y="84" width="128" height="36"/>
+  <text class="m" x="148" y="107">int syscall_nr</text>
+  <rect class="note" x="264" y="84" width="128" height="36"/>
+  <text class="l" x="276" y="107">padding</text>
+
+  <rect class="box" x="136" y="120" width="256" height="36"/>
+  <text class="m" x="148" y="143">long dfd</text>
+
+  <rect class="hot" x="136" y="156" width="256" height="36"/>
+  <text class="m" x="148" y="179">const char *filename</text>
+
+  <rect class="box" x="136" y="192" width="256" height="36"/>
+  <text class="m" x="148" y="215">long flags</text>
+
+  <rect class="box" x="136" y="228" width="256" height="36"/>
+  <text class="m" x="148" y="251">long mode</text>
+
+  <text class="d" x="96" y="296">The common header holds common_type,</text>
+  <text class="d" x="96" y="313">common_flags, common_preempt_count and</text>
+  <text class="d" x="96" y="330">common_pid, in every tracepoint record.</text>
+  <text class="d" x="96" y="356">Each openat(2) argument takes an 8-byte</text>
+  <text class="d" x="96" y="373">slot, at the offsets the format file lists.</text>
+
+  <!-- The pointer and the copy. -->
+  <line class="arrow" x1="392" y1="174" x2="498" y2="174"/>
+  <text class="m" x="445" y="166" text-anchor="middle">ctx-&gt;filename</text>
+  <text class="l" x="445" y="191" text-anchor="middle">points to</text>
+
+  <rect class="box" x="500" y="136" width="204" height="76" rx="10"/>
+  <text class="t" x="514" y="160">Process memory</text>
+  <text class="m" x="514" y="180">/etc/hostname\0</text>
+  <text class="l" x="514" y="200">user space, not the record</text>
+
+  <line class="arrow" x1="602" y1="212" x2="602" y2="262"/>
+  <text class="m" x="594" y="234" text-anchor="end">bpf_probe_read_user_str</text>
+  <text class="l" x="594" y="251" text-anchor="end">copies at most 32 bytes</text>
+
+  <rect class="hot" x="500" y="264" width="204" height="60" rx="10"/>
+  <text class="t" x="514" y="288">BPF stack</text>
+  <text class="m" x="514" y="310">char name[32]</text>
+
+  <line class="arrow" x1="602" y1="324" x2="602" y2="354"/>
+  <text class="l" x="612" y="344">the key</text>
+
+  <rect class="box" x="500" y="356" width="204" height="50" rx="10"/>
+  <text class="t" x="514" y="378">counts hash map</text>
+  <text class="m" x="514" y="396">name[32] → __u64</text>
+</svg>
