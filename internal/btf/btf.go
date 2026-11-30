@@ -383,6 +383,20 @@ func (s *Spec) Raw() []byte {
 	return s.raw
 }
 
+// RawData returns the blob the spec holds, as libbpf's btf__raw_data does,
+// for every spec, a split spec's included, in the spec's byte order: the
+// copy Parse or ParseSplit made, with what FixupDatasecSizes and the
+// setters patched in place, or the blob the last rebuild wrote, after Dedup
+// or a type added to a parsed spec, or the one NewSpec built. It is the
+// spec's own slice, not a copy, and the caller must not modify it; a later
+// rebuild replaces it rather than changing it. A split spec's blob holds
+// only its own types and strings, with type IDs and string offsets that
+// continue its base's, so it is not loadable alone. A spec from MergeSplit
+// holds no blob and returns nil.
+func (s *Spec) RawData() []byte {
+	return s.raw
+}
+
 // FixupDatasecSizes patches every DATASEC size to the matching ELF section
 // size and updates the parsed types.
 //

@@ -89,6 +89,11 @@ type BpfObject struct {
 	btfModulesLoaded bool
 	fdArray          []int32
 
+	// btfModuleAllowlist is the caller's BtfModuleAllowlist, copied at
+	// open with nil kept nil and empty kept empty: the modules whose BTF
+	// the load may read, as btfModAllowed describes.
+	btfModuleAllowlist []string
+
 	// usdtMan is the USDT spec ID state, created by the first
 	// BpfProgramAttachUsdt; usdtManErr is the error of that creation, which
 	// later attaches return as well.
@@ -201,7 +206,19 @@ type BpfObjectOpenOpts struct {
 	// BpfTokenPath is the BPF filesystem path used to derive a token.
 	BpfTokenPath *string
 
-	// BtfModuleAllowlist limits the kernel module BTFs consulted for CO-RE.
+	// BtfModuleAllowlist names the kernel modules whose BTF the load may
+	// read, as libbpf's btf_module_allowlist does, wherever it looks at
+	// module BTF: the CO-RE relocation targets, the attach targets of
+	// tracing and LSM programs, the typed .ksyms externs and kernel
+	// function calls, and the struct_ops types. When it is nil, the
+	// default, every module's BTF is read. An empty slice that is not nil
+	// allows none, so only vmlinux is consulted, and any other slice allows
+	// exactly the modules it names, matched against the module name in
+	// full. The open copies it, keeping nil and empty apart, so a later
+	// change to the caller's slice does not affect the load. A name that is
+	// empty or that the list holds twice fails the open with EINVAL.
+	// BtfCustomPath, when set, replaces the CO-RE targets, module BTF
+	// included, whatever the list holds.
 	BtfModuleAllowlist []string
 }
 
@@ -226,9 +243,11 @@ func NewBpfObjectOpenOpts() *BpfObjectOpenOpts {
 // BpfObjectClose when done.
 //
 // The current parser requires a 64-bit BPF ELF object with a .BTF section and
-// BTF-defined maps. A malformed object returns an *Error with EINVAL. A
-// map definition's members are read in their order, and the first refusal
-// ends the open. A member the parser does not know is ENOTSUP, unless
+// BTF-defined maps. A malformed object returns an *Error with EINVAL, but
+// for a .BTF or .BTF.ext section that is not SHT_PROGBITS, which is
+// LIBBPF_ERRNO__FORMAT (4001), as in libbpf. A map definition's members
+// are read in their order, and the first refusal ends the open. A member
+// the parser does not know is ENOTSUP, unless
 // BpfObjectOpenOpts.RelaxedMaps is set. A map definition without a type is
 // EINVAL, and so is a key_size or value_size member, or a key or value
 // type, whose size differs from the one an earlier member gave; a values
@@ -307,10 +326,11 @@ func BpfObjectOpenMem(data []byte, opts *BpfObjectOpenOpts) (*BpfObject, error) 
 }
 
 // validateOpenOpts rejects an options value whose Sz does not match the
-// current layout, and a KernelLogSize without a KernelLogBuf, above
-// math.MaxUint32 or past the buffer, with EINVAL, and a BtfCustomPath of
-// PATH_MAX bytes or more with ENAMETOOLONG, before the object is read. A
-// nil or zero-Sz value is accepted.
+// current layout, a KernelLogSize without a KernelLogBuf, above
+// math.MaxUint32 or past the buffer, and a BtfModuleAllowlist with an empty
+// or repeated name, with EINVAL, and a BtfCustomPath of PATH_MAX bytes or
+// more with ENAMETOOLONG, before the object is read. A nil or zero-Sz value
+// is accepted.
 func validateOpenOpts(opts *BpfObjectOpenOpts) error {
 	if opts == nil {
 		return nil
@@ -325,6 +345,15 @@ func validateOpenOpts(opts *BpfObjectOpenOpts) error {
 	if opts.BtfCustomPath != nil && len(*opts.BtfCustomPath) >= unix.PathMax {
 		return &Error{Op: "bpf_object__open", Errno: unix.ENAMETOOLONG}
 	}
+	for i, name := range opts.BtfModuleAllowlist {
+		if name == "" || slices.Contains(opts.BtfModuleAllowlist[:i], name) {
+			return &Error{
+				Op:    "bpf_object__open",
+				Errno: unix.EINVAL,
+				Log:   fmt.Sprintf("invalid module name %q in the BTF module allowlist", name),
+			}
+		}
+	}
 	return nil
 }
 
@@ -337,6 +366,9 @@ func openBytes(path string, data []byte, name string, opts *BpfObjectOpenOpts) (
 	}
 	if e.Machine != elf.EM_BPF {
 		return nil, openError(path, fmt.Errorf("machine %v is not EM_BPF", e.Machine))
+	}
+	if err := checkObjectBTFSections(e); err != nil {
+		return nil, withPath(err, path)
 	}
 	if len(e.BTF) == 0 {
 		return nil, openError(path, fmt.Errorf("missing .BTF section"))
@@ -484,7 +516,8 @@ func sectionIndexByName(e *elf.Object, name string) int {
 }
 
 // setOpenOpts copies the options of opts that the load reads into obj: the
-// Kconfig text, the BtfCustomPath, whose file the load reads, and the
+// Kconfig text, the BtfCustomPath, whose file the load reads, the
+// BtfModuleAllowlist, with nil kept nil and empty kept empty, and the
 // kernel log buffer and level; initObjectPrograms gives every program that
 // level.
 func setOpenOpts(obj *BpfObject, opts *BpfObjectOpenOpts) {
@@ -499,6 +532,9 @@ func setOpenOpts(obj *BpfObject, opts *BpfObjectOpenOpts) {
 	if opts.Kconfig != nil {
 		kconfig := *opts.Kconfig
 		obj.kconfig = &kconfig
+	}
+	if opts.BtfModuleAllowlist != nil {
+		obj.btfModuleAllowlist = append(make([]string, 0, len(opts.BtfModuleAllowlist)), opts.BtfModuleAllowlist...)
 	}
 }
 
@@ -529,6 +565,31 @@ func withPath(err error, path string) error {
 		return e
 	}
 	return openError(path, err)
+}
+
+// checkObjectBTFSections refuses an object whose .BTF or .BTF.ext section
+// is not SHT_PROGBITS with LIBBPF_ERRNO__FORMAT, as libbpf's
+// bpf_object__elf_collect does, the first such section in section order.
+// A section of the SHT_STRTAB or SHT_LLVM_ADDRSIG type, which libbpf skips
+// before it looks at the name, is not refused. The open does not check
+// .BTF.base, which libbpf's open ignores; BtfParse does, as
+// btf_find_elf_sections does.
+func checkObjectBTFSections(e *elf.Object) error {
+	for _, sec := range e.Sections {
+		if sec.Name != ".BTF" && sec.Name != ".BTF.ext" {
+			continue
+		}
+		switch sec.Type {
+		case elf.SHT_PROGBITS, elf.SHT_STRTAB, elf.SHT_LLVM_ADDRSIG:
+			continue
+		}
+		return &Error{
+			Op:    "bpf_object__open",
+			Errno: libbpfErrnoFormat,
+			Log:   fmt.Sprintf("unexpected section type (%d) of section(%d, %s)", uint32(sec.Type), sec.Index, sec.Name),
+		}
+	}
+	return nil
 }
 
 // openError wraps a parse failure in the public Error type. The current parser
