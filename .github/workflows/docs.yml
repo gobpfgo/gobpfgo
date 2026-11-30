@@ -1,0 +1,70 @@
+name: docs
+
+# Builds the manual in website/ and checks its internal links, and builds and
+# vets the Go side of the examples the manual embeds.
+
+on:
+  pull_request:
+    paths:
+      - 'website/**'
+      - 'examples/**'
+      - '.github/workflows/docs.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'website/**'
+      - 'examples/**'
+      - '.github/workflows/docs.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: website
+    steps:
+      # The pages import the example sources from ../examples, so the whole
+      # repository is checked out.
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Check links
+        run: python3 scripts/check-links.py dist
+
+  examples:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: examples
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.x'
+          cache: true
+          cache-dependency-path: examples/go.sum
+
+      # Only the Go side is built here. The BPF objects are not: make needs
+      # clang with the BPF target, the libbpf headers and bpftool, which
+      # generates vmlinux.h from the running kernel's BTF, and running the
+      # examples needs root on a BPF-capable kernel.
+      - name: Build
+        run: go build ./...
+
+      - name: Vet
+        run: go vet ./...
