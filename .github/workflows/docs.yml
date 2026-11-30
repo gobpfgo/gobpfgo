@@ -18,6 +18,13 @@ on:
 
 permissions:
   contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time; a newer commit waits for the running one.
+concurrency:
+  group: pages
+  cancel-in-progress: false
 
 jobs:
   site:
@@ -45,6 +52,18 @@ jobs:
       - name: Check links
         run: python3 scripts/check-links.py dist
 
+      # The site is published only from main; a pull request builds and
+      # checks it, and this step and the deploy job are skipped there.
+      - name: Configure Pages
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/configure-pages@v5
+
+      - name: Upload the site
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: website/dist
+
   examples:
     runs-on: ubuntu-latest
     defaults:
@@ -68,3 +87,15 @@ jobs:
 
       - name: Vet
         run: go vet ./...
+
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: site
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4
