@@ -116,9 +116,10 @@ A ratio is Go time divided by C time, so 1.00 is equal and above 1 is slower. Th
 
 ## Documentation
 
+- [The manual](https://gobpfgo.github.io/gobpfgo/): from the concepts and a first tracepoint program to hooks, maps, CO-RE, buffers and production, with runnable examples and diagrams. The site source is in [`website/`](website/); the example programs are in [`examples/`](examples/).
 - [Kernel, feature and architecture support](docs/kernel-support.md)
 - [Differences from libbpf](docs/differences.md)
-- The package reference is in the godocs: `go doc github.com/gobpfgo/gobpfgo/libbpf`. Examples and guides will follow in `docs/`.
+- The package reference is in the godocs: `go doc github.com/gobpfgo/gobpfgo/bpf` and `go doc github.com/gobpfgo/gobpfgo/libbpf`.
 
 ## Layout and build
 

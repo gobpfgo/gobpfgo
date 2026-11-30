@@ -29,8 +29,8 @@ Read the versions below with four rules in mind:
 ## Tested kernels
 
 The root suite, which loads and attaches, and the unprivileged suite run on
-six kernels. On 2026-11-29 both passed on all six at
-[`8d48ba2`](https://github.com/gobpfgo/gobpfgo/commit/8d48ba295323667bfa99eec837bc86a8258b8f14).
+six kernels. On 2026-11-30 both passed on all six at
+[`5b08de7`](https://github.com/gobpfgo/gobpfgo/commit/5b08de7f48f1013c24a0d2448298cd8ce12aed73).
 
 | Arch | Kernel | Distribution | Role |
 |---|---|---|---|
