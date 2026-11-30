@@ -93,6 +93,10 @@ To write the chapter, replace the placeholder's body and remove the badge and
   the Go tool skips it.
 - `make` in `examples/` builds every `tutorial/*/*.bpf.c` to a `.bpf.o` next
   to it; the objects are not checked in.
+- A CO-RE program includes `"vmlinux.h"` instead of `<linux/bpf.h>`. `make`
+  generates `examples/vmlinux.h` from `/sys/kernel/btf/vmlinux` with
+  `bpftool`, rebuilds the programs that include it when it changes, and
+  passes `-I.` so the include resolves. The header is not checked in.
 - Before a page embeds a step, run: `go build ./...`, `go vet ./...`,
   `gofmt -l .` and `make` in `examples/`, then the step as root from its
   directory with `sudo env PATH="$PATH" go run .`.
