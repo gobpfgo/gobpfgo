@@ -24,8 +24,10 @@ import (
 // clears it again before it returns. The event is opened with pid and cpu as
 // given, no group and PERF_FLAG_FD_CLOEXEC.
 //
-// A nil attr or a funcName with a NUL byte returns EINVAL without calling the
-// kernel; otherwise the error is the perf_event_open errno.
+// A nil attr, an attr.Size past PerfEventAttrSize or a funcName with a NUL
+// byte returns EINVAL without calling the kernel; otherwise the error is the
+// perf_event_open errno. The kernel gets the attribute as PerfEventOpen
+// passes it, padded with zero bytes to PerfEventAttrSize.
 func PerfEventOpenKprobe(attr *unix.PerfEventAttr, funcName string, pid, cpu int) (int, error) {
 	if attr == nil {
 		return -1, unix.EINVAL
@@ -43,8 +45,10 @@ func PerfEventOpenKprobe(attr *unix.PerfEventAttr, funcName string, pid, cpu int
 // perf_event_open and clears it again before it returns. The event is opened
 // with pid and cpu as given, no group and PERF_FLAG_FD_CLOEXEC.
 //
-// An empty path or a path with a NUL byte returns EINVAL without calling the
-// kernel; otherwise the error is the perf_event_open errno.
+// A nil attr, an attr.Size past PerfEventAttrSize, an empty path or a path
+// with a NUL byte returns EINVAL without calling the kernel; otherwise the
+// error is the perf_event_open errno. The kernel gets the attribute as
+// PerfEventOpen passes it, padded with zero bytes to PerfEventAttrSize.
 func PerfEventOpenUprobe(attr *unix.PerfEventAttr, path string, pid, cpu int) (int, error) {
 	if attr == nil || path == "" {
 		return -1, unix.EINVAL
@@ -59,7 +63,7 @@ func perfEventOpenProbe(attr *unix.PerfEventAttr, name string, pid, cpu int) (in
 	if err != nil {
 		return -1, err
 	}
-	fd, err := unix.PerfEventOpen(attr, pid, cpu, -1, unix.PERF_FLAG_FD_CLOEXEC)
+	fd, err := PerfEventOpen(attr, pid, cpu, -1, unix.PERF_FLAG_FD_CLOEXEC)
 	runtime.KeepAlive(nameBytes)
 	attr.Ext1 = 0
 	return fd, err

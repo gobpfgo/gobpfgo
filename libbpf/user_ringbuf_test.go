@@ -9,7 +9,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"math"
 	"os"
 	"testing"
 	"time"
@@ -266,30 +265,89 @@ func TestUserRingBufferFreed(t *testing.T) {
 }
 
 // TestUserRingBufferBlockingStandIn checks the blocking reservation on a
-// stand-in ring: a negative timeout other than -1, a timeout past 32 bits
-// and a size that cannot fit are refused at once, a full ring with no time returns ENOSPC at
-// once, and with a timeout it waits that long, finds no wakeup and returns
-// ENOSPC from its last attempt.
+// stand-in ring: a negative timeout other than -1, including 1<<31, whose
+// low 32 bits are math.MinInt32, and a size that cannot fit are refused at
+// once, a full ring with no time returns ENOSPC at once, as it does for
+// 1<<32, whose low 32 bits are 0, and with a timeout it waits that long,
+// finds no wakeup and returns ENOSPC from its last attempt. 1<<32 - 1,
+// whose low 32 bits are -1, waits for one wakeup and returns ENOSPC from
+// its last attempt, as -1 does.
 func TestUserRingBufferBlockingStandIn(t *testing.T) {
 	const op = "user_ring_buffer__reserve_blocking"
 	rb := newFakeUserRing(t)
 
 	_, err := UserRingBufferReserveBlocking(rb, 8, -2)
 	checkUserRingError(t, "timeout -2", err, op, unix.EINVAL)
-	_, err = UserRingBufferReserveBlocking(rb, 8, math.MaxInt32+1)
-	checkUserRingError(t, "timeout past 32 bits", err, op, unix.EINVAL)
+	_, err = UserRingBufferReserveBlocking(rb, 8, 1<<31)
+	checkUserRingError(t, "timeout 1<<31, math.MinInt32 in 32 bits", err, op, unix.EINVAL)
 	_, err = UserRingBufferReserveBlocking(rb, fakeRingSize, 1000)
 	checkUserRingError(t, "size larger than the ring", err, op, unix.E2BIG)
 
 	reserveOK(t, rb, fakeRingSize-8)
 	_, err = UserRingBufferReserveBlocking(rb, 0, 0)
 	checkUserRingError(t, "timeout 0", err, op, unix.ENOSPC)
+	_, err = reserveBlockingWithin(t, time.Second, rb, 0, 1<<32)
+	checkUserRingError(t, "timeout 1<<32, 0 in 32 bits", err, op, unix.ENOSPC)
 
 	start := time.Now()
 	_, err = UserRingBufferReserveBlocking(rb, 0, 50)
 	checkUserRingError(t, "timeout 50", err, op, unix.ENOSPC)
 	if elapsed := time.Since(start); elapsed < 50*time.Millisecond {
 		t.Errorf("timeout 50 returned after %v", elapsed)
+	}
+
+	// A wakeup registered on rb would end its waits above at once, so the
+	// -1 case gets a ring of its own.
+	woken := newFakeUserRing(t)
+	reserveOK(t, woken, fakeRingSize-8)
+	const delay = 50 * time.Millisecond
+	wakeupFake(t, woken)(delay, func() {})
+	start = time.Now()
+	_, err = reserveBlockingWithin(t, 10*time.Second, woken, 0, 1<<32-1)
+	checkUserRingError(t, "timeout 1<<32 - 1, -1 in 32 bits", err, op, unix.ENOSPC)
+	if elapsed := time.Since(start); elapsed < delay {
+		t.Errorf("timeout 1<<32 - 1 returned after %v, before the wakeup at %v", elapsed, delay)
+	}
+}
+
+// maxEINTRRetries bounds the retries of reserveBlockingRetryEINTR, so a
+// signal storm fails the test instead of hanging it.
+const maxEINTRRetries = 10
+
+// reserveBlockingRetryEINTR calls UserRingBufferReserveBlocking and, while
+// it returns EINTR, which libbpf returns from an interrupted epoll_wait as
+// the port does, calls it again, at most maxEINTRRetries more times. An
+// interrupted epoll_wait leaves the eventfd's count alone, so a retry still
+// sees a wakeup that came before or during the interrupted wait.
+func reserveBlockingRetryEINTR(rb *UserRingBuffer, size uint32, timeoutMS int) (*UserRingBufferSample, error) {
+	sample, err := UserRingBufferReserveBlocking(rb, size, timeoutMS)
+	for try := 0; try < maxEINTRRetries && errors.Is(err, unix.EINTR); try++ {
+		sample, err = UserRingBufferReserveBlocking(rb, size, timeoutMS)
+	}
+	return sample, err
+}
+
+// reserveBlockingWithin runs reserveBlockingRetryEINTR in a goroutine and
+// fails the test if it has not returned within limit, so a reservation that
+// waits longer than it should fails instead of hanging the test.
+func reserveBlockingWithin(t *testing.T, limit time.Duration, rb *UserRingBuffer, size uint32, timeoutMS int) (*UserRingBufferSample, error) {
+	t.Helper()
+
+	type result struct {
+		sample *UserRingBufferSample
+		err    error
+	}
+	done := make(chan result, 1)
+	go func() {
+		sample, err := reserveBlockingRetryEINTR(rb, size, timeoutMS)
+		done <- result{sample, err}
+	}()
+	select {
+	case r := <-done:
+		return r.sample, r.err
+	case <-time.After(limit):
+		t.Fatalf("reserve_blocking with timeout %d still waiting after %v", timeoutMS, limit)
+		return nil, nil
 	}
 }
 
@@ -317,7 +375,9 @@ func wakeupFake(t *testing.T, rb *UserRingBuffer) func(delay time.Duration, free
 // TestUserRingBufferBlockingStandInWakeup checks the wakeup path on a
 // stand-in ring: with a timeout, a wakeup after the kernel freed enough
 // space returns the record before the timeout; with -1, one wakeup that
-// freed too little space returns ENOSPC instead of waiting again.
+// freed too little space returns ENOSPC instead of waiting again. A signal
+// can interrupt either wait with EINTR, which the call returns as libbpf
+// does, so both retry it; see reserveBlockingRetryEINTR.
 func TestUserRingBufferBlockingStandInWakeup(t *testing.T) {
 	t.Run("timeout", func(t *testing.T) {
 		rb := newFakeUserRing(t)
@@ -326,7 +386,7 @@ func TestUserRingBufferBlockingStandInWakeup(t *testing.T) {
 
 		wake(20*time.Millisecond, func() { binary.NativeEndian.PutUint64(rb.consumer, fakeRingSize) })
 		start := time.Now()
-		sample, err := UserRingBufferReserveBlocking(rb, 8, 5000)
+		sample, err := reserveBlockingRetryEINTR(rb, 8, 5000)
 		mustSucceed(t, "reserve after the wakeup", err)
 		if elapsed := time.Since(start); elapsed >= 5*time.Second {
 			t.Errorf("woken reservation took %v", elapsed)
@@ -343,7 +403,7 @@ func TestUserRingBufferBlockingStandInWakeup(t *testing.T) {
 		wake := wakeupFake(t, rb)
 
 		wake(20*time.Millisecond, func() { binary.NativeEndian.PutUint64(rb.consumer, fakeRingSize/2) })
-		_, err := UserRingBufferReserveBlocking(rb, fakeRingSize/2, -1)
+		_, err := reserveBlockingRetryEINTR(rb, fakeRingSize/2, -1)
 		checkUserRingError(t, "one wakeup with too little space", err, "user_ring_buffer__reserve_blocking", unix.ENOSPC)
 	})
 }
