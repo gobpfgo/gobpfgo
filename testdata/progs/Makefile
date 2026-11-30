@@ -2,7 +2,7 @@
 
 CLANG ?= clang
 CC ?= cc
-LIBBPF ?= ../../../libbpf
+LIBBPF ?= ../../third_party/libbpf
 
 # Keep the debug info independent of the checkout path, so the checked-in
 # object is the same no matter where the repository is cloned.
@@ -88,47 +88,53 @@ USDT_LOOP_TARGET := usdt_loop_target
 # value, so the tests can watch the kernel's reference counter.
 USDT_SEMA_TARGET := usdt_sema_target
 
-.PHONY: all clean
+.PHONY: all clean check-libbpf
 
-all: $(BPF_OBJS) $(BPFEB_OBJS)
+all: check-libbpf $(BPF_OBJS) $(BPFEB_OBJS)
 
-%.bpf.o: %.bpf.c
+check-libbpf:
+	@test -f $(LIBBPF)/src/bpf_helpers.h || { \
+		echo "libbpf not found at $(LIBBPF); run 'make deps' at the repository root or pass LIBBPF=/path/to/libbpf" >&2; \
+		exit 1; \
+	}
+
+%.bpf.o: %.bpf.c | check-libbpf
 	$(CLANG) -O2 -g -target bpf -mcpu=v1 -D__TARGET_ARCH_x86 \
 		-fdebug-compilation-dir=$(DEBUG_DIR) \
 		-I$(LIBBPF)/include/uapi -I$(LIBBPF)/src \
 		-c $< -o $@
 
-$(MIM_ERROR_OBJS): map_in_map_err_%.bpf.o: map_in_map_errors.bpf.c
+$(MIM_ERROR_OBJS): map_in_map_err_%.bpf.o: map_in_map_errors.bpf.c | check-libbpf
 	$(CLANG) -O2 -g -target bpf -mcpu=v1 -D__TARGET_ARCH_x86 \
 		-DMIM_CASE_$* -fdebug-compilation-dir=$(DEBUG_DIR) \
 		-I$(LIBBPF)/include/uapi -I$(LIBBPF)/src \
 		-c $< -o $@
 
-$(MA_ERROR_OBJS): map_attrs_err_%.bpf.o: map_attrs_errors.bpf.c
+$(MA_ERROR_OBJS): map_attrs_err_%.bpf.o: map_attrs_errors.bpf.c | check-libbpf
 	$(CLANG) -O2 -g -target bpf -mcpu=v1 -D__TARGET_ARCH_x86 \
 		-DMA_CASE_$* -fdebug-compilation-dir=$(DEBUG_DIR) \
 		-I$(LIBBPF)/include/uapi -I$(LIBBPF)/src \
 		-c $< -o $@
 
-$(MS_ERROR_OBJS): map_slots_err_%.bpf.o: map_slots_errors.bpf.c
+$(MS_ERROR_OBJS): map_slots_err_%.bpf.o: map_slots_errors.bpf.c | check-libbpf
 	$(CLANG) -O2 -g -target bpf -mcpu=v1 -D__TARGET_ARCH_x86 \
 		-DMS_CASE_$* -fdebug-compilation-dir=$(DEBUG_DIR) \
 		-I$(LIBBPF)/include/uapi -I$(LIBBPF)/src \
 		-c $< -o $@
 
-$(MS_MANUAL_OBJS): map_slots.bpf.c
+$(MS_MANUAL_OBJS): map_slots.bpf.c | check-libbpf
 	$(CLANG) -O2 -g -target bpf -mcpu=v1 -D__TARGET_ARCH_x86 \
 		-DMAP_SLOTS_MANUAL -fdebug-compilation-dir=$(DEBUG_DIR) \
 		-I$(LIBBPF)/include/uapi -I$(LIBBPF)/src \
 		-c $< -o $@
 
-$(BPFEB_OBJS): %_be.bpf.o: %.bpf.c
+$(BPFEB_OBJS): %_be.bpf.o: %.bpf.c | check-libbpf
 	$(CLANG) -O2 -g -target bpfeb -mcpu=v1 -D__TARGET_ARCH_x86 \
 		-fdebug-compilation-dir=$(DEBUG_DIR) \
 		-I$(LIBBPF)/include/uapi -I$(LIBBPF)/src \
 		-c $< -o $@
 
-$(TARGET_OBJS): %.bpf.o: %.c
+$(TARGET_OBJS): %.bpf.o: %.c | check-libbpf
 	$(CLANG) -O2 -g -target bpf -mcpu=v1 -D__TARGET_ARCH_x86 \
 		-fdebug-compilation-dir=$(DEBUG_DIR) \
 		-I$(LIBBPF)/include/uapi -I$(LIBBPF)/src \

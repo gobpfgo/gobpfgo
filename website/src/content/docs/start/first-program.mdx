@@ -151,16 +151,18 @@ kernel's errno, so `errors.Is(err, unix.EPERM)` works.
 
 <Steps>
 
-1. Build the BPF object from the `examples` directory:
+1. Fetch the pinned libbpf once from the repository root, then build the BPF
+   object from the `examples` directory:
 
    ```sh
+   make deps
    cd examples
    make
    ```
 
    ```text
    clang -O2 -g -target bpf -D__TARGET_ARCH_x86 \
-   	-I../../libbpf/include/uapi -I../../libbpf/src \
+        -I../third_party/libbpf/include/uapi -I../third_party/libbpf/src \
    	-c tutorial/step01/open_count.bpf.c -o tutorial/step01/open_count.bpf.o
    ```
 

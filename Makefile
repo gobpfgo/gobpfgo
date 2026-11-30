@@ -1,6 +1,14 @@
 # SPDX-License-Identifier: LGPL-2.1-only
 
 CLANG_FORMAT ?= clang-format
+
+# The pinned libbpf source tree the C-side builds use. The Go module build
+# never needs it; make deps fetches it into third_party/libbpf, which
+# .gitignore keeps out of git, and the Makefiles that compile C use it by
+# default. Keep the commit in sync with NOTICE.
+LIBBPF_COMMIT ?= 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
+LIBBPF_DIR ?= third_party/libbpf
+
 C_SRCS := bench/bench.c oracle/main.c oracle/json.c oracle/oracle.c oracle/layout.c \
 	oracle/attr.c oracle/open.c oracle/load.c oracle/attach.c oracle/dump.c oracle/dump_data.c \
 	oracle/ringbuf.c oracle/perfbuf.c oracle/probe.c oracle/linker.c \
@@ -72,10 +80,17 @@ C_SRCS := bench/bench.c oracle/main.c oracle/json.c oracle/oracle.c oracle/layou
 C_HDRS := oracle/json.h oracle/oracle.h oracle/usdt_notes.h \
 	testdata/progs/module_target.h testdata/progs/tcp_cc.h
 
-.PHONY: format format-check
+.PHONY: format format-check deps
 
 format:
 	$(CLANG_FORMAT) -i $(C_SRCS) $(C_HDRS)
 
 format-check:
 	$(CLANG_FORMAT) --dry-run --Werror $(C_SRCS) $(C_HDRS)
+
+# Fetches the pinned libbpf source into $(LIBBPF_DIR). Only the C-side builds
+# need it: the examples' BPF objects, testdata/progs when regenerating the
+# fixtures, the oracle and the benchmark. The Go module build does not. A
+# second run verifies the checkout and does nothing else.
+deps:
+	./scripts/fetch-libbpf.sh "$(LIBBPF_DIR)" "$(LIBBPF_COMMIT)"

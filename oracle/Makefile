@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-2.1-only
 
-LIBBPF ?= ../libbpf
+LIBBPF ?= ../third_party/libbpf
 CC ?= cc
 CFLAGS ?= -O2 -g -Wall -Wextra -Werror -std=gnu11
 CPPFLAGS += -I$(LIBBPF)/include/uapi -I$(LIBBPF)/include
@@ -33,6 +33,10 @@ LINKER_KCONFIG := CONFIG_TEST=42\nCONFIG_GOBPFGO_LINKED=1234567890123\n
 all: $(ORACLE)
 
 $(LIBBPF_A): | $(BUILD)
+	@test -f $(LIBBPF)/src/libbpf.c || { \
+		echo "LIBBPF=$(LIBBPF) is not a libbpf checkout; run 'make deps' at the repository root or pass LIBBPF=/path/to/libbpf" >&2; \
+		exit 1; \
+	}
 	rm -rf $(BUILD)/libbpf $(LIBBPF_OBJ)
 	mkdir -p $(BUILD)/libbpf
 	cp -a $(LIBBPF)/src $(BUILD)/libbpf/src

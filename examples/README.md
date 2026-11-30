@@ -50,11 +50,12 @@ packages. CI runs both commands on every pull request that changes
 
 `make` in this directory compiles every `tutorial/*/*.bpf.c` into a
 `.bpf.o` next to it. The [`Makefile`](Makefile) looks for a libbpf source
-checkout at `../../libbpf`, next to the gobpfgo checkout, for
-`bpf_helpers.h` and libbpf's copy of the kernel UAPI headers:
+checkout at `../third_party/libbpf`, which `make deps` at the repository root
+fetches at the pinned commit, for `bpf_helpers.h` and libbpf's copy of the
+kernel UAPI headers:
 
 ```sh
-git clone https://github.com/libbpf/libbpf ../../libbpf
+make deps
 make
 ```
 
