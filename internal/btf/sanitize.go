@@ -106,9 +106,22 @@ const enum64Placeholder = "enum64_placeholder"
 // A split spec is an error, and so, wrapping EOPNOTSUPP, is a blob that
 // needs the placeholder and has a nonzero header byte past the 32 that
 // libbpf knows. The layout section is the one Parse checked and kept.
+//
+// A type of kind 0 or past KindMax, which the parse sized from the layout
+// section, is copied as it is when the copy keeps the section. Without
+// Layout, the copy cannot be parsed without it, so a blob with such a type
+// is an error wrapping EINVAL, as libbpf's parse of its stripped copy
+// fails.
 func (s *Spec) Sanitize(k KernelFeatures) ([]byte, error) {
 	if s.base != nil || s.raw == nil {
 		return nil, fmt.Errorf("btf: cannot sanitize split BTF")
+	}
+	if !k.Layout && s.stripsLayout() {
+		for i := 1; i < len(s.types); i++ {
+			if kind := s.kindAt(i); isRawKind(kind) {
+				return nil, fmt.Errorf("btf: unsupported BTF_KIND: %d: %w", kind, syscall.EINVAL)
+			}
+		}
 	}
 
 	z := s.newSanitizer(k.Layout)
@@ -170,9 +183,15 @@ type sanitizer struct {
 }
 
 // typeInfo returns the info word of a type of kind with vlen and without
-// kind flag.
+// kind flag, as libbpf's BTF_INFO_ENC builds it.
 func typeInfo(kind Kind, vlen uint32) uint32 {
-	return uint32(kind)<<24 | vlen&0xffff
+	return (uint32(kind)&infoKindMask)<<24 | vlen&infoVlenMask
+}
+
+// stripsLayout reports whether a sanitized copy for a kernel without the
+// layout section drops it: the header sets layout_off or layout_len.
+func (s *Spec) stripsLayout() bool {
+	return s.Header.LayoutOff != 0 || s.Header.LayoutLen != 0
 }
 
 // newSanitizer returns a sanitizer on a copy of s's blob. Without
@@ -186,7 +205,7 @@ func (s *Spec) newSanitizer(hasLayout bool) *sanitizer {
 	h := s.Header
 	z := &sanitizer{spec: s}
 	strStart := int(h.HdrLen) + int(h.StrOff)
-	if hasLayout || h.LayoutOff == 0 && h.LayoutLen == 0 {
+	if hasLayout || !s.stripsLayout() {
 		z.raw = bytes.Clone(s.raw)
 		z.strs = z.raw[strStart : strStart+int(h.StrLen)]
 		z.layout = s.layout

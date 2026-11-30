@@ -5,9 +5,9 @@
 // libbpf-symbols: bpf_object__elf_init, bpf_object__elf_collect, bpf_object__elf_finish
 
 // Package elf reads the parts of a 64-bit BPF ELF object that the loader
-// needs: sections, symbols, relocations, the .maps, .BTF and .BTF.ext payloads
-// and the executable program sections. Marshal writes a relocatable BPF
-// object from Go section, symbol and relocation values.
+// needs: sections, symbols, relocations, the .maps, .BTF, .BTF.ext and
+// .BTF.base payloads and the executable program sections. Marshal writes a
+// relocatable BPF object from Go section, symbol and relocation values.
 //
 // The reader and the writer are independent of libelf. The reader keeps the
 // section bytes in memory; the caller parses the BTF and map definitions from
@@ -107,6 +107,11 @@ type Program struct {
 // Object is the parsed ELF view used by the object loader. Sections holds
 // every section with its bytes; Symbols and Relocations hold the symbol table
 // and relocation entries; Programs are the executable PROGBITS sections.
+//
+// Maps, BTF, BTFExt and BTFBase are the bytes of the .maps, .BTF, .BTF.ext
+// and .BTF.base sections, nil when the object has no such section and
+// empty but not nil for an empty one. .BTF.base is the distilled base BTF
+// that pahole writes next to the split .BTF of a kernel module.
 type Object struct {
 	Class       elf.Class
 	Type        elf.Type
@@ -122,6 +127,7 @@ type Object struct {
 	Maps    []byte
 	BTF     []byte
 	BTFExt  []byte
+	BTFBase []byte
 }
 
 // Open reads path and parses it as a 64-bit ELF object. The file is read into
@@ -179,6 +185,8 @@ func OpenBytes(data []byte) (*Object, error) {
 			o.BTF = sec.Data
 		case ".BTF.ext":
 			o.BTFExt = sec.Data
+		case ".BTF.base":
+			o.BTFBase = sec.Data
 		case "license", ".license":
 			o.License = strings.TrimRight(string(sec.Data), "\x00")
 		case "version", ".version":

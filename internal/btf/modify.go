@@ -241,12 +241,12 @@ func (s *Spec) SetFuncLinkage(id, linkage uint32) error {
 	if t.Kind != KindFunc {
 		return fmt.Errorf("btf: type %d is %v, not a FUNC", id, t.Kind)
 	}
-	info := t.Info&^0xffff | linkage&0xffff
+	info := t.Info&^infoVlenMask | linkage&infoVlenMask
 	if err := s.patchWord(t, 4, info); err != nil {
 		return err
 	}
 	t.Info = info
-	t.Vlen = linkage & 0xffff
+	t.Vlen = infoVlen(info)
 	return nil
 }
 

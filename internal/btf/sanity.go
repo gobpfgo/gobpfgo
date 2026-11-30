@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/btf.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: btf_parse_hdr, btf_parse_layout_sec, btf_sanity_check, btf_validate_type, btf_validate_id, btf_validate_str
+// libbpf-symbols: btf_parse_hdr, btf_parse_str_sec, btf_parse_layout_sec, btf_type_size_unknown, btf_sanity_check, btf_validate_type, btf_validate_id, btf_validate_str, struct btf_layout
 
 package btf
 
 import (
 	"bytes"
+	"encoding/binary"
 	"fmt"
 	"syscall"
 )
@@ -20,11 +21,13 @@ const (
 )
 
 // checkSections checks where the header h of a blob of size bytes places
-// the sections, as libbpf's parser does: the strings end inside the blob,
-// the types end at or before the strings start and start 4-byte aligned,
-// and a layout section of whole entries, unless its length is 0, starts
-// 4-byte aligned at or after the end of the types and ends at or before
-// the strings start. h.HdrLen is at most size. The error wraps EINVAL.
+// the sections, as libbpf's btf_parse_hdr does: the strings end inside the
+// blob, the types end at or before the strings start and start 4-byte
+// aligned, and a layout section, unless its length is 0, starts 4-byte
+// aligned at or after the end of the types and ends at or before the
+// strings start. parseLayoutSec checks that it holds whole entries, after
+// the string section, as libbpf does. h.HdrLen is at most size. The error
+// wraps EINVAL.
 func checkSections(h Header, size int) error {
 	typeEnd := uint64(h.TypeOff) + uint64(h.TypeLen)
 	layoutEnd := uint64(h.LayoutOff) + uint64(h.LayoutLen)
@@ -46,17 +49,96 @@ func checkSections(h Header, size int) error {
 	case layoutEnd > uint64(h.StrOff):
 		return fmt.Errorf("btf: invalid BTF data sections layout: layout data at %d + %d, strings data at %d: %w",
 			h.LayoutOff, h.LayoutLen, h.StrOff, syscall.EINVAL)
-	case h.LayoutLen%layoutEntrySize != 0:
-		return fmt.Errorf("btf: invalid BTF kind layout section: %w", syscall.EINVAL)
 	}
 	return nil
+}
+
+// maxStrOffset is libbpf's BTF_MAX_STR_OFFSET, the largest string offset
+// its parser takes. It is not the uapi BTF_MAX_NAME_OFFSET, 0xffffff,
+// which the kernel enforces.
+const maxStrOffset = 0x7fffffff
+
+// checkStrSec checks the string section strs as libbpf's btf_parse_str_sec
+// does: the section of a split spec may be empty; otherwise it is not
+// empty, its last offset is at most maxStrOffset and it ends with a NUL,
+// and a spec that is not split starts it with the empty string. The error
+// wraps EINVAL.
+func checkStrSec(strs []byte, split bool) error {
+	if split && len(strs) == 0 {
+		return nil
+	}
+	if !strSecLenOK(uint64(len(strs))) || strs[len(strs)-1] != 0 {
+		return fmt.Errorf("btf: invalid BTF string section: %w", syscall.EINVAL)
+	}
+	if !split && strs[0] != 0 {
+		return fmt.Errorf("btf: malformed BTF string section, did you forget to provide base BTF?: %w", syscall.EINVAL)
+	}
+	return nil
+}
+
+// strSecLenOK reports whether n is a length libbpf's btf_parse_str_sec
+// takes for a string section: not zero, and with its last offset at most
+// maxStrOffset.
+func strSecLenOK(n uint64) bool {
+	return n != 0 && n-1 <= maxStrOffset
+}
+
+// layoutEntry is one entry of the kind layout section, struct btf_layout:
+// the size of the one element that follows the record header of a type of
+// its kind, the size of each of the type's vlen elements, and flags, which
+// are unused. Entry i describes kind i.
+type layoutEntry struct {
+	infoSz uint8
+	elemSz uint8
+	flags  uint16
+}
+
+// parseLayoutSec returns the entries of the kind layout section layout, in
+// order, as libbpf's btf_parse_layout_sec reads it: a section of a length
+// that is not a whole number of entries wraps EINVAL. An empty section has
+// no entries. Only the flags are in the blob's byte order; the sizes are
+// bytes. The entries are checked when a record needs one, by sizeUnknown.
+func parseLayoutSec(layout []byte, order binary.ByteOrder) ([]layoutEntry, error) {
+	if len(layout) == 0 {
+		return nil, nil
+	}
+	if len(layout)%layoutEntrySize != 0 {
+		return nil, fmt.Errorf("btf: invalid BTF kind layout section: %w", syscall.EINVAL)
+	}
+	entries := make([]layoutEntry, len(layout)/layoutEntrySize)
+	for i := range entries {
+		b := layout[i*layoutEntrySize:]
+		entries[i] = layoutEntry{infoSz: b[0], elemSz: b[1], flags: order.Uint16(b[2:])}
+	}
+	return entries, nil
+}
+
+// sizeUnknown returns the payload length, after the record header, of a
+// type of kind with vlen elements that the parser does not model, from the
+// kind layout entries layout, as libbpf's btf_type_size_unknown does: the
+// entry's info_sz plus vlen times its elem_sz. A kind without an entry and
+// an entry whose sizes are not multiples of 4 wrap EINVAL.
+func sizeUnknown(kind Kind, vlen uint32, layout []layoutEntry) (uint64, error) {
+	if int(kind) >= len(layout) {
+		return 0, fmt.Errorf("btf: unsupported BTF_KIND: %d: %w", kind, syscall.EINVAL)
+	}
+	l := layout[kind]
+	if l.infoSz%4 != 0 {
+		return 0, fmt.Errorf("btf: unsupported info_sz %d for kind %d: %w", l.infoSz, kind, syscall.EINVAL)
+	}
+	if l.elemSz%4 != 0 {
+		return 0, fmt.Errorf("btf: unsupported elem_sz %d for kind %d: %w", l.elemSz, kind, syscall.EINVAL)
+	}
+	return uint64(l.infoSz) + uint64(vlen)*uint64(l.elemSz), nil
 }
 
 // sanityCheck validates the types the spec owns in ID order, as libbpf does
 // when it creates a BTF, so no consumer follows a reference out of the
 // table. Each type's names must be strings of the table and the types it
 // refers to must be in the table; a FUNC must refer to a FUNC_PROTO. A
-// FUNC_PROTO's return type is not checked, as libbpf does not check it.
+// FUNC_PROTO's return type is not checked, as libbpf does not check it, nor
+// is a LOC_PARAM's size. A type of a kind past KindMax, which the parse
+// sized from the kind layout section, has only its name checked.
 // The first failure is returned with libbpf's message, wrapping EINVAL. The
 // checks read the records; they decode no type.
 func (s *Spec) sanityCheck() error {
@@ -159,6 +241,22 @@ func (c *checker) validateRecord(r record, id uint32) error {
 	case KindDatasec:
 		for j := range r.vlen() {
 			if err := c.id(r.word(p+12*j), id); err != nil {
+				return err
+			}
+		}
+	case KindLocProto:
+		for j := range r.vlen() {
+			if err := c.id(r.word(p+4*j), id); err != nil {
+				return err
+			}
+		}
+	case KindLocSec:
+		for j := range r.vlen() {
+			off := p + 12*j
+			if err := c.id(r.word(off), id); err != nil {
+				return err
+			}
+			if err := c.id(r.word(off+4), id); err != nil {
 				return err
 			}
 		}

@@ -15,9 +15,10 @@ import (
 const identicalDepth = 16
 
 // dedupPrimTypes deduplicates the types that reference no other type: INT,
-// ENUM, ENUM64, FWD and FLOAT. A type equal to a canonical candidate maps to
-// it; otherwise it becomes a candidate itself. An enum forward declaration
-// resolves to the full enum of the same name, whichever comes first.
+// ENUM, ENUM64, FWD, FLOAT and LOC_PARAM. A type equal to a canonical
+// candidate maps to it; otherwise it becomes a candidate itself. An enum
+// forward declaration resolves to the full enum of the same name, whichever
+// comes first.
 func (d *dedup) dedupPrimTypes() error {
 	for id := 1; id < len(d.spec.types); id++ {
 		if err := d.dedupPrimType(uint32(id)); err != nil {
@@ -35,7 +36,7 @@ func (d *dedup) dedupPrimType(id uint32) error {
 	switch t.Kind {
 	case KindConst, KindVolatile, KindRestrict, KindPtr, KindTypedef, KindArray,
 		KindStruct, KindUnion, KindFunc, KindFuncProto, KindVar, KindDatasec,
-		KindDeclTag, KindTypeTag:
+		KindDeclTag, KindTypeTag, KindLocProto, KindLocSec:
 		return nil
 
 	case KindInt:
@@ -69,6 +70,15 @@ func (d *dedup) dedupPrimType(id uint32) error {
 		h = hashCommon(t)
 		for _, cand := range d.table.candidates(h) {
 			if equalCommon(t, d.typ(cand)) {
+				newID = cand
+				break
+			}
+		}
+
+	case KindLocParam:
+		h = hashLocParam(t)
+		for _, cand := range d.table.candidates(h) {
+			if equalLocParam(t, d.typ(cand)) {
 				newID = cand
 				break
 			}
@@ -143,8 +153,10 @@ func (d *dedup) dedupStructType(id uint32) error {
 // hypothetical map, which ends a cycle and catches one canonical type
 // corresponding to two different candidate types. A forward declaration is
 // equivalent to a struct or union of the same name and kind, and only the
-// canonical side follows a forward declaration to its resolved type. The
-// error wraps EINVAL for a kind that cannot appear in a type graph.
+// canonical side follows a forward declaration to its resolved type. A
+// LOC_PARAM is compared as a whole; a LOC_PROTO or LOCSEC is never
+// equivalent. The error wraps EINVAL for a kind that cannot appear in a
+// type graph.
 func (d *dedup) isEquiv(candID, canonID uint32) (bool, error) {
 	if d.resolveTypeID(candID) == d.resolveTypeID(canonID) {
 		return true, nil
@@ -205,6 +217,10 @@ func (d *dedup) isEquiv(candID, canonID uint32) (bool, error) {
 			return false, nil
 		}
 		return d.allEquiv(protoTypes(cand), protoTypes(canon))
+	case KindLocParam:
+		return equalLocParam(cand, canon), nil
+	case KindLocProto, KindLocSec:
+		return false, nil
 	}
 	return false, fmt.Errorf("%w: type %d of kind %v in a type graph", syscall.EINVAL, candID, cand.Kind)
 }
@@ -353,7 +369,8 @@ func (d *dedup) resolveFwds() error {
 }
 
 // dedupRefTypes deduplicates the reference types: modifiers, pointers,
-// functions, tags, arrays and function prototypes. Each one first resolves
+// functions, tags, arrays, function prototypes and LOC_PROTOs. Each one
+// first resolves
 // the types it references to their canonical IDs, recursively, and is then
 // compared with the canonical candidates including those IDs.
 func (d *dedup) dedupRefTypes() error {
@@ -392,6 +409,8 @@ func (d *dedup) dedupRefType(id uint32) (uint32, error) {
 		ids, hash, equal = []*uint32{&t.Array.Type, &t.Array.IndexType}, hashArray, equalArray
 	case KindFuncProto:
 		ids, hash, equal = protoTypeRefs(t), hashFnproto, equalFnproto
+	case KindLocProto:
+		ids, hash, equal = locProtoRefs(t), hashLocProto, equalLocProto
 	default:
 		return 0, fmt.Errorf("%w: type %d has unexpected kind %v", syscall.EINVAL, id, t.Kind)
 	}
@@ -418,6 +437,15 @@ func (d *dedup) dedupRefType(id uint32) (uint32, error) {
 		d.table.add(h, id)
 	}
 	return newID, nil
+}
+
+// locProtoRefs returns pointers to the LOC_PARAM type IDs of a LOC_PROTO.
+func locProtoRefs(t *Type) []*uint32 {
+	refs := make([]*uint32, len(t.LocProto))
+	for i := range t.LocProto {
+		refs[i] = &t.LocProto[i]
+	}
+	return refs
 }
 
 // protoTypeRefs returns pointers to the return type and then the parameter

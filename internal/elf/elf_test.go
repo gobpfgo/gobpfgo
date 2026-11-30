@@ -4,9 +4,42 @@
 package elf
 
 import (
+	"bytes"
 	"debug/elf"
 	"testing"
 )
+
+// TestOpenBTFBase reads the .BTF.base section, the distilled base BTF next
+// to a split .BTF, into BTFBase: nil without the section, its bytes with
+// it, and empty but not nil when it is empty.
+func TestOpenBTFBase(t *testing.T) {
+	open := func(sections ...OutputSection) *Object {
+		t.Helper()
+		out := Output{Sections: append(sections, OutputSection{Name: ".strtab", Type: elf.SHT_STRTAB, Addralign: 1})}
+		data, err := Marshal(&out)
+		if err != nil {
+			t.Fatalf("Marshal: %v", err)
+		}
+		o, err := OpenBytes(data)
+		if err != nil {
+			t.Fatalf("OpenBytes: %v", err)
+		}
+		return o
+	}
+	btf := OutputSection{Name: ".BTF", Type: elf.SHT_PROGBITS, Addralign: 4, Data: []byte{1, 2, 3, 4}}
+
+	if o := open(btf); o.BTFBase != nil || !bytes.Equal(o.BTF, btf.Data) {
+		t.Errorf("without .BTF.base: BTFBase %x, BTF %x", o.BTFBase, o.BTF)
+	}
+	base := OutputSection{Name: ".BTF.base", Type: elf.SHT_PROGBITS, Addralign: 4, Data: []byte{5, 6, 7, 8, 9, 10, 11, 12}}
+	if o := open(base, btf); !bytes.Equal(o.BTFBase, base.Data) || !bytes.Equal(o.BTF, btf.Data) {
+		t.Errorf("with .BTF.base: BTFBase %x, BTF %x", o.BTFBase, o.BTF)
+	}
+	base.Data = nil
+	if o := open(btf, base); o.BTFBase == nil || len(o.BTFBase) != 0 {
+		t.Errorf("with an empty .BTF.base: BTFBase %#v, want empty but not nil", o.BTFBase)
+	}
+}
 
 func TestOpenKprobe(t *testing.T) {
 	o, err := Open("../../testdata/progs/kprobe.bpf.o")

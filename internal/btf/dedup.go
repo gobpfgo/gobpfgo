@@ -55,8 +55,10 @@ type dedup struct {
 // declaration is resolved to the struct or union of that name when a type
 // graph comparison links them or the name is unambiguous, and an enum
 // forward declaration to the full enum. VAR and DATASEC types are never
-// merged. The kept types stay in their original order, and every type ID in
-// the spec and in opts.Ext is rewritten.
+// merged, nor are LOCSEC types; LOC_PARAM types are merged like INTs, and
+// LOC_PROTO types like reference types. The kept types stay in their
+// original order, and every type ID in the spec and in opts.Ext is
+// rewritten.
 //
 // The string table is rebuilt from the strings the types and opts.Ext
 // reference, in the order they are referenced, unless the strings are
@@ -65,7 +67,10 @@ type dedup struct {
 // On success Raw returns the new blob, and the Set and Fixup methods work on
 // the new type IDs. On error the types, the strings and opts.Ext may be
 // partly rewritten and must be discarded. The error wraps EINVAL for a type
-// that cannot be deduplicated, ELOOP for a reference cycle that does not go
+// that cannot be deduplicated, among them a type of a kind past KindMax,
+// whose raw payload's type IDs and string offsets are unknown and which
+// libbpf's btf__dedup refuses with EINVAL, ELOOP for a reference cycle that
+// does not go
 // through a struct, union or typedef, and EOPNOTSUPP for a BTF header with
 // unknown fields and for a spec from MergeSplit or ParseSplit; split BTF is
 // not deduplicated against its base. A kind layout section is kept as it
@@ -107,8 +112,8 @@ func (s *Spec) Dedup(opts *DedupOpts) ([]uint32, error) {
 // checkDedup rejects what Dedup cannot handle before it changes anything: a
 // spec merged from split BTF, a byte order that cannot encode, a header with
 // nonzero bytes past its known fields, which libbpf does not modify, a type
-// without its kind's payload, a type ID out of range in the types or in ext,
-// and a malformed ext.
+// of a kind past KindMax, a type without its kind's payload, a type ID out
+// of range in the types or in ext, and a malformed ext.
 func (s *Spec) checkDedup(ext []byte) error {
 	if s.mergedSplit {
 		return fmt.Errorf("%w: split BTF merged with its base", syscall.EOPNOTSUPP)
@@ -129,6 +134,11 @@ func (s *Spec) checkDedup(ext []byte) error {
 	n := uint32(len(s.types))
 	for id := 1; id < len(s.types); id++ {
 		t := s.cached(id)
+		if t.Kind > KindMax {
+			// libbpf's btf_field_iter_init refuses the kind when the
+			// dedup walks the string offsets.
+			return fmt.Errorf("%w: type %d has kind %d, past BTF_KIND_MAX", syscall.EINVAL, id, t.Kind)
+		}
 		if missingPayload(t) {
 			return fmt.Errorf("%w: type %d has no %v payload", syscall.EINVAL, id, t.Kind)
 		}
@@ -169,13 +179,15 @@ func missingPayload(t *Type) bool {
 		return t.Var == nil
 	case KindDeclTag:
 		return t.DeclTag == nil
+	case KindLocParam:
+		return t.LocParam == nil
 	}
 	return false
 }
 
 // newDedup decodes every type of s and sets up the maps: void is canonical,
-// VAR and DATASEC types are canonical for themselves, and every other type
-// is unprocessed.
+// VAR, DATASEC and LOCSEC types are canonical for themselves, and every
+// other type is unprocessed.
 func newDedup(s *Spec, opts *DedupOpts) *dedup {
 	s.loadAll()
 	d := &dedup{
@@ -188,7 +200,7 @@ func newDedup(s *Spec, opts *DedupOpts) *dedup {
 	}
 	for id := 1; id < len(s.types); id++ {
 		switch s.cached(id).Kind {
-		case KindVar, KindDatasec:
+		case KindVar, KindDatasec, KindLocSec:
 			d.canon[id] = uint32(id)
 		default:
 			d.canon[id] = unprocessedID
@@ -345,7 +357,8 @@ func (ss *strSet) add(str string) uint32 {
 }
 
 // visitStrOffs calls fn with a pointer to every string offset of t: its name,
-// then the names of its members, enum values or parameters.
+// then the names of its members, enum values or parameters. The LOC kinds
+// have only a name.
 func (t *Type) visitStrOffs(fn func(off *uint32) error) error {
 	if err := fn(&t.NameOff); err != nil {
 		return err

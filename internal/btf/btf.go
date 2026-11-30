@@ -99,7 +99,10 @@ type Spec struct {
 
 	// layout is the kind layout section, kept byte for byte as parsed, or
 	// nil. Each encode writes it back between the types and the strings.
-	layout []byte
+	// layoutEntries are its entries, one per kind, which size the records
+	// of a kind the parser does not model.
+	layout        []byte
+	layoutEntries []layoutEntry
 
 	// stringsDeduped is set when every string in Strings is unique, so
 	// Dedup keeps the string table.
@@ -222,41 +225,86 @@ func (s *Spec) encode() error {
 
 // Parse validates and indexes a BTF blob. order is the byte order of the
 // ELF object that contains the blob. A kind layout section is kept as it
-// is, and Raw and every rebuilt blob carry it. The types are decoded when
-// they are asked for; every check below runs before Parse returns.
+// is, and Raw and every rebuilt blob carry it; its entries size the records
+// of a kind the parser does not model, kind 0 and the kinds past KindMax,
+// as libbpf's btf_type_size_unknown does. The types are decoded when they
+// are asked for; every check below runs before Parse returns.
 //
 // Parse returns an error for a bad magic, an unsupported version, truncated
-// type records, an unknown type kind or an order that is neither little-
-// nor big-endian, and an error wrapping EINVAL for
-// what libbpf refuses when it creates a BTF: sections outside the blob,
-// types that overlap the strings or are not 4-byte aligned, a layout section
-// that is not 4-byte aligned, overlaps the types or the strings or holds a
-// partial entry, a name offset outside the string table, a type that refers
-// to a type ID past the table and a FUNC that does not refer to a
-// FUNC_PROTO. The errors for names and references carry libbpf's message.
+// type records or an order that is neither little- nor big-endian, and an
+// error wrapping EINVAL for what libbpf refuses when it creates a BTF:
+// sections outside the blob, types that overlap the strings or are not
+// 4-byte aligned, a string section that is empty, does not end with a NUL
+// or does not start with one, a layout section that is not 4-byte aligned,
+// overlaps the types or the strings or holds a partial entry, a record of a
+// kind without a layout entry or whose entry sizes are not multiples of 4,
+// such a record in a blob of the other byte order than the host's, which
+// libbpf cannot byte-swap, a name offset outside the string table, a type
+// that refers to a type ID past the table and a FUNC that does not refer to
+// a FUNC_PROTO. The errors for names and references carry libbpf's
+// message.
 func Parse(data []byte, order binary.ByteOrder) (*Spec, error) {
+	return parseSpec(data, order, nil)
+}
+
+// parseSpec parses data as Parse does, or as split BTF on top of base when
+// base is not nil, as libbpf's btf_new does: the header, the string
+// section, the layout section, the type records and the sanity check, in
+// that order. A split spec may have an empty string section, and sizes its
+// records from its base's layout section when it has none of its own.
+func parseSpec(data []byte, order binary.ByteOrder, base *Spec) (*Spec, error) {
 	data = append([]byte(nil), data...)
 	hdr, sec, err := parseHeader(data, order)
 	if err != nil {
 		return nil, err
 	}
+	strs := data[sec.strStart:sec.strEnd]
+	if err := checkStrSec(strs, base != nil); err != nil {
+		return nil, err
+	}
+	layout := sec.layout(data)
+	entries, err := parseLayoutSec(layout, order)
+	if err != nil {
+		return nil, err
+	}
 
 	s := &Spec{
-		Header:         hdr,
-		ByteOrder:      order,
-		Strings:        data[sec.strStart:sec.strEnd],
-		raw:            data,
-		typeStart:      sec.typeStart,
-		layout:         sec.layout(data),
-		stringsDeduped: hdr.StrLen <= 1,
+		Header:        hdr,
+		ByteOrder:     order,
+		Strings:       strs,
+		raw:           data,
+		typeStart:     sec.typeStart,
+		layout:        layout,
+		layoutEntries: entries,
 	}
-	if err := s.indexTypes(data[sec.typeStart:sec.typeEnd], 1); err != nil {
+	firstID := uint32(1)
+	if base != nil {
+		s.mergedSplit = true
+		s.base = base
+		s.startID = uint32(len(base.types))
+		s.startStrOff = uint32(len(base.Strings))
+		firstID = s.startID
+	} else {
+		s.stringsDeduped = hdr.StrLen <= 1
+	}
+	if err := s.indexTypes(data[sec.typeStart:sec.typeEnd], firstID); err != nil {
 		return nil, err
 	}
 	if err := s.sanityCheck(); err != nil {
 		return nil, err
 	}
 	return s, nil
+}
+
+// kindLayout returns the kind layout entries that size the spec's records
+// of a kind it does not model: its own, or, for a split spec without a
+// layout section, its base's, as libbpf's btf_type_size_unknown falls back
+// to the base BTF's.
+func (s *Spec) kindLayout() []layoutEntry {
+	if s.layout == nil && s.base != nil {
+		return s.base.layoutEntries
+	}
+	return s.layoutEntries
 }
 
 // btfSections are the byte ranges of the type, layout and string sections
@@ -326,7 +374,8 @@ func parseHeader(data []byte, order binary.ByteOrder) (Header, btfSections, erro
 // Raw returns the BTF bytes owned by the spec. Pass it to BPF_BTF_LOAD after
 // FixupDatasecSizes; the caller must not modify the slice. A split spec from
 // ParseSplit returns nil: its blob only serves to decode its own types, and
-// the setters, which patch the blob Raw returns, refuse to change it.
+// the setters, which patch the blob Raw returns, refuse to change it, but
+// for SetDatasecSize, which patches the split spec's own blob.
 func (s *Spec) Raw() []byte {
 	if s.base != nil {
 		return nil
@@ -495,13 +544,19 @@ func (s *Spec) SortDatasecVars() error {
 }
 
 // SetDatasecSize writes size into the DATASEC type id, in both the raw blob
-// and the parsed type. It returns an error when id is not a DATASEC.
+// and the parsed type. It returns an error when id is not a DATASEC. A split
+// spec has the DATASEC of its own blob patched, so FixupDatasecSizes works
+// on the split .BTF of an ELF object with a .BTF.base; a base DATASEC is
+// refused, as its record is not in that blob.
 func (s *Spec) SetDatasecSize(id uint32, size uint32) error {
 	t, err := s.datasec(id)
 	if err != nil {
 		return err
 	}
-	raw, off := s.Raw(), s.typeStart+int(t.rawOff)+8
+	if s.base != nil && id < s.startID {
+		return fmt.Errorf("btf: datasec %s: type %d is in the base BTF", t.Name, id)
+	}
+	raw, off := s.raw, s.typeStart+int(t.rawOff)+8
 	if off+4 > len(raw) {
 		return fmt.Errorf("btf: datasec %s: size field out of bounds", t.Name)
 	}
