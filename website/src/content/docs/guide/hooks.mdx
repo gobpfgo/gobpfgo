@@ -55,9 +55,8 @@ map replaces an operations table with BPF programs.
 
 The table lists, for each hook, what fires it, what `ctx` points to, whether
 it needs kernel BTF, and the oldest kernel where gobpfgo uses it, from
-[Kernel, feature and architecture
-support](https://github.com/gobpfgo/gobpfgo/blob/main/docs/kernel-support.md),
-which has the details and the kernel configuration.
+[Kernel support](/gobpfgo/reference/kernel-support/), which has the details
+and the kernel configuration.
 
 | Hook | Fires when | Context | BTF | amd64 | arm64 |
 |---|---|---|---|---|---|
@@ -192,6 +191,10 @@ kernel with BTF, and on arm64 a kernel from 6.0.
 
 ## Sketches of other hooks
 
+{/*
+<!-- anchors-ok: cgroup/connect4 tcx/egress tcx/ingress | BPF section names, not citations -->
+*/}
+
 :::caution[Sketches, not tested examples]
 The programs in this section are short sketches that show what each kind of
 program receives and returns. They are not in `examples/`, and this manual
@@ -207,6 +210,8 @@ program's return value is its verdict: 0 lets the operation go ahead, and a
 negative errno refuses it, and the system call fails with that errno in the
 calling process. BPF LSM programs also receive, as a last argument, the
 verdict of the BPF LSM program that ran before them, or 0.
+
+{/* anchors-ok: a sketch written for this page, not built or run, not quoted from a file */}
 
 ```c
 // Sketch: not built or run by this manual.
@@ -231,6 +236,8 @@ or the verifier refuses the program. The return value is the packet's fate:
 `XDP_PASS` hands it to the network stack, `XDP_DROP` drops it, `XDP_TX` sends
 it back out of the same device, `XDP_REDIRECT` sends it to another device,
 CPU or socket, and `XDP_ABORTED` drops it as an error.
+
+{/* anchors-ok: a sketch written for this page, not built or run, not quoted from a file */}
 
 ```c
 // Sketch: not built or run by this manual.
@@ -259,6 +266,8 @@ enters (`tcx/ingress`) or leaves (`tcx/egress`) a device. Several programs
 can share a device; `TCX_NEXT` passes the packet to the next one, and
 `TCX_PASS`, `TCX_DROP` and `TCX_REDIRECT` decide.
 
+{/* anchors-ok: a sketch written for this page, not built or run, not quoted from a file */}
+
 ```c
 // Sketch: not built or run by this manual.
 SEC("tcx/ingress")
@@ -280,6 +289,8 @@ IPv4 socket, with a `struct bpf_sock_addr *` that holds the destination
 address and port, which it may rewrite. It returns 1 to let the call go on;
 0 makes the call fail with `EPERM`.
 
+{/* anchors-ok: a sketch written for this page, not built or run, not quoted from a file */}
+
 ```c
 // Sketch: not built or run by this manual.
 SEC("cgroup/connect4")
@@ -295,13 +306,14 @@ open on `cgroupFD`, such as a directory under `/sys/fs/cgroup`.
 
 ### Where these are covered
 
-No chapter of this guide covers LSM, XDP, tc or cgroup programs yet. Reading
+No chapter of this guide covers LSM, XDP, tc or cgroup programs. Reading
 kernel structs such as the `struct file` an LSM program receives is the
 subject of [CO-RE and BTF](/gobpfgo/guide/core-and-btf/). The attach calls
 are documented in the `bpf` package, which `go doc
-github.com/gobpfgo/gobpfgo/bpf Program` lists, and the minimum kernels are
-in the table above and in the [support
-page](https://github.com/gobpfgo/gobpfgo/blob/main/docs/kernel-support.md).
+github.com/gobpfgo/gobpfgo/bpf Program` lists and the [API
+reference](/gobpfgo/reference/api/#attach) indexes, and the minimum kernels
+are in the table above and on the [support
+page](/gobpfgo/reference/kernel-support/).
 
 ## Next
 

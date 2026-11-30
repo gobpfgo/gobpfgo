@@ -3,20 +3,33 @@
 The manual at <https://gobpfgo.github.io/gobpfgo/>, built with
 [Starlight](https://starlight.astro.build/) on Astro. It teaches eBPF with
 gobpfgo, from the concepts and a first tracepoint program to one topic per
-guide chapter.
+guide chapter, and ends with a reference: the API of both packages, kernel
+support and the differences from libbpf.
 
 ## Build
 
-Node 26 and npm 12:
+Node 22.23.4 or newer, which Astro 7 requires; the site is written with
+Node 26 and npm 12, and CI builds it with Node 22:
 
 ```sh
-npm install
+npm ci
 npm run dev      # http://localhost:4321/gobpfgo/
 npm run build    # static site in dist/
+npm run check    # check the links in dist/
 npm run preview  # serve dist/
 ```
 
-`npm run build` must finish with no warnings.
+`npm run build` must finish with no warnings, and `npm run check` with no
+broken link. The check, `scripts/check-links.py`, reads every HTML file in
+`dist/` and checks each `href`, `src` and `srcset` that points inside the
+site, fragments included: the page or file must exist, and the target page
+must have an element with the fragment's id. It needs only Python 3 and
+exits nonzero when a link is broken.
+
+CI runs both, and builds and vets [`../examples`](../examples), in
+[`docs.yml`](../.github/workflows/docs.yml), on pull requests and pushes to
+`main` that change `website/`, `examples/` or the workflow. CI does not
+build the BPF objects, which need clang, the libbpf headers and bpftool.
 
 ## Layout
 
@@ -33,6 +46,7 @@ src/assets/diagrams/      hand-written SVG diagrams
 src/components/Figure.astro  a diagram with a caption
 src/pages/404.astro       the 404 page
 src/styles/custom.css     amber accent and figure styles
+scripts/check-links.py    the internal link checker, npm run check
 ../examples/              the tested code the pages embed
 ```
 
@@ -46,19 +60,21 @@ src/styles/custom.css     amber accent and figure styles
   order. A new page needs a sidebar entry; Starlight fails the build on a
   slug with no page.
 - Every chapter ends with a `## Next` section holding a `LinkCard` to the next
-  page. Starlight adds previous and next links in the footer from the sidebar
-  order.
+  page; a reference page ends with `## Where to go next`. Starlight adds
+  previous and next links in the footer from the sidebar order.
 - Internal links are absolute and include the base: `/gobpfgo/start/install/`,
   with the trailing slash. Links to repository files use
   `https://github.com/gobpfgo/gobpfgo/blob/main/<path>`.
 
 ### Placeholders
 
-A planned page that the sidebar lists but nobody has written yet has
-`sidebar.badge` set to `Planned`, `pagefind: false`, a `:::note[Placeholder]`
-aside, one sentence on what it will cover, and links back to written pages.
-To write the chapter, replace the placeholder's body and remove the badge and
-`pagefind: false`; keep the file name so the slug and the sidebar entry stay.
+Every page in the sidebar is written. A page listed in the sidebar before it
+is written still needs a file, since the build fails on a slug with no page:
+give it `sidebar.badge` set to `Planned`, `pagefind: false`, a
+`:::note[Placeholder]` aside, one sentence on what it will cover, and links
+back to written pages. To write it, replace the placeholder's body and
+remove the badge and `pagefind: false`; keep the file name so the slug and
+the sidebar entry stay.
 
 ### Code
 
@@ -97,11 +113,15 @@ To write the chapter, replace the placeholder's body and remove the badge and
   generates `examples/vmlinux.h` from `/sys/kernel/btf/vmlinux` with
   `bpftool`, rebuilds the programs that include it when it changes, and
   passes `-I.` so the include resolves. The header is not checked in.
+- [`examples/README.md`](../examples/README.md) has the build and run
+  instructions for readers.
 - Before a page embeds a step, run: `go build ./...`, `go vet ./...`,
   `gofmt -l .` and `make` in `examples/`, then the step as root from its
   directory with `sudo env PATH="$PATH" go run .`.
 
 ### Diagrams
+
+<!-- anchors-ok: #0 #334155 #92400 | CSS colors of the diagram style, not issue numbers -->
 
 - Diagrams are SVG written by hand in `src/assets/diagrams/`, not Mermaid.
 - Use `viewBox="0 0 720 H"` with `width="720"`, so the diagram renders 1:1 in

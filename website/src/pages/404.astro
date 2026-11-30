@@ -2,6 +2,11 @@
 // The site's 404 page. astro.config.mjs disables Starlight's injected 404
 // route, so this page can link back into the manual under the site's base.
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+
+// Starlight derives the canonical URL from the route, /404/, which does not
+// exist; the page is served from 404.html.
+const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
+const url = new URL(`${base}404.html`, Astro.site).href;
 ---
 
 <StarlightPage
@@ -10,6 +15,10 @@ import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
 		description: 'The page you asked for does not exist in the gobpfgo manual.',
 		template: 'splash',
 		pagefind: false,
+		head: [
+			{ tag: 'link', attrs: { rel: 'canonical', href: url } },
+			{ tag: 'meta', attrs: { property: 'og:url', content: url } },
+		],
 		hero: {
 			title: 'Page not found',
 			tagline: 'The page you asked for does not exist, or it has moved.',
