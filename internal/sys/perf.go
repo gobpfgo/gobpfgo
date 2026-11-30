@@ -19,12 +19,11 @@ const (
 	PerfRecordLost   uint32 = 2
 	PerfRecordSample uint32 = 9
 
-	PerfSampleSizeOffset   = 8
-	PerfSampleSizeEnd      = 12
-	PerfLostIDOffset       = 8
-	PerfLostCountOffset    = 16
-	PerfLostSampleIDOffset = 24
-	PerfLostSize           = 32
+	PerfSampleSizeOffset = 8
+	PerfSampleSizeEnd    = 12
+	PerfLostIDOffset     = 8
+	PerfLostCountOffset  = 16
+	PerfLostSize         = 24
 )
 
 // perfEventFieldLayout is the Go claim about the perf_event_mmap_page fields
@@ -59,6 +58,5 @@ func perfLostFieldLayout() []fieldLayout {
 	return []fieldLayout{
 		{"id", PerfLostIDOffset, 8},
 		{"lost", PerfLostCountOffset, 8},
-		{"sample_id", PerfLostSampleIDOffset, 8},
 	}
 }
