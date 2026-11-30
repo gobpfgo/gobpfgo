@@ -210,12 +210,7 @@ func relocateCore(obj *BpfObject, insns map[*BpfProgram][]byte, ext *btf.ExtSpec
 // elfSecIdxByName returns the index of the first ELF section of obj named
 // name, or 0, the index no program has, when there is none.
 func elfSecIdxByName(obj *BpfObject, name string) int {
-	for _, sec := range obj.elf.Sections {
-		if sec.Name == name {
-			return sec.Index
-		}
-	}
-	return 0
+	return sectionIndexByName(obj.elf, name)
 }
 
 // progInSection reports whether p is in the ELF section that name, the

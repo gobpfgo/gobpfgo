@@ -77,8 +77,11 @@ type BpfMap struct {
 	// holds its local value and programs. The load sets
 	// btfVmlinuxValueTypeID to the kernel's value type and modBTFFD to the
 	// descriptor of the module BTF that defines it, or -1 for vmlinux;
-	// valueSize becomes the kernel value's size.
+	// valueSize becomes the kernel value's size. A map of the .maps section
+	// has secIdx and secOffset too, and btfVarIdx, the index of its
+	// variable in the .maps DATASEC.
 	secOffset             uint32
+	btfVarIdx             int
 	stOps                 *structOps
 	btfVmlinuxValueTypeID uint32
 	modBTFFD              int
@@ -105,6 +108,17 @@ type BpfMap struct {
 	// the destroyed inner map afterwards.
 	innerMap   *BpfMap
 	innerMapFD int
+
+	// initMapSlots and initProgSlots are the slots the values member of a
+	// map-in-map's or program array's definition initializes, by index,
+	// which the open reads from the .maps relocations: the object's maps
+	// for a map-in-map, its entry-point programs for a program array, nil
+	// for a slot the definition leaves empty. The load writes the map
+	// slots when it creates the map and the program slots once it loaded
+	// the programs, and drops them; a map-in-map the load reuses, which it
+	// does not write, keeps them until BpfObjectClose.
+	initMapSlots  []*BpfMap
+	initProgSlots []*BpfProgram
 }
 
 // BpfMapName returns the name declared in the map definition, or an empty

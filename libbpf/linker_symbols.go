@@ -281,8 +281,9 @@ func linkerMapDef(spec *btf.Spec, id uint32, name string) (*BpfMap, error) {
 		return nil, linkerErrorf(unix.EINVAL, "map definition [%d] is not a struct", id)
 	}
 
+	// bpf_linker parses both definitions strictly.
 	m := &BpfMap{name: name}
-	if err := fillMapDef(spec, st, m); err != nil {
+	if err := fillMapDef(spec, st, m, true); err != nil {
 		return nil, err
 	}
 	return m, nil
