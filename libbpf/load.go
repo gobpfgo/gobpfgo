@@ -183,7 +183,13 @@ func progLoadRetry(obj *BpfObject, code *progCode, attr *sys.ProgLoadAttr, logLe
 			logBuf, own = kernelLogBuf(progLogBuf(obj, code.prog), len(logBuf))
 		}
 		attr.LogLevel = logLevel
-		fd, err := sys.ProgLoad(attr, code.insns, license, logBuf, code.funcInfo, code.lineInfo, fdArray)
+		funcInfo, lineInfo := code.funcInfo, code.lineInfo
+		if attr.ProgBtfFD == 0 {
+			// bpf_object_load_prog sends the records only when it has
+			// both the BTF function feature and a BTF descriptor.
+			funcInfo, lineInfo = nil, nil
+		}
+		fd, err := sys.ProgLoad(attr, code.insns, license, logBuf, funcInfo, lineInfo, fdArray)
 		switch {
 		case err == nil:
 			return fd, logBuf, nil
@@ -210,9 +216,15 @@ func progLogBuf(obj *BpfObject, p *BpfProgram) []byte {
 // settings, the instruction count, the given verifier log level, the object BTF and
 // the function and line record counts, with a record size only for a kind
 // that has records, and obj's kern_version, as libbpf sends it. The caller
-// passes the instructions, license, log and records themselves.
+// passes the instructions, license, log and records themselves. A kernel
+// that refused the object's BTF leaves obj.btfFD -1: the attribute sends no
+// BTF, and the function and line records do not go with it.
 func progLoadAttr(obj *BpfObject, code *progCode, logLevel uint32) *sys.ProgLoadAttr {
 	p := code.prog
+	var btfFD uint32
+	if obj.btfFD >= 0 {
+		btfFD = uint32(obj.btfFD)
+	}
 	attr := &sys.ProgLoadAttr{
 		ProgType:           uint32(p.progType),
 		InsnCnt:            uint32(len(code.insns) / bpfInsnLength),
@@ -220,7 +232,7 @@ func progLoadAttr(obj *BpfObject, code *progCode, logLevel uint32) *sys.ProgLoad
 		KernVersion:        obj.kernVersion,
 		ProgFlags:          p.progFlags,
 		ExpectedAttachType: uint32(p.expectedAttachType),
-		ProgBtfFD:          uint32(obj.btfFD),
+		ProgBtfFD:          btfFD,
 		AttachBtfID:        p.attachBTFID,
 		AttachProgFD:       uint32(p.attachProgFD),
 		AttachBtfObjFD:     int32(p.attachBTFObjFD),
@@ -229,11 +241,13 @@ func progLoadAttr(obj *BpfObject, code *progCode, logLevel uint32) *sys.ProgLoad
 		LineInfoRecSize:    btf.LineInfoMinSize,
 		LineInfoCnt:        uint32(len(code.lineInfo) / btf.LineInfoMinSize),
 	}
-	if len(code.funcInfo) == 0 {
+	if len(code.funcInfo) == 0 || btfFD == 0 {
 		attr.FuncInfoRecSize = 0
+		attr.FuncInfoCnt = 0
 	}
-	if len(code.lineInfo) == 0 {
+	if len(code.lineInfo) == 0 || btfFD == 0 {
 		attr.LineInfoRecSize = 0
+		attr.LineInfoCnt = 0
 	}
 	attr.SetProgName(p.name)
 	return attr
@@ -366,18 +380,24 @@ func createKernelMap(m *BpfMap, btfFD int) error {
 // with the object BTF btfFD: the type, sizes, flags, NUMA node, the
 // map_extra mapCreateExtra gives and the BTF key and value types.
 func newMapCreateAttr(m *BpfMap, btfFD int) *sys.MapCreateAttr {
-	return &sys.MapCreateAttr{
-		MapType:        uint32(m.mapType),
-		KeySize:        m.keySize,
-		ValueSize:      m.valueSize,
-		MaxEntries:     m.maxEntries,
-		MapFlags:       m.mapFlags,
-		NumaNode:       m.numaNode,
-		MapExtra:       mapCreateExtra(m),
-		BtfFD:          uint32(btfFD),
-		BtfKeyTypeID:   m.btfKeyTypeID,
-		BtfValueTypeID: m.btfValueTypeID,
+	attr := &sys.MapCreateAttr{
+		MapType:    uint32(m.mapType),
+		KeySize:    m.keySize,
+		ValueSize:  m.valueSize,
+		MaxEntries: m.maxEntries,
+		MapFlags:   m.mapFlags,
+		NumaNode:   m.numaNode,
+		MapExtra:   mapCreateExtra(m),
 	}
+	// bpf_object__create_map sends the map's BTF types only when the object
+	// has a BTF descriptor, so a kernel that refused the object BTF gets a
+	// map without one.
+	if btfFD >= 0 {
+		attr.BtfFD = uint32(btfFD)
+		attr.BtfKeyTypeID = m.btfKeyTypeID
+		attr.BtfValueTypeID = m.btfValueTypeID
+	}
+	return attr
 }
 
 // innerMapCreateFD returns the inner map descriptor BPF_MAP_CREATE takes
