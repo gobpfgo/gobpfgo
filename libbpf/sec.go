@@ -164,20 +164,27 @@ var secDefs = []secDef{
 	{"netfilter", BPF_PROG_TYPE_NETFILTER, BPF_NETFILTER, 0, 0},
 }
 
-// matches reports whether section matches d. A name that ends in '/'
-// matches any section it is a prefix of. A name that ends in '+' matches the
-// name without the '+' exactly, or followed by '/' and anything, so "kprobe+"
-// matches "kprobe" and "kprobe/f" but not "kprobe.multi". Any other name
-// matches only itself.
+// matches reports whether section matches d, as secMatches describes.
 func (d secDef) matches(section string) bool {
+	return secMatches(d.sec, section)
+}
+
+// secMatches reports whether section matches the definition name sec. A
+// name that ends in '/' matches any section it is a prefix of. A name that
+// ends in '+' matches the name without the '+' exactly, or followed by '/'
+// and anything, so "kprobe+" matches "kprobe" and "kprobe/f" but not
+// "kprobe.multi". Any other name matches only itself, so an empty name
+// matches only an empty section; libbpf reads the byte before an empty
+// name for its rule, which the table never has.
+func secMatches(sec, section string) bool {
 	switch {
-	case strings.HasSuffix(d.sec, "/"):
-		return strings.HasPrefix(section, d.sec)
-	case strings.HasSuffix(d.sec, "+"):
-		rest, ok := strings.CutPrefix(section, strings.TrimSuffix(d.sec, "+"))
+	case strings.HasSuffix(sec, "/"):
+		return strings.HasPrefix(section, sec)
+	case strings.HasSuffix(sec, "+"):
+		rest, ok := strings.CutPrefix(section, strings.TrimSuffix(sec, "+"))
 		return ok && (rest == "" || rest[0] == '/')
 	default:
-		return section == d.sec
+		return section == sec
 	}
 }
 
@@ -201,7 +208,8 @@ func (d secDef) target(section string) (target string, bare bool) {
 }
 
 // findSecDef returns the first definition in secDefs that matches section,
-// and false when none does.
+// and false when none does. It does not look at the custom handlers;
+// findProgSecDef does.
 func findSecDef(section string) (secDef, bool) {
 	for _, d := range secDefs {
 		if d.matches(section) {

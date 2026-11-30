@@ -58,8 +58,9 @@ func BpfProgramLoad(p *BpfProgram) error {
 // tp_btf, iterator or freplace program gets the BTF id of its attach
 // target, as resolveAttachBTFID describes; and a tracing multi program the
 // BTF object of its module, as tracingMultiModFD describes. A program
-// without a section definition, because none matched its section or
-// BpfProgramSetType dropped it, is loaded as it is.
+// without a SEC table entry, because none matched its section, a custom
+// handler did or BpfProgramSetType dropped it, is loaded as it is; a
+// handler's ProgPrepareLoadFn runs later, on the built attributes.
 func prepareProgLoad(p *BpfProgram) error {
 	if p.secDef == nil {
 		return nil

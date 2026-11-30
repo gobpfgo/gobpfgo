@@ -117,8 +117,10 @@ func checkCloneRefusal(t *testing.T, fd int, err error, log string) {
 // program's type, flags, expected attach type and attach target, the
 // object's kernel version and BTF with the program's records on a kernel
 // with BTF function info, no log level and no fd array; with options every
-// nonzero field in place of its default and the caller's fd array with its
-// count, or the count alone with the object's array.
+// nonzero field in place of its default, the expected attach type, attach
+// BTF id and attach BTF object only once applyCloneOverrides applies them,
+// and the caller's fd array with its count, or the count alone with the
+// object's array. The log level is left to BpfProgramClone.
 func TestCloneLoadAttr(t *testing.T) {
 	obj := openProg(t, loadStrategyObject)
 	auto := findProgram(t, obj, "xdp_auto")
@@ -161,10 +163,14 @@ func TestCloneLoadAttr(t *testing.T) {
 	}
 	attr, fdArray = cloneLoadAttr(obj, cloneCode(auto), opts)
 	want.AttachProgFD, want.ProgFlags, want.ProgIfindex, want.KernVersion = 11, BPF_F_SLEEPABLE, 3, 0x50a00
-	want.ExpectedAttachType, want.AttachBtfID, want.AttachBtfObjFD = uint32(BPF_XDP_DEVMAP), 12, 13
-	want.FdArrayCnt, want.LogLevel = 2, 2
+	want.FdArrayCnt = 2
 	if *attr != want || !bytes.Equal(fdArray, fdsBytes([]int{0, 21})) {
-		t.Errorf("overrides:\n got %+v, fd array %x\nwant %+v, %x", *attr, fdArray, want, fdsBytes([]int{0, 21}))
+		t.Errorf("overrides before the handler step:\n got %+v, fd array %x\nwant %+v, %x", *attr, fdArray, want, fdsBytes([]int{0, 21}))
+	}
+	applyCloneOverrides(attr, opts)
+	want.ExpectedAttachType, want.AttachBtfID, want.AttachBtfObjFD = uint32(BPF_XDP_DEVMAP), 12, 13
+	if *attr != want {
+		t.Errorf("overrides:\n got %+v\nwant %+v", *attr, want)
 	}
 
 	obj.fdArray = []int32{0, 31}

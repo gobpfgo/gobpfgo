@@ -25,11 +25,14 @@ func fakeLoadedProgram() *BpfProgram {
 	return &BpfProgram{fd: 1 << 30}
 }
 
-// setSection puts p in section, with the SEC table entry the open gives
-// that name or none, as the automatic attach reads it.
+// setSection puts p in section, with the SEC table entry that matches the
+// name without its prefix, or none, as the automatic attach reads it.
 func setSection(p *BpfProgram, section string) {
-	s := progSectionOf(section)
-	p.sectionName, p.secDef = s.name, s.def
+	p.sectionName = progSectionOf(section).name
+	p.secDef = nil
+	if def, ok := findSecDef(p.sectionName); ok {
+		p.secDef = &def
+	}
 }
 
 // fakeProbePMU points *dir, the sysfs directory of a probe PMU, at a

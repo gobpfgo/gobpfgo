@@ -7,7 +7,24 @@
 
 #include <linux/bpf.h>
 
+#include <errno.h>
 #include <stdio.h>
+
+/*
+ * unloaded_attach_errno returns the errno of bpf_program__attach on the
+ * unloaded prog: EOPNOTSUPP when its section has no definition or the
+ * definition no attach function, which libbpf checks first, and EINVAL
+ * otherwise, for the missing descriptor. No link can come back.
+ */
+static int32_t unloaded_attach_errno(const struct bpf_program *prog) {
+	struct bpf_link *link = bpf_program__attach(prog);
+
+	if (link) {
+		bpf_link__destroy(link);
+		return 0;
+	}
+	return errno;
+}
 
 /*
  * program_json prints what the section definition gave a program at open:
@@ -15,7 +32,8 @@
  * attach type, whether its flags carry BPF_F_SLEEPABLE and the flags
  * themselves, which also carry BPF_F_XDP_HAS_FRAGS, and what the prefix
  * gave it: autoload and the load strategy. A section without a definition
- * leaves the type, attach type and flags 0.
+ * leaves the type, attach type and flags 0. It also prints the errno of an
+ * automatic attach of the unloaded program.
  */
 static void program_json(struct json *j, const struct bpf_program *prog) {
 	json_obj_begin_compact(j, NULL);
@@ -27,6 +45,7 @@ static void program_json(struct json *j, const struct bpf_program *prog) {
 	json_u32(j, "flags", bpf_program__flags(prog));
 	json_bool(j, "autoload", bpf_program__autoload(prog));
 	json_u32(j, "load_strategy", (uint32_t)bpf_program__load_strategy(prog));
+	json_s32(j, "unloaded_attach_errno", unloaded_attach_errno(prog));
 	json_obj_end(j);
 }
 

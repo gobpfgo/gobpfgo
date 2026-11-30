@@ -80,12 +80,15 @@ func mapTakesBTF(mapType BpfMapType) bool {
 // attach BTF id: one no struct_ops map refers to, unless
 // BpfProgramSetAttachTarget set the id, and a program BpfProgramSetInsns
 // left without instructions. A program with a section definition is then
-// prepared as prepareProgLoad describes. The load asks for the verifier log
-// as BpfProgramSetLogLevel describes, as progLoadRetry sends it. A program
-// the kernel takes gets the object's .rodata maps bound, as bindRodataMaps
-// describes.
+// prepared as prepareProgLoad describes, and one a custom handler matched
+// goes through the handler's ProgPrepareLoadFn, as prepareLoadAttr
+// describes, once its attributes are built. The load asks for the verifier
+// log as BpfProgramSetLogLevel describes, as progLoadRetry sends it. A
+// program the kernel takes gets the object's .rodata maps bound, as
+// bindRodataMaps describes.
 func loadProgram(obj *BpfObject, code *progCode, license []byte) error {
 	p := code.prog
+	logLevel := p.logLevel
 	switch {
 	case p.progType == BPF_PROG_TYPE_UNSPEC:
 		return &Error{
@@ -112,7 +115,11 @@ func loadProgram(obj *BpfObject, code *progCode, license []byte) error {
 
 	attr := progLoadAttr(obj, code, 0)
 	bindArena(obj, attr, featFdArrayCnt.supported)
-	fd, logBuf, err := progLoadRetry(obj, code, attr, license)
+	fdArray, err := prepareLoadAttr(p, code, attr, fdArrayBytes(obj))
+	if err != nil {
+		return err
+	}
+	fd, logBuf, err := progLoadRetry(obj, code, attr, logLevel, license, fdArray)
 	if err != nil {
 		fixupVerifierLog(obj, code, logBuf)
 		return &Error{
@@ -158,16 +165,17 @@ func bindRodataMaps(obj *BpfObject, p *BpfProgram, fd int) {
 	}
 }
 
-// progLoadRetry sends code with attr and returns the descriptor and the log
-// buffer the kernel wrote, if any. The first attempt asks for the program's
-// log level; at level 0 it passes no buffer, and when it fails the load is
-// tried again at level 1, so a failed load always has a log. A load that
+// progLoadRetry sends code with attr and the fd array fdArray and returns
+// the descriptor and the log buffer the kernel wrote, if any. The first
+// attempt asks for logLevel, the program's log level when its load
+// started, before a ProgPrepareLoadFn could change it; at level 0 it
+// passes no buffer, and when it fails the load is tried again at level 1,
+// so a failed load always has a log. A load that
 // asks for a log writes it to the program's buffer, the object's or one of
 // the load's own, as kernelLogBuf gives it; the kernel refuses a log that
 // does not fit with ENOSPC, even for a program it verified, and the load
 // then tries again with an own buffer twice as large.
-func progLoadRetry(obj *BpfObject, code *progCode, attr *sys.ProgLoadAttr, license []byte) (int, []byte, error) {
-	logLevel := code.prog.logLevel
+func progLoadRetry(obj *BpfObject, code *progCode, attr *sys.ProgLoadAttr, logLevel uint32, license, fdArray []byte) (int, []byte, error) {
 	var logBuf []byte
 	own := false
 	for {
@@ -175,7 +183,7 @@ func progLoadRetry(obj *BpfObject, code *progCode, attr *sys.ProgLoadAttr, licen
 			logBuf, own = kernelLogBuf(progLogBuf(obj, code.prog), len(logBuf))
 		}
 		attr.LogLevel = logLevel
-		fd, err := sys.ProgLoad(attr, code.insns, license, logBuf, code.funcInfo, code.lineInfo, fdArrayBytes(obj))
+		fd, err := sys.ProgLoad(attr, code.insns, license, logBuf, code.funcInfo, code.lineInfo, fdArray)
 		switch {
 		case err == nil:
 			return fd, logBuf, nil
