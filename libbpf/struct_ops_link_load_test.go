@@ -208,6 +208,7 @@ func (r *saReplay) cgroupAttach(steps *[]saStep, name string, obj *BpfObject, m 
 // replay detaches with BPF_LINK_DETACH itself; the kernel detaches
 // struct_ops links from Linux 6.11.
 func TestStructOpsAttachOracleUpdate(t *testing.T) {
+	lockStructOps(t)
 	r, want := newSAReplay(t)
 	if !kernelFuncHas(t, "bpf_struct_ops_map_link_detach") {
 		t.Skipf("kernel %s cannot detach struct_ops links, which Linux 6.11 added", kernelRelease(t))
@@ -261,6 +262,7 @@ func (r *saReplay) unregisterFl() error {
 // ignores the target and registers the congestion control for the whole
 // system, for libbpf as for the port.
 func TestStructOpsAttachOracleCgroup(t *testing.T) {
+	lockStructOps(t)
 	r, want := newSAReplay(t)
 	got := []saStep{}
 
