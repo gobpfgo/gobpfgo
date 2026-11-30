@@ -1,0 +1,2 @@
+# Built by make; run make in examples/ to produce them.
+*.bpf.o

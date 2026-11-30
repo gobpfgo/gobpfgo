@@ -1,0 +1,20 @@
+---
+// A diagram with a caption. Import the SVG from src/assets/diagrams and pass
+// it as src; alt describes the image for readers who cannot see it, and the
+// slot is the caption shown below. The prose around a figure must repeat any
+// fact the figure carries.
+import { Image } from 'astro:assets';
+import type { ImageMetadata } from 'astro';
+
+interface Props {
+	src: ImageMetadata;
+	alt: string;
+}
+
+const { src, alt } = Astro.props;
+---
+
+<figure class="diagram">
+	<Image src={src} alt={alt} />
+	<figcaption><slot /></figcaption>
+</figure>

@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 440" width="720" height="440" role="img" aria-labelledby="hooks-title hooks-desc">
+  <title id="hooks-title">Kinds of eBPF hooks and what fires them</title>
+  <desc id="hooks-desc">Static hooks: tracepoints, fentry and fexit, LSM and struct_ops. Dynamic hooks: kprobes and uprobes. Networking hooks: XDP, tc and tcx, netfilter, cgroup and sockmap. Each item says which event runs the program.</desc>
+  <defs>
+    <style>
+      text { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; fill: #0f172a; }
+      .bg { fill: #f8fafc; stroke: #e2e8f0; }
+      .h { font-size: 15px; font-weight: 700; }
+      .hs { font-size: 12px; fill: #92400e; }
+      .t { font-size: 14px; font-weight: 600; }
+      .d { font-size: 12.5px; fill: #334155; }
+      .head { fill: #fef3c7; stroke: #d97706; stroke-width: 1.5; }
+      .card { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.25; }
+      .note { fill: #f8fafc; stroke: #94a3b8; stroke-width: 1.25; stroke-dasharray: 5 4; }
+      .bar { fill: #d97706; }
+    </style>
+  </defs>
+
+  <rect class="bg" x="0.5" y="0.5" width="719" height="439" rx="16"/>
+
+  <!-- Static hooks. -->
+  <rect class="head" x="16" y="16" width="220" height="44" rx="10"/>
+  <text class="h" x="30" y="36">Static hooks</text>
+  <text class="hs" x="30" y="52">points the kernel defines</text>
+
+  <rect class="card" x="16" y="72" width="220" height="62" rx="8"/>
+  <rect class="bar" x="16" y="80" width="4" height="46" rx="2"/>
+  <text class="t" x="30" y="93">Tracepoints</text>
+  <text class="d" x="30" y="110">a marked point in the kernel</text>
+  <text class="d" x="30" y="125">runs, such as syscall entry</text>
+
+  <rect class="card" x="16" y="144" width="220" height="62" rx="8"/>
+  <rect class="bar" x="16" y="152" width="4" height="46" rx="2"/>
+  <text class="t" x="30" y="165">fentry and fexit</text>
+  <text class="d" x="30" y="182">a kernel function is entered</text>
+  <text class="d" x="30" y="197">or returns; BTF gives types</text>
+
+  <rect class="card" x="16" y="216" width="220" height="62" rx="8"/>
+  <rect class="bar" x="16" y="224" width="4" height="46" rx="2"/>
+  <text class="t" x="30" y="237">LSM</text>
+  <text class="d" x="30" y="254">a security check runs, such</text>
+  <text class="d" x="30" y="269">as on file open or exec</text>
+
+  <rect class="card" x="16" y="288" width="220" height="62" rx="8"/>
+  <rect class="bar" x="16" y="296" width="4" height="46" rx="2"/>
+  <text class="t" x="30" y="309">struct_ops</text>
+  <text class="d" x="30" y="326">the kernel calls an operation</text>
+  <text class="d" x="30" y="341">that the program implements</text>
+
+  <!-- Dynamic hooks. -->
+  <rect class="head" x="250" y="16" width="220" height="44" rx="10"/>
+  <text class="h" x="264" y="36">Dynamic hooks</text>
+  <text class="hs" x="264" y="52">placed at attach time</text>
+
+  <rect class="card" x="250" y="72" width="220" height="62" rx="8"/>
+  <rect class="bar" x="250" y="80" width="4" height="46" rx="2"/>
+  <text class="t" x="264" y="93">kprobes</text>
+  <text class="d" x="264" y="110">a kernel function starts or</text>
+  <text class="d" x="264" y="125">returns, at almost any symbol</text>
+
+  <rect class="card" x="250" y="144" width="220" height="62" rx="8"/>
+  <rect class="bar" x="250" y="152" width="4" height="46" rx="2"/>
+  <text class="t" x="264" y="165">uprobes</text>
+  <text class="d" x="264" y="182">a function in a user program</text>
+  <text class="d" x="264" y="197">or library runs or returns</text>
+
+  <rect class="note" x="250" y="216" width="220" height="134" rx="8"/>
+  <text class="d" x="264" y="240">Static hooks have arguments</text>
+  <text class="d" x="264" y="256">the kernel describes: a</text>
+  <text class="d" x="264" y="272">tracepoint format or BTF.</text>
+  <text class="d" x="264" y="296">Dynamic hooks attach by</text>
+  <text class="d" x="264" y="312">symbol and read the raw</text>
+  <text class="d" x="264" y="328">CPU registers.</text>
+
+  <!-- Networking hooks. -->
+  <rect class="head" x="484" y="16" width="220" height="44" rx="10"/>
+  <text class="h" x="498" y="36">Networking hooks</text>
+  <text class="hs" x="498" y="52">packets, sockets, cgroups</text>
+
+  <rect class="card" x="484" y="72" width="220" height="62" rx="8"/>
+  <rect class="bar" x="484" y="80" width="4" height="46" rx="2"/>
+  <text class="t" x="498" y="93">XDP</text>
+  <text class="d" x="498" y="110">a packet arrives in the</text>
+  <text class="d" x="498" y="125">driver, before the stack</text>
+
+  <rect class="card" x="484" y="144" width="220" height="62" rx="8"/>
+  <rect class="bar" x="484" y="152" width="4" height="46" rx="2"/>
+  <text class="t" x="498" y="165">tc and tcx</text>
+  <text class="d" x="498" y="182">a packet enters or leaves</text>
+  <text class="d" x="498" y="197">a device, at traffic control</text>
+
+  <rect class="card" x="484" y="216" width="220" height="62" rx="8"/>
+  <rect class="bar" x="484" y="224" width="4" height="46" rx="2"/>
+  <text class="t" x="498" y="237">netfilter</text>
+  <text class="d" x="498" y="254">a packet reaches a netfilter</text>
+  <text class="d" x="498" y="269">hook, such as pre-routing</text>
+
+  <rect class="card" x="484" y="288" width="220" height="62" rx="8"/>
+  <rect class="bar" x="484" y="296" width="4" height="46" rx="2"/>
+  <text class="t" x="498" y="309">cgroup</text>
+  <text class="d" x="498" y="326">a process in the cgroup uses</text>
+  <text class="d" x="498" y="341">a socket, sysctl or device</text>
+
+  <rect class="card" x="484" y="360" width="220" height="62" rx="8"/>
+  <rect class="bar" x="484" y="368" width="4" height="46" rx="2"/>
+  <text class="t" x="498" y="381">sockmap</text>
+  <text class="d" x="498" y="398">data is sent or received on</text>
+  <text class="d" x="498" y="413">a socket held in a sockmap</text>
+</svg>

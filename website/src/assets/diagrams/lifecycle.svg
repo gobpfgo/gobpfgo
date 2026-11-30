@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 360" width="720" height="360" role="img" aria-labelledby="life-title life-desc">
+  <title id="life-title">The lifecycle of an eBPF object in gobpfgo</title>
+  <desc id="life-desc">Six steps: open with bpf.OpenFile, load with Object.Load, attach with Program.AttachTracepoint, handle events and read results with Map.Lookup, detach with Link.Destroy, and close with Object.Close. The program is attached and runs on every event between attach and detach.</desc>
+  <defs>
+    <marker id="life-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#d97706"/>
+    </marker>
+    <style>
+      text { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; fill: #0f172a; }
+      .bg { fill: #f8fafc; stroke: #e2e8f0; }
+      .t { font-size: 15px; font-weight: 600; }
+      .d { font-size: 13px; fill: #334155; }
+      .l { font-size: 12px; fill: #334155; }
+      .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 12px; fill: #92400e; }
+      .n { font-size: 13px; font-weight: 700; fill: #92400e; }
+      .box { fill: #ffffff; stroke: #94a3b8; stroke-width: 1.5; }
+      .hot { fill: #fef3c7; stroke: #d97706; stroke-width: 1.5; }
+      .dot { fill: #ffffff; stroke: #d97706; stroke-width: 1.5; }
+      .arrow { fill: none; stroke: #d97706; stroke-width: 2; marker-end: url(#life-arrow); }
+    </style>
+  </defs>
+
+  <rect class="bg" x="0.5" y="0.5" width="719" height="359" rx="16"/>
+
+  <!-- Row 1, left to right: open, load, attach. -->
+  <rect class="box" x="16" y="24" width="212" height="104" rx="10"/>
+  <circle class="dot" cx="40" cy="48" r="12"/>
+  <text class="n" x="40" y="53" text-anchor="middle">1</text>
+  <text class="t" x="62" y="53">Open</text>
+  <text class="d" x="30" y="80">parse the ELF object;</text>
+  <text class="d" x="30" y="96">no bpf() call yet</text>
+  <text class="m" x="30" y="117">bpf.OpenFile</text>
+
+  <line class="arrow" x1="228" y1="76" x2="252" y2="76"/>
+
+  <rect class="box" x="254" y="24" width="212" height="104" rx="10"/>
+  <circle class="dot" cx="278" cy="48" r="12"/>
+  <text class="n" x="278" y="53" text-anchor="middle">2</text>
+  <text class="t" x="300" y="53">Load</text>
+  <text class="d" x="268" y="80">create the maps, verify</text>
+  <text class="d" x="268" y="96">and load the programs</text>
+  <text class="m" x="268" y="117">Object.Load</text>
+
+  <line class="arrow" x1="466" y1="76" x2="490" y2="76"/>
+
+  <rect class="hot" x="492" y="24" width="212" height="104" rx="10"/>
+  <circle class="dot" cx="516" cy="48" r="12"/>
+  <text class="n" x="516" y="53" text-anchor="middle">3</text>
+  <text class="t" x="538" y="53">Attach</text>
+  <text class="d" x="506" y="80">connect a program to its</text>
+  <text class="d" x="506" y="96">hook; it starts running</text>
+  <text class="m" x="506" y="117">Program.AttachTracepoint</text>
+
+  <line class="arrow" x1="598" y1="128" x2="598" y2="182"/>
+
+  <!-- Row 2, right to left: events, detach, close. -->
+  <rect class="hot" x="492" y="184" width="212" height="104" rx="10"/>
+  <circle class="dot" cx="516" cy="208" r="12"/>
+  <text class="n" x="516" y="213" text-anchor="middle">4</text>
+  <text class="t" x="538" y="213">Events</text>
+  <text class="d" x="506" y="240">the program fills maps;</text>
+  <text class="d" x="506" y="256">Go reads them</text>
+  <text class="m" x="506" y="277">Map.Lookup</text>
+
+  <path class="arrow" d="M 664 288 C 664 330, 532 330, 532 292"/>
+  <text class="l" x="598" y="342" text-anchor="middle">once per event</text>
+
+  <line class="arrow" x1="492" y1="236" x2="468" y2="236"/>
+
+  <rect class="box" x="254" y="184" width="212" height="104" rx="10"/>
+  <circle class="dot" cx="278" cy="208" r="12"/>
+  <text class="n" x="278" y="213" text-anchor="middle">5</text>
+  <text class="t" x="300" y="213">Detach</text>
+  <text class="d" x="268" y="240">disconnect the program</text>
+  <text class="d" x="268" y="256">from its hook</text>
+  <text class="m" x="268" y="277">Link.Destroy</text>
+
+  <line class="arrow" x1="254" y1="236" x2="230" y2="236"/>
+
+  <rect class="box" x="16" y="184" width="212" height="104" rx="10"/>
+  <circle class="dot" cx="40" cy="208" r="12"/>
+  <text class="n" x="40" y="213" text-anchor="middle">6</text>
+  <text class="t" x="62" y="213">Close</text>
+  <text class="d" x="30" y="240">release the object's maps</text>
+  <text class="d" x="30" y="256">and programs</text>
+  <text class="m" x="30" y="277">Object.Close</text>
+
+  <!-- Legend. -->
+  <rect class="hot" x="16" y="316" width="16" height="16" rx="4"/>
+  <text class="l" x="40" y="328">attached: the program runs on every event</text>
+</svg>
