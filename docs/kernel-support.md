@@ -79,7 +79,7 @@ it on amd64 and on arm64, and the kernels the test suites run on.
 ## Tested kernels
 
 The root and unprivileged suites run on six kernels. On 2026-11-29 both passed
-on all six at [`5b08de7`](https://github.com/gobpfgo/gobpfgo/commit/5b08de7f48f1013c24a0d2448298cd8ce12aed73).
+on all six at [`80fd5fb`](https://github.com/gobpfgo/gobpfgo/commit/80fd5fba28c6fe74326791379162009dffaa9d08).
 
 | Arch | Kernel | Distribution | Notes |
 |---|---|---|---|
