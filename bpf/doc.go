@@ -4,9 +4,11 @@
 // Package bpf is the thin object layer over libbpf.
 //
 // The core libbpf package is the 1:1 port, with free functions over opaque
-// types. This package wraps the same objects in four types with methods:
-// Object, Program, Map and Link. Each method forwards one core call and adds
-// only naming and lifetime checks; core errors are returned unchanged as
+// types. This package wraps the same objects in types with methods: Object,
+// Program, Map and Link, and the three buffer readers RingBuffer, PerfBuffer
+// and UserRingBuffer. Each method forwards one core call and adds only
+// naming and lifetime checks; the buffer callbacks only drop the core's ctx,
+// which a Go closure replaces. Core errors are returned unchanged as
 // *libbpf.Error, and the core option types are used as they are.
 //
 // Ownership follows the core:
@@ -22,6 +24,13 @@
 //   - A Link, returned by a Program attach method or by OpenLink, is owned by
 //     the caller and is independent of the Object: closing the Object does not
 //     detach it. Destroy releases it and is idempotent.
+//   - A RingBuffer, PerfBuffer or UserRingBuffer, returned by NewRingBuffer,
+//     NewPerfBuffer or NewUserRingBuffer over a Map, is owned by the caller
+//     like a Link. It owns its mappings and epoll descriptor; the map stays
+//     owned by its Object. Closing the Object does not close the buffer, and
+//     the buffer's Close does not close the map. Close releases the buffer and
+//     is idempotent. A PerfBuffer's Close removes its entries from the map, so
+//     close it before the Object.
 //
 // A typical use:
 //
