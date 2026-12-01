@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"math"
+	"sync"
 	"testing"
 	"time"
 
@@ -136,9 +137,13 @@ func checkFD0Kept(t *testing.T, free func()) {
 }
 
 // standInEpoll returns an epoll instance with one eventfd registered, as
-// event index 0, and a function that signals the eventfd after a delay.
-// The stand-in readers have no rings at index 0, so a wakeup consumes
-// nothing.
+// event index 0, and a function that signals the eventfd in a goroutine
+// after a delay. The stand-in readers have no rings at index 0, so a wakeup
+// consumes nothing. The test's cleanup waits for every such goroutine before
+// it closes the eventfd, as wakeupFake's does: the wakeup reaches the poll
+// only through the eventfd and epoll, and a poll that returns or fails
+// before the wakeup would otherwise leave the goroutine writing to a closed
+// descriptor, or to one the process has reused.
 func standInEpoll(t *testing.T) (int, func(time.Duration)) {
 	t.Helper()
 
@@ -150,11 +155,15 @@ func standInEpoll(t *testing.T) (int, func(time.Duration)) {
 	event := unix.EpollEvent{Events: unix.EPOLLIN, Fd: 0}
 	mustSucceed(t, "epoll add", unix.EpollCtl(epollFD, unix.EPOLL_CTL_ADD, efd, &event))
 
+	// Cleanups run last registered first, so the wait comes before the close.
+	var wg sync.WaitGroup
+	t.Cleanup(wg.Wait)
+
 	return epollFD, func(delay time.Duration) {
-		go func() {
+		wg.Go(func() {
 			time.Sleep(delay)
 			_, _ = unix.Write(efd, binary.NativeEndian.AppendUint64(nil, 1))
-		}()
+		})
 	}
 }
 
