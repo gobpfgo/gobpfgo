@@ -83,10 +83,11 @@ getcap ./mytool
 The kernel ignores file capabilities on a file system mounted `nosuid`, such
 as `/tmp` on many systems, so install the binary elsewhere. A service manager
 can grant the same set instead, such as systemd with `AmbientCapabilities=`.
-`BpfObjectOpenOpts.BpfTokenPath` names a bpffs mount from which the loader
-derives a **BPF token**, the kernel's way, since Linux 6.9, to delegate
-`bpf()` rights to a process in a user namespace; this manual does not cover
-tokens.
+libbpf can derive a **BPF token**, the kernel's way, since Linux 6.9, to
+delegate `bpf()` rights to a process in a user namespace, from a bpffs mount
+that delegates them. gobpfgo creates no token and does not read
+`BpfObjectOpenOpts.BpfTokenPath`, so a load that only a token would allow
+fails with `EPERM` ([Differences from libbpf](/reference/differences/)).
 
 ## Errors and the verifier log
 

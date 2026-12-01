@@ -25,6 +25,19 @@ them directly; the layer does not give out the core handle inside its types,
 so an object opened with one package stays with that package. [The two
 layers](/guide/two-layers/) shows the same program on both.
 
+**The supported surface.** The core exports libbpf's object API, the
+`bpf_object__`, `bpf_program__`, `bpf_map__`, `bpf_link__` and `btf__` calls
+with the buffer, linker, probe and print calls this page lists, plus four of
+the low-level `bpf.h` calls: `BpfMapCreate`, `BpfMapInfoByFD`,
+`BpfProgBindMap` and `BpfIterCreate`. libbpf's other `bpf.h` calls, such as
+`bpf_prog_load`, `bpf_btf_load`, `bpf_obj_get_info_by_fd`,
+`bpf_link_get_info_by_fd` and `bpf_prog_test_run_opts`, are public in C but
+not in gobpfgo: the object API loads programs and BTF, `BpfProgramInfo` and
+`BpfMapInfoByFD` read the kernel's information, and reading a link's
+information, test-running a program and device offload have no call. This is
+a choice of the Go API, which [Differences from
+libbpf](/reference/differences/#intentional-api-differences) lists.
+
 The source of each package is on GitHub, in
 [`bpf/`](https://github.com/gobpfgo/gobpfgo/tree/main/bpf) and
 [`libbpf/`](https://github.com/gobpfgo/gobpfgo/tree/main/libbpf). The module

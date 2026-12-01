@@ -193,7 +193,9 @@ first program runs either way. Most current distribution kernels enable BTF.
 gobpfgo does not provide skeleton generation, big-endian linker input,
 split-BTF dedup, fixed-address arenas or `perf_buffer__new_raw`, and has not
 ported BPF tokens, the `RLIMIT_MEMLOCK` raise, the search for a vmlinux image
-on disk or BTF files in 32-bit ELF yet. The reasons,
+on disk or BTF files in 32-bit ELF yet. Of libbpf's low-level `bpf.h` calls
+it exports four, `BpfMapCreate`, `BpfMapInfoByFD`, `BpfProgBindMap` and
+`BpfIterCreate`; programs and BTF load through an object. The reasons,
 and every intentional difference from libbpf, are in [Differences from
 libbpf](/reference/differences/).
 
