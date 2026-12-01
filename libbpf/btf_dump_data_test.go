@@ -214,7 +214,8 @@ func TestBtfDumpBadReference(t *testing.T) {
 // TestBtfDumpPastTableReport requires the dumper to mark every reference it
 // can and to report the last one past the table that it marks. The C library
 // marks an array's index type before its element type, so of an array's two
-// the element type is reported.
+// the element type is reported. A prototype's return type, which is checked
+// but not marked, comes before its parameters.
 func TestBtfDumpPastTableReport(t *testing.T) {
 	strs, off := btfStrTab("s", "p", "q")
 	for _, tt := range []struct {
@@ -237,6 +238,18 @@ func TestBtfDumpPastTableReport(t *testing.T) {
 			{Kind: btf.KindVoid},
 			{ID: 1, Kind: btf.KindArray, Array: &btf.Array{Type: 0, IndexType: 98, Nelems: 1}},
 		}, "type [1] refers to type [98] past the table"},
+		{"prototype return", []btf.Type{
+			{Kind: btf.KindVoid},
+			{ID: 1, Kind: btf.KindFuncProto, SizeOrType: 55},
+		}, "type [1] refers to type [55] past the table"},
+		{"prototype return and parameter", []btf.Type{
+			{Kind: btf.KindVoid},
+			{ID: 1, Kind: btf.KindFuncProto, SizeOrType: 55, Params: []btf.Param{{NameOff: off["p"], Type: 66}}},
+		}, "type [1] refers to type [66] past the table"},
+		{"prototype parameter", []btf.Type{
+			{Kind: btf.KindVoid},
+			{ID: 1, Kind: btf.KindFuncProto, Params: []btf.Param{{NameOff: off["p"], Type: 66}}},
+		}, "type [1] refers to type [66] past the table"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			table := &Btf{spec: newTestSpec(t, tt.types, strs)}
