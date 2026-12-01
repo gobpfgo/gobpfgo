@@ -6,6 +6,8 @@
 package libbpf
 
 import (
+	"crypto/sha256"
+	"reflect"
 	"slices"
 	"strconv"
 	"testing"
@@ -109,8 +111,8 @@ func TestBpfMapInfoByFDCreated(t *testing.T) {
 				Name:       tc.name,
 				MapExtra:   tc.extra,
 			}
-			if *info != want || info.ID == 0 {
-				t.Errorf("info = %+v, want %+v with an id", *info, want)
+			if !reflect.DeepEqual(*info, want) || info.ID == 0 {
+				t.Errorf("info = %+v, want %+v with an id and no hash", *info, want)
 			}
 			checkInfoAgainstFdinfo(t, fd, info)
 		})
@@ -160,9 +162,84 @@ func TestBpfMapInfoByFDProgram(t *testing.T) {
 
 	info, err := BpfMapInfoByFD(BpfProgramFD(plain))
 	mustSucceed(t, "BpfMapInfoByFD of xdp_plain", err)
-	if info.Type != uint32(BPF_PROG_TYPE_XDP) || info.ID != prog.ID {
-		t.Errorf("type %d and id %d, want the program's %d and %d", info.Type, info.ID, BPF_PROG_TYPE_XDP, prog.ID)
+	if info.Type != uint32(BPF_PROG_TYPE_XDP) || info.ID != prog.ID || info.Hash != nil {
+		t.Errorf("type %d, id %d and hash %x, want the program's %d and %d and no hash", info.Type, info.ID, info.Hash,
+			BPF_PROG_TYPE_XDP, prog.ID)
 	}
+}
+
+// mapHashKernel is Linux 6.18, the first kernel that reports the hash of a
+// frozen array map.
+const mapHashKernel = 6<<16 | 18<<8
+
+// wantMapHash returns the Hash BpfMapInfoByFD reports for a frozen array
+// whose elements are values, each valueSize bytes: from Linux 6.18 the
+// SHA-256 hash of all of them, each zero-padded to 8 bytes as the kernel
+// stores an array's elements, and nil before.
+func wantMapHash(values [][]byte, valueSize int) []byte {
+	if getKernelVersion() < mapHashKernel {
+		return nil
+	}
+	stride := (valueSize + 7) &^ 7
+	elems := make([]byte, stride*len(values))
+	for i, v := range values {
+		copy(elems[i*stride:], v)
+	}
+	sum := sha256.Sum256(elems)
+	return sum[:]
+}
+
+// checkMapHash requires BpfMapInfoByFD of fd to report want as the hash.
+func checkMapHash(t *testing.T, what string, fd int, want []byte) {
+	t.Helper()
+
+	info, err := BpfMapInfoByFD(fd)
+	mustSucceed(t, "info of "+what, err)
+	if !slices.Equal(info.Hash, want) || (want == nil) != (info.Hash == nil) {
+		t.Errorf("%s: hash %x, want %x", what, info.Hash, want)
+	}
+}
+
+// TestBpfMapInfoByFDHash checks the hash BpfMapInfoByFD asks for in its
+// second request against SHA-256 computed here: an array of two 12-byte
+// values has none until it is frozen and then the hash of its values; a
+// frozen hash map has none, because the kernel refuses the request for its
+// type with EINVAL. On a kernel before 6.18 no map has a hash. The
+// single-request sys.MapInfoByFD, which the buffer and reuse paths call as
+// libbpf calls bpf_map_get_info_by_fd once, asks for none.
+func TestBpfMapInfoByFDHash(t *testing.T) {
+	fd := createInfoMap(t, infoMapCase{BPF_MAP_TYPE_ARRAY, "gobpfgo_hashed", 4, 12, 2, 0, 0})
+	values := [][]byte{[]byte("first value!"), []byte("second value")}
+	for i, v := range values {
+		mustSucceed(t, "update", sys.MapUpdateElem(fd, []byte{byte(i), 0, 0, 0}, v, 0))
+	}
+	checkMapHash(t, "array before the freeze", fd, nil)
+	mustSucceed(t, "freeze", sys.MapFreeze(fd))
+	checkMapHash(t, "frozen array", fd, wantMapHash(values, 12))
+	single, err := sys.MapInfoByFD(fd)
+	mustSucceed(t, "single-request info", err)
+	if single.Hash != nil {
+		t.Errorf("sys.MapInfoByFD hash = %x, want none", single.Hash)
+	}
+
+	hashFD := createInfoMap(t, infoMapCase{BPF_MAP_TYPE_HASH, "gobpfgo_unhashed", 4, 8, 4, 0, 0})
+	mustSucceed(t, "freeze the hash map", sys.MapFreeze(hashFD))
+	checkMapHash(t, "frozen hash map", hashFD, nil)
+}
+
+// TestBpfMapInfoByFDHashLoaded loads map_calls.bpf.o: its .rodata map,
+// which the load froze, has the hash of its value, its .data map has none,
+// and the object's BTF descriptor has none either: the kernel copies less
+// of its info than the hash fields, so no hash is asked for.
+func TestBpfMapInfoByFDHashLoaded(t *testing.T) {
+	obj := openProg(t, mapCallsObject)
+	loadOrSkip(t, obj)
+
+	rodata := findMap(t, obj, ".rodata")
+	value := BpfMapInitialValue(rodata)
+	checkMapHash(t, ".rodata", BpfMapFD(rodata), wantMapHash([][]byte{value}, int(BpfMapValueSize(rodata))))
+	checkMapHash(t, ".data", BpfMapFD(findMap(t, obj, ".data")), nil)
+	checkMapHash(t, "the object BTF", obj.btfFD, nil)
 }
 
 // progMapIDs returns the ids of the maps the kernel lists for the program

@@ -52,8 +52,7 @@ func objInfoFieldLayout() []fieldLayout {
 // MapInfoSize is sizeof(struct bpf_map_info).
 const MapInfoSize = 104
 
-// Offsets in struct bpf_map_info for the fields this port reads. The hash
-// pointer at 88 and hash_size at 96 are not read; see MapInfo.
+// Offsets in struct bpf_map_info for the fields this port reads or sets.
 const (
 	mapInfoOffType                  = 0
 	mapInfoOffID                    = 4
@@ -71,7 +70,17 @@ const (
 	mapInfoOffBtfValueTypeID        = 72
 	mapInfoOffBtfVmlinuxID          = 76
 	mapInfoOffMapExtra              = 80
+	mapInfoOffHash                  = 88
+	mapInfoOffHashSize              = 96
 )
+
+// MapHashSize is the size of a map's hash, the kernel's SHA256_DIGEST_SIZE,
+// the only hash_size it takes.
+const MapHashSize = 32
+
+// mapInfoHashEnd is offsetofend(struct bpf_map_info, hash_size). A kernel
+// that copies less of the struct has no map hash.
+const mapInfoHashEnd = mapInfoOffHashSize + 4
 
 // MapInfo is the map metadata returned by BPF_OBJ_GET_INFO_BY_FD, every
 // scalar field of struct bpf_map_info.
@@ -87,9 +96,9 @@ const (
 // MapExtra is the map_extra the map was created with, and 0 on a kernel
 // older than 5.16, which does not report it.
 //
-// The hash and hash_size fields are not read. MapInfoByFD passes a zeroed
-// struct, without a hash buffer, so the kernel computes no hash and leaves
-// both zero.
+// Hash is the SHA-256 hash the kernel computes over a frozen array map's
+// values, MapHashSize bytes, from MapInfoWithHashByFD, and nil when the
+// kernel gives none or the call was MapInfoByFD, which asks for none.
 type MapInfo struct {
 	Type                  uint32
 	ID                    uint32
@@ -107,6 +116,7 @@ type MapInfo struct {
 	BtfValueTypeID        uint32
 	BtfVmlinuxID          uint32
 	MapExtra              uint64
+	Hash                  []byte
 }
 
 func mapInfoFieldLayout() []fieldLayout {
@@ -127,10 +137,14 @@ func mapInfoFieldLayout() []fieldLayout {
 		{"btf_value_type_id", mapInfoOffBtfValueTypeID, 4},
 		{"btf_vmlinux_id", mapInfoOffBtfVmlinuxID, 4},
 		{"map_extra", mapInfoOffMapExtra, 8},
+		{"hash", mapInfoOffHash, 8},
+		{"hash_size", mapInfoOffHashSize, 4},
 	}
 }
 
-// decodeMapInfo decodes a filled struct bpf_map_info of MapInfoSize bytes.
+// decodeMapInfo decodes the scalar fields of a filled struct bpf_map_info
+// of MapInfoSize bytes. The hash pointer and size are the caller's request,
+// which the kernel copies back, so they are not decoded.
 func decodeMapInfo(info []byte) *MapInfo {
 	return &MapInfo{
 		Type:                  binary.NativeEndian.Uint32(info[mapInfoOffType:]),
@@ -354,9 +368,10 @@ func decodeProgInfo(info []byte, bufs *progInfoBufs) *ProgInfo {
 	}
 }
 
-// MapInfoByFD returns the kernel metadata for a map descriptor. It passes
-// a zeroed struct bpf_map_info of MapInfoSize bytes; a kernel with a
-// shorter struct fills its own part and leaves the fields past it zero.
+// MapInfoByFD returns the kernel metadata for a map descriptor, with one
+// BPF_OBJ_GET_INFO_BY_FD and no hash. It passes a zeroed struct
+// bpf_map_info of MapInfoSize bytes; a kernel with a shorter struct fills
+// its own part and leaves the fields past it zero.
 //
 // The descriptor is passed to the kernel unchecked: a closed or negative
 // one is the kernel's EBADFD and one that is no BPF object its EINVAL. The
@@ -364,11 +379,58 @@ func decodeProgInfo(info []byte, bufs *progInfoBufs) *ProgInfo {
 // program, BTF or link fills the buffer with that object's info, which
 // the result then holds as map fields.
 func MapInfoByFD(fd int) (*MapInfo, error) {
-	buf := make([]byte, MapInfoSize)
-	if err := objInfoByFD(fd, buf); err != nil {
+	info, _, err := mapInfoLenByFD(fd)
+	return info, err
+}
+
+// MapInfoWithHashByFD returns what MapInfoByFD does and the map's hash. When
+// the kernel copied the hash fields, which Linux 6.18 added, a second call
+// asks for the hash, as mapHashByFD describes; the kernel refuses the
+// whole request for a map without one, so the first call has no hash
+// buffer.
+func MapInfoWithHashByFD(fd int) (*MapInfo, error) {
+	info, n, err := mapInfoLenByFD(fd)
+	if err != nil {
 		return nil, err
 	}
-	return decodeMapInfo(buf), nil
+	if n >= mapInfoHashEnd {
+		info.Hash = mapHashByFD(fd)
+	}
+	return info, nil
+}
+
+// mapInfoLenByFD returns the decoded map info of fd and the info_len the
+// kernel wrote back.
+func mapInfoLenByFD(fd int) (*MapInfo, uint32, error) {
+	buf := make([]byte, MapInfoSize)
+	n, err := objInfoLenByFD(fd, buf)
+	if err != nil {
+		return nil, 0, err
+	}
+	return decodeMapInfo(buf), n, nil
+}
+
+// mapHashByFD asks the kernel for the hash of the map descriptor fd, with
+// hash pointing at a buffer of MapHashSize bytes and hash_size set to it,
+// and returns the buffer, or nil when the kernel gives no hash. The kernel
+// computes the hash only for a map type that has one, an array, and only
+// once the map is frozen; it refuses the request with EINVAL for another
+// map type and EPERM for an array that is not frozen. A program
+// descriptor's info has output-only fields at those offsets, so its
+// request succeeds and leaves the buffer as it was, all zero, which no
+// SHA-256 hash is. The info of a BTF object or a link is shorter than the
+// hash fields, so MapInfoWithHashByFD makes no second request for one.
+func mapHashByFD(fd int) []byte {
+	req := make([]byte, MapInfoSize)
+	hash := make([]byte, MapHashSize)
+	binary.NativeEndian.PutUint64(req[mapInfoOffHash:], uint64(addr(hash)))
+	binary.NativeEndian.PutUint32(req[mapInfoOffHashSize:], MapHashSize)
+	err := objInfoByFD(fd, req)
+	runtime.KeepAlive(hash)
+	if err != nil || bytes.Count(hash, []byte{0}) == len(hash) {
+		return nil
+	}
+	return hash
 }
 
 // ProgInfoByFD returns the kernel metadata for a program descriptor,
@@ -396,15 +458,27 @@ func ProgInfoByFD(fd int) (*ProgInfo, error) {
 
 // objInfoByFD fills info with BPF_OBJ_GET_INFO_BY_FD for a descriptor.
 func objInfoByFD(fd int, info []byte) error {
+	_, err := objInfoLenByFD(fd, info)
+	return err
+}
+
+// objInfoLenByFD fills info with BPF_OBJ_GET_INFO_BY_FD for a descriptor
+// and returns the info_len the kernel writes back: the bytes it copied,
+// the smaller of len(info) and the size of its own struct.
+func objInfoLenByFD(fd int, info []byte) (uint32, error) {
 	attr := &ObjInfoAttr{
 		BpfFD:   uint32(fd),
 		InfoLen: uint32(len(info)),
 		Info:    uint64(addr(info)),
 	}
 
-	_, err := bpf(BPF_OBJ_GET_INFO_BY_FD, attr.Marshal())
+	buf := attr.Marshal()
+	_, err := bpf(BPF_OBJ_GET_INFO_BY_FD, buf)
 	runtime.KeepAlive(info)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return binary.NativeEndian.Uint32(buf[objInfoOffInfoLen:]), nil
 }
 
 func cString(buf []byte, off, size int) string {

@@ -189,7 +189,8 @@ func (m *Map) FD() int {
 }
 
 // Info returns the metadata the kernel reports for the map behind FD: its
-// type, kernel id and name, sizes, flags, BTF ids and map_extra. It returns
+// type, kernel id and name, sizes, flags, BTF ids and map_extra, and, for a
+// frozen array such as a loaded .rodata map, its hash. It returns
 // ErrClosed after the Object is closed and the core *libbpf.Error
 // otherwise. A nil Map, or one without a descriptor, before Prepare or Load
 // or after a failed Load, goes to the core as -1, which the kernel refuses

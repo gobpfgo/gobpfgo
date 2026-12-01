@@ -56,6 +56,7 @@ per-CPU global data, tracing multi, callx and cgroup struct_ops.
 | Object open and load, BTF-defined maps, global data | 5.10 | 5.10 | The open alone needs no kernel. |
 | CO-RE relocations, `.kconfig` and `.ksyms` externs | 5.10 | 5.10 | CO-RE needs kernel BTF, or a BTF file given as `BtfCustomPath`. |
 | Static linker, BTF dedup, BTF and typed-data dumps | any | any | |
+| Map hash in `BpfMapInfo.Hash` | 6.18 | 6.18 | Frozen array maps only, such as a loaded `.rodata`. |
 | Perf buffer | 5.10 | 5.10 | |
 | Ring buffer | 5.10 | 5.10 | In the kernel since 5.8, below gobpfgo's floor. |
 | User ring buffer | 6.1 | 6.1 | |

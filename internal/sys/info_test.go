@@ -8,6 +8,7 @@ package sys
 import (
 	"bytes"
 	"encoding/binary"
+	"reflect"
 	"slices"
 	"testing"
 )
@@ -156,15 +157,9 @@ func TestDecodeProgInfoShorterAnswer(t *testing.T) {
 	}
 }
 
-// The hash pointer and size of struct bpf_map_info, which decodeMapInfo
-// does not read.
-const (
-	mapInfoOffHash     = 88
-	mapInfoOffHashSize = 96
-)
-
 // filledMapInfo returns a struct bpf_map_info as the kernel fills it for
-// want, with a hash pointer and size the decode must ignore.
+// want, with a hash pointer and size the decode must ignore: they are the
+// request's, which the kernel copies back.
 func filledMapInfo(want *MapInfo) []byte {
 	info := make([]byte, MapInfoSize)
 	for off, v := range map[int]uint32{
@@ -219,7 +214,7 @@ func TestDecodeMapInfo(t *testing.T) {
 			BtfVmlinuxID:          0x100d,
 			MapExtra:              0x200000000000000e,
 		}
-		if got := decodeMapInfo(filledMapInfo(want)); *got != *want {
+		if got := decodeMapInfo(filledMapInfo(want)); !reflect.DeepEqual(got, want) {
 			t.Errorf("decodeMapInfo = %+v, want %+v", got, want)
 		}
 	}
@@ -235,7 +230,7 @@ func TestDecodeMapInfoShorterKernel(t *testing.T) {
 	copy(info, full[:mapInfoOffBtfVmlinuxID])
 
 	want := MapInfo{Type: 1, ID: 7, KeySize: 4, ValueSize: 8, MaxEntries: 16, Name: "old", BtfValueTypeID: 3}
-	if got := decodeMapInfo(info); *got != want {
+	if got := decodeMapInfo(info); !reflect.DeepEqual(*got, want) {
 		t.Errorf("decodeMapInfo of a 5.10 answer = %+v, want %+v", got, want)
 	}
 }
