@@ -7,7 +7,9 @@ package btf
 
 // The signature hashes and equality checks of the dedup passes. A hash
 // covers the fields a check compares, except where noted, so equal types
-// share a hash; different types may collide, and the checks decide.
+// share a hash; different types may collide, and the checks decide. They
+// read each type's Info, which Dedup sets from the type's kind, kind flag
+// and vlen before the passes run.
 
 func hashCombine(h, value uint64) uint64 {
 	return h*31 + value
@@ -16,22 +18,22 @@ func hashCombine(h, value uint64) uint64 {
 // hashTypedef hashes the name and info of a typedef, not the type it names.
 func hashTypedef(t *Type) uint64 {
 	h := hashCombine(0, uint64(t.NameOff))
-	return hashCombine(h, uint64(infoWord(t)))
+	return hashCombine(h, uint64(t.Info))
 }
 
 // hashCommon hashes the name, info and size or referenced type ID.
 func hashCommon(t *Type) uint64 {
 	h := hashCombine(0, uint64(t.NameOff))
-	h = hashCombine(h, uint64(infoWord(t)))
+	h = hashCombine(h, uint64(t.Info))
 	return hashCombine(h, uint64(t.SizeOrType))
 }
 
 func equalCommon(t1, t2 *Type) bool {
-	return t1.NameOff == t2.NameOff && infoWord(t1) == infoWord(t2) && t1.SizeOrType == t2.SizeOrType
+	return t1.NameOff == t2.NameOff && t1.Info == t2.Info && t1.SizeOrType == t2.SizeOrType
 }
 
 func equalTypedef(t1, t2 *Type) bool {
-	return t1.NameOff == t2.NameOff && infoWord(t1) == infoWord(t2)
+	return t1.NameOff == t2.NameOff && t1.Info == t2.Info
 }
 
 // intDeclTagWord returns the word that follows the common type header of an
@@ -181,7 +183,7 @@ func equalFnproto(t1, t2 *Type) bool {
 // compatFnproto compares two function prototypes without their return and
 // parameter types.
 func compatFnproto(t1, t2 *Type) bool {
-	if t1.NameOff != t2.NameOff || infoWord(t1) != infoWord(t2) {
+	if t1.NameOff != t2.NameOff || t1.Info != t2.Info {
 		return false
 	}
 	for i := range t1.Params {

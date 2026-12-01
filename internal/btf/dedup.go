@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/btf.c
 // libbpf-source: src/hashmap.c
+// libbpf-source: src/hashmap.h
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: btf__dedup, btf_dedup_new, btf_dedup_free, btf_dedup_table_add, btf_dedup_hypot_map_add, btf_dedup_clear_hypot_map, btf_for_each_str_off, strs_dedup_remap_str_off, btf_dedup_strings, btf_dedup_compact_types, btf_dedup_remap_type_id, btf_dedup_remap_types, hashmap__append, hashmap_grow, hashmap__for_each_key_entry
+// libbpf-symbols: btf__dedup, btf_dedup_new, btf_dedup_free, btf_dedup_table_add, btf_dedup_hypot_map_add, btf_dedup_clear_hypot_map, btf_for_each_str_off, strs_dedup_remap_str_off, btf_dedup_strings, btf_dedup_compact_types, btf_dedup_remap_type_id, btf_dedup_remap_types, hashmap__append, hashmap_add_entry, hashmap_needs_to_grow, hashmap_grow, hashmap__for_each_key_entry, hash_bits
 
 package btf
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -80,6 +82,7 @@ func (s *Spec) Dedup(opts *DedupOpts) ([]uint32, error) {
 	if err := s.checkDedup(d.ext); err != nil {
 		return nil, fmt.Errorf("btf: dedup: %w", err)
 	}
+	d.setInfoWords()
 
 	steps := []struct {
 		name string
@@ -192,6 +195,7 @@ func newDedup(s *Spec, opts *DedupOpts) *dedup {
 	s.loadAll()
 	d := &dedup{
 		spec:  s,
+		table: newDedupTable(len(s.types)),
 		canon: make([]uint32, len(s.types)),
 		hypot: make([]uint32, len(s.types)),
 	}
@@ -210,6 +214,18 @@ func newDedup(s *Spec, opts *DedupOpts) *dedup {
 		d.hypot[id] = unprocessedID
 	}
 	return d
+}
+
+// setInfoWords sets each type's Info to the info word of its kind, kind
+// flag and vlen, which the hash and equality checks read, as libbpf's read
+// the info word of a record: a type changed through its *Type since it was
+// decoded or encoded may hold a stale one. No pass changes what the word
+// encodes, and the encode that ends Dedup writes the same word.
+func (d *dedup) setInfoWords() {
+	for id := range d.spec.types {
+		t := d.typ(uint32(id))
+		t.Info = infoWord(t)
+	}
 }
 
 // typ returns the type with id, which the caller has checked.
@@ -258,43 +274,87 @@ func (d *dedup) clearHypotMap() {
 	d.hypotList = d.hypotList[:0]
 }
 
-// dedupTable maps a type signature hash to the canonical candidates with
-// that hash. Iteration order matters, because the first matching candidate
-// wins: a new candidate goes first, and every time the table grows, each
-// hash's candidates reverse, as entries do when they move to the new buckets
-// of a chained hash table that inserts at the bucket head. size and capacity
-// track when it grows: from empty to 4 buckets, then doubling whenever one
-// more entry would fill more than three quarters of them.
+// dedupTable holds the canonical candidates of each type signature hash,
+// laid out as libbpf's hashmap with the identity hash: 2^bits buckets, each
+// a chain of entries, and every entry in one slice with the index of the
+// next entry of its bucket. Iteration order matters, because the first
+// matching candidate wins: a new entry goes to the head of its bucket, and
+// when the table grows, the entries of each bucket move, head first, to
+// the head of their new bucket, which reverses each hash's candidates. The
+// table grows from empty to 4 buckets, then doubles whenever one more entry
+// would fill more than three quarters of them.
 type dedupTable struct {
-	cands    map[uint64][]uint32
-	size     int
-	capacity int
+	buckets []int32
+	entries []dedupEntry
+	bits    uint
 }
 
-// candidates returns the canonical candidates for hash h in iteration order.
-func (tb *dedupTable) candidates(h uint64) []uint32 {
-	return tb.cands[h]
+// dedupEntry is one candidate of a dedupTable: its hash, its type ID and
+// the index of the next entry of its bucket, or noEntry.
+type dedupEntry struct {
+	hash uint64
+	id   uint32
+	next int32
+}
+
+// noEntry ends a bucket's chain of entries.
+const noEntry = -1
+
+// newDedupTable returns an empty table with room for n entries, so that
+// adding a candidate for each of n types does not grow the entry slice.
+func newDedupTable(n int) dedupTable {
+	return dedupTable{entries: make([]dedupEntry, 0, n)}
+}
+
+// hashBits returns the bucket of hash h in a table of 2^bits buckets: the
+// top bits of h times the 64-bit golden ratio constant, and 0 for bits 0,
+// as a Go shift by 64 gives.
+func hashBits(h uint64, bits uint) uint64 {
+	return (h * 11400714819323198485) >> (64 - bits)
+}
+
+// candidates returns the canonical candidates for hash h in iteration
+// order, for a range loop. The loop must not add to the table.
+func (tb *dedupTable) candidates(h uint64) func(yield func(id uint32) bool) {
+	return func(yield func(id uint32) bool) {
+		if len(tb.buckets) == 0 {
+			return
+		}
+		for i := tb.buckets[hashBits(h, tb.bits)]; i != noEntry; i = tb.entries[i].next {
+			if e := &tb.entries[i]; e.hash == h && !yield(e.id) {
+				return
+			}
+		}
+	}
 }
 
 // add makes id a canonical candidate for hash h.
 func (tb *dedupTable) add(h uint64, id uint32) {
-	if tb.capacity == 0 || (tb.size+1)*4/3 > tb.capacity {
+	if len(tb.buckets) == 0 || (len(tb.entries)+1)*4/3 > len(tb.buckets) {
 		tb.grow()
 	}
-	tb.cands[h] = append([]uint32{id}, tb.cands[h]...)
-	tb.size++
+	b := hashBits(h, tb.bits)
+	tb.entries = append(tb.entries, dedupEntry{hash: h, id: id, next: tb.buckets[b]})
+	tb.buckets[b] = int32(len(tb.entries) - 1)
 }
 
 func (tb *dedupTable) grow() {
-	if tb.cands == nil {
-		tb.cands = make(map[uint64][]uint32)
+	bits := max(tb.bits+1, 2)
+	buckets := make([]int32, 1<<bits)
+	for i := range buckets {
+		buckets[i] = noEntry
 	}
-	tb.capacity = max(4, tb.capacity*2)
-	for _, ids := range tb.cands {
-		for i, j := 0, len(ids)-1; i < j; i, j = i+1, j-1 {
-			ids[i], ids[j] = ids[j], ids[i]
+	for _, head := range tb.buckets {
+		for i := head; i != noEntry; {
+			e := &tb.entries[i]
+			next := e.next
+			b := hashBits(e.hash, bits)
+			e.next = buckets[b]
+			buckets[b] = i
+			i = next
 		}
 	}
+	tb.buckets, tb.bits = buckets, bits
 }
 
 // dedupStrings rebuilds the string table from the strings the types and the
@@ -306,7 +366,7 @@ func (d *dedup) dedupStrings() error {
 		return nil
 	}
 
-	set := newStrSet()
+	set := newStrSet(s.Strings)
 	remap := func(off *uint32) error {
 		if *off == 0 {
 			return nil
@@ -341,8 +401,14 @@ type strSet struct {
 	offs map[string]uint32
 }
 
-func newStrSet() *strSet {
-	return &strSet{data: []byte{0}, offs: map[string]uint32{"": 0}}
+// newStrSet returns a set that holds only the empty string, sized for a
+// table rebuilt from the table strs: the dedup keeps the strings the types
+// reference, which are usually some of the strings of strs, each once.
+func newStrSet(strs []byte) *strSet {
+	data := make([]byte, 1, max(len(strs), 1))
+	offs := make(map[string]uint32, bytes.Count(strs, []byte{0}))
+	offs[""] = 0
+	return &strSet{data: data, offs: offs}
 }
 
 // add returns the offset of str, appending it if it is new.

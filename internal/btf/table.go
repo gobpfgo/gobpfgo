@@ -96,40 +96,45 @@ func (s *Spec) typeAt(i int) *Type {
 		return t
 	}
 	t := new(Type)
-	s.decodeAt(i, t)
+	s.decodeAt(i, t, nil)
 	if !s.types[i].CompareAndSwap(nil, t) {
 		t = s.cached(i)
 	}
 	return t
 }
 
-// decodeAt decodes the type at index i into t and resolves its names.
-func (s *Spec) decodeAt(i int, t *Type) {
-	*t = decodeType(s.recordAt(i), s.idOf(i))
+// decodeAt decodes the type at index i into t, with its payload from
+// blocks, which may be nil, and resolves its names.
+func (s *Spec) decodeAt(i int, t *Type, blocks *payloadBlocks) {
+	*t = decodeType(s.recordAt(i), s.idOf(i), blocks)
 	t.rawOff = s.offs[i]
 	s.resolveNames(t)
 }
 
-// loadAll decodes every type typeAt has not decoded yet, in one block, for
-// the walks that read, change or rebuild every type.
+// loadAll decodes every type typeAt has not decoded yet, in one block with
+// their payloads in a few more, for the walks that read, change or rebuild
+// every type.
 func (s *Spec) loadAll() {
 	missing := 0
+	var count payloadCount
 	for i := range s.types {
 		if s.cached(i) == nil {
 			missing++
+			count.add(s.recordAt(i))
 		}
 	}
 	if missing == 0 {
 		return
 	}
 	block := make([]Type, missing)
+	blocks := newPayloadBlocks(count)
 	for i := range s.types {
 		if s.cached(i) != nil {
 			continue
 		}
 		t := &block[0]
 		block = block[1:]
-		s.decodeAt(i, t)
+		s.decodeAt(i, t, blocks)
 		s.types[i].CompareAndSwap(nil, t)
 	}
 }

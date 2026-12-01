@@ -9,8 +9,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"math/rand/v2"
 	"os"
 	"reflect"
+	"slices"
 	"syscall"
 	"testing"
 )
@@ -121,7 +123,7 @@ type specBuilder struct {
 }
 
 func newSpecBuilder() *specBuilder {
-	return &specBuilder{types: []Type{{Kind: KindVoid}}, strs: newStrSet()}
+	return &specBuilder{types: []Type{{Kind: KindVoid}}, strs: newStrSet(nil)}
 }
 
 // add appends t with its name offsets set and returns its ID.
@@ -480,18 +482,63 @@ func TestDedupTableOrder(t *testing.T) {
 	var tb dedupTable
 	tb.add(7, 1) // grows to 4 buckets
 	tb.add(7, 2)
-	if got := tb.candidates(7); !reflect.DeepEqual(got, []uint32{2, 1}) {
+	if got := tableCandidates(&tb, 7); !reflect.DeepEqual(got, []uint32{2, 1}) {
 		t.Fatalf("candidates = %v, want [2 1]", got)
 	}
 	tb.add(8, 3)
 	tb.add(9, 4) // grows to 8 buckets
-	if got := tb.candidates(7); !reflect.DeepEqual(got, []uint32{1, 2}) {
+	if got := tableCandidates(&tb, 7); !reflect.DeepEqual(got, []uint32{1, 2}) {
 		t.Fatalf("candidates after growing = %v, want [1 2]", got)
 	}
 	tb.add(7, 5)
-	if got := tb.candidates(7); !reflect.DeepEqual(got, []uint32{5, 1, 2}) || tb.capacity != 8 {
-		t.Fatalf("candidates = %v with %d buckets, want [5 1 2] with 8", got, tb.capacity)
+	if got := tableCandidates(&tb, 7); !reflect.DeepEqual(got, []uint32{5, 1, 2}) || len(tb.buckets) != 8 {
+		t.Fatalf("candidates = %v with %d buckets, want [5 1 2] with 8", got, len(tb.buckets))
 	}
+}
+
+// TestDedupTableModel adds candidates for a few hashes, which share buckets
+// while the table is small, and requires each hash's candidates after every
+// add to be in the order of a model that keeps one list a hash: a new
+// candidate first, and every list reversed when the table grows.
+func TestDedupTableModel(t *testing.T) {
+	rng := rand.New(rand.NewPCG(1, 2))
+	hashes := make([]uint64, 40)
+	for i := range hashes {
+		hashes[i] = rng.Uint64()
+	}
+
+	tb := newDedupTable(0)
+	model := make(map[uint64][]uint32)
+	capacity := 0
+	for id := uint32(1); id <= 3000; id++ {
+		if size := int(id - 1); capacity == 0 || (size+1)*4/3 > capacity {
+			capacity = max(4, capacity*2)
+			for _, ids := range model {
+				slices.Reverse(ids)
+			}
+		}
+		h := hashes[rng.IntN(len(hashes))]
+		model[h] = append([]uint32{id}, model[h]...)
+		tb.add(h, id)
+
+		for _, h := range hashes {
+			if got := tableCandidates(&tb, h); !slices.Equal(got, model[h]) {
+				t.Fatalf("after adding %d: candidates of %#x = %v, want %v", id, h, got, model[h])
+			}
+		}
+	}
+	if len(tb.buckets) != capacity {
+		t.Fatalf("%d buckets, want %d", len(tb.buckets), capacity)
+	}
+}
+
+// tableCandidates returns the candidates of hash h in iteration order.
+func tableCandidates(tb *dedupTable, h uint64) []uint32 {
+	var ids []uint32
+	for id := range tb.candidates(h) {
+		ids = append(ids, id)
+	}
+	return ids
 }
 
 func TestDedupErrors(t *testing.T) {

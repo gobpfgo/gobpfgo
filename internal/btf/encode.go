@@ -99,6 +99,16 @@ func AppendType(b []byte, t *Type, order binary.AppendByteOrder) []byte {
 	return b
 }
 
+// typeLen returns the length of the record AppendType writes for t: the
+// header and the payload of its kind, or its Raw bytes.
+func typeLen(t *Type) int {
+	if isRawKind(t.Kind) {
+		return recordHdrLen + len(t.Raw)
+	}
+	n, _, _ := payloadLen(t.Kind, int(vlenOf(t)))
+	return recordHdrLen + n
+}
+
 // infoWord returns the info word AppendType writes for t: the kind flag,
 // the kind and the vlen, as libbpf's btf_type_info builds it, with the
 // kind and the vlen cut to the bits BTF_INFO_KIND and BTF_INFO_VLEN read.

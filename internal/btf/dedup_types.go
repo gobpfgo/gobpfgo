@@ -41,7 +41,7 @@ func (d *dedup) dedupPrimType(id uint32) error {
 
 	case KindInt:
 		h = hashIntDeclTag(t)
-		for _, cand := range d.table.candidates(h) {
+		for cand := range d.table.candidates(h) {
 			if equalIntTag(t, d.typ(cand)) {
 				newID = cand
 				break
@@ -50,7 +50,7 @@ func (d *dedup) dedupPrimType(id uint32) error {
 
 	case KindEnum, KindEnum64:
 		h = hashEnum(t)
-		for _, cand := range d.table.candidates(h) {
+		for cand := range d.table.candidates(h) {
 			c := d.typ(cand)
 			if equalEnum(t, c) {
 				newID = cand
@@ -68,7 +68,7 @@ func (d *dedup) dedupPrimType(id uint32) error {
 
 	case KindFwd, KindFloat:
 		h = hashCommon(t)
-		for _, cand := range d.table.candidates(h) {
+		for cand := range d.table.candidates(h) {
 			if equalCommon(t, d.typ(cand)) {
 				newID = cand
 				break
@@ -77,7 +77,7 @@ func (d *dedup) dedupPrimType(id uint32) error {
 
 	case KindLocParam:
 		h = hashLocParam(t)
-		for _, cand := range d.table.candidates(h) {
+		for cand := range d.table.candidates(h) {
 			if equalLocParam(t, d.typ(cand)) {
 				newID = cand
 				break
@@ -120,7 +120,7 @@ func (d *dedup) dedupStructType(id uint32) error {
 
 	h := hashByKind(t)
 	newID := id
-	for _, cand := range d.table.candidates(h) {
+	for cand := range d.table.candidates(h) {
 		// A hash collision can offer a forward declaration; comparing it
 		// as equivalent could map a struct and its declaration onto each
 		// other.
@@ -196,7 +196,7 @@ func (d *dedup) isEquiv(candID, canonID uint32) (bool, error) {
 	case KindFwd, KindFloat:
 		return equalCommon(cand, canon), nil
 	case KindConst, KindVolatile, KindRestrict, KindPtr, KindTypedef, KindFunc, KindTypeTag:
-		if infoWord(cand) != infoWord(canon) {
+		if cand.Info != canon.Info {
 			return false, nil
 		}
 		return d.isEquiv(cand.SizeOrType, canon.SizeOrType)
@@ -276,7 +276,7 @@ func (d *dedup) identicalTypes(id1, id2 uint32, depth int) bool {
 		case KindFwd, KindFloat:
 			return equalCommon(t1, t2)
 		case KindConst, KindVolatile, KindRestrict, KindPtr, KindTypedef, KindFunc, KindTypeTag:
-			if infoWord(t1) != infoWord(t2) || t1.NameOff != t2.NameOff {
+			if t1.Info != t2.Info || t1.NameOff != t2.NameOff {
 				return false
 			}
 			id1, id2 = t1.SizeOrType, t2.SizeOrType
@@ -397,35 +397,33 @@ func (d *dedup) dedupRefType(id uint32) (uint32, error) {
 	t := d.typ(id)
 	d.canon[id] = inProgressID
 
-	var ids []*uint32
 	var hash func(*Type) uint64
 	var equal func(t1, t2 *Type) bool
 	switch t.Kind {
 	case KindConst, KindVolatile, KindRestrict, KindPtr, KindFunc, KindTypeTag:
-		ids, hash, equal = []*uint32{&t.SizeOrType}, hashCommon, equalCommon
+		hash, equal = hashCommon, equalCommon
 	case KindDeclTag:
-		ids, hash, equal = []*uint32{&t.SizeOrType}, hashIntDeclTag, equalIntTag
+		hash, equal = hashIntDeclTag, equalIntTag
 	case KindArray:
-		ids, hash, equal = []*uint32{&t.Array.Type, &t.Array.IndexType}, hashArray, equalArray
+		hash, equal = hashArray, equalArray
 	case KindFuncProto:
-		ids, hash, equal = protoTypeRefs(t), hashFnproto, equalFnproto
+		hash, equal = hashFnproto, equalFnproto
 	case KindLocProto:
-		ids, hash, equal = locProtoRefs(t), hashLocProto, equalLocProto
+		hash, equal = hashLocProto, equalLocProto
 	default:
 		return 0, fmt.Errorf("%w: type %d has unexpected kind %v", syscall.EINVAL, id, t.Kind)
 	}
 
-	for _, ref := range ids {
-		canonRef, err := d.dedupRefType(*ref)
-		if err != nil {
-			return 0, err
-		}
-		*ref = canonRef
+	// For these kinds VisitTypeIDs gives the referenced types in libbpf's
+	// order: an array's element type before its index type, and a
+	// prototype's return type before its parameters.
+	if err := t.VisitTypeIDs(d.dedupRef); err != nil {
+		return 0, err
 	}
 
 	h := hash(t)
 	newID := id
-	for _, cand := range d.table.candidates(h) {
+	for cand := range d.table.candidates(h) {
 		if equal(t, d.typ(cand)) {
 			newID = cand
 			break
@@ -439,22 +437,13 @@ func (d *dedup) dedupRefType(id uint32) (uint32, error) {
 	return newID, nil
 }
 
-// locProtoRefs returns pointers to the LOC_PARAM type IDs of a LOC_PROTO.
-func locProtoRefs(t *Type) []*uint32 {
-	refs := make([]*uint32, len(t.LocProto))
-	for i := range t.LocProto {
-		refs[i] = &t.LocProto[i]
+// dedupRef rewrites the type ID at ref, which a reference type refers to,
+// to the canonical ID of that type.
+func (d *dedup) dedupRef(ref *uint32) error {
+	canonRef, err := d.dedupRefType(*ref)
+	if err != nil {
+		return err
 	}
-	return refs
-}
-
-// protoTypeRefs returns pointers to the return type and then the parameter
-// types of a function prototype.
-func protoTypeRefs(t *Type) []*uint32 {
-	refs := make([]*uint32, 0, len(t.Params)+1)
-	refs = append(refs, &t.SizeOrType)
-	for i := range t.Params {
-		refs = append(refs, &t.Params[i].Type)
-	}
-	return refs
+	*ref = canonRef
+	return nil
 }
