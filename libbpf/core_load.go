@@ -10,7 +10,9 @@ package libbpf
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -68,10 +70,15 @@ func hasCoreRelos(ext *btf.ExtSpec) bool {
 	return false
 }
 
-// loadKernelBTF reads and parses the running kernel's vmlinux BTF.
+// loadKernelBTF reads and parses the running kernel's vmlinux BTF. A kernel
+// without the file prints libbpf's warning, as warnVmlinuxBTFMissing
+// describes, and returns the read's error.
 func loadKernelBTF() (*btf.Spec, error) {
 	data, err := os.ReadFile(vmlinuxBTFPath)
 	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			warnVmlinuxBTFMissing()
+		}
 		return nil, fmt.Errorf("read kernel BTF: %w", err)
 	}
 	kernel, err := btf.Parse(data, binary.NativeEndian)

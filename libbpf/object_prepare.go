@@ -77,7 +77,11 @@ const kernelLogSize = math.MaxUint32 >> 8
 // gets a copy in which every decl tag is a one-byte integer type, so the
 // type ids do not change; the object BTF keeps its decl tags. The BTF load
 // writes its log as BpfObjectOpenOpts.KernelLogBuf and KernelLogLevel
-// describe. It then creates the maps with their BTF type ids, each on the
+// describe. An object opened without BTF skips the static linkage fixup and
+// the BTF load, and its maps and programs are created without BTF type ids
+// and without function or line records, as are those of an object whose
+// BTF the kernel refuses, unless a struct_ops section makes that a failure.
+// It then creates the maps with their BTF type ids, each on the
 // number of the placeholder descriptor the open gave it, so BpfMapFD
 // returns the same number the open reserved, and skips a map whose
 // autocreate flag is clear, which keeps the placeholder. It writes the
@@ -295,9 +299,6 @@ func BpfObjectLoad(obj *BpfObject) error {
 // loaded, so it can be neither prepared nor loaded again, and returns the
 // error with op, as callerOp describes.
 func objectPrepare(obj *BpfObject, op string) error {
-	if obj.btf == nil {
-		return &Error{Op: op, Errno: unix.EINVAL, Log: "object has no BTF"}
-	}
 	obj.state = objPrepared
 	if err := prepareObject(obj); err != nil {
 		unpinLoadPins(obj)
@@ -351,30 +352,9 @@ func prepareObject(obj *BpfObject) error {
 	if err != nil {
 		return err
 	}
-	if err := markBtfStatic(obj); err != nil {
-		return &Error{Op: "bpf_object__load", Errno: unix.EINVAL, Log: err.Error()}
+	if err := sanitizeAndLoadBTF(obj); err != nil {
+		return err
 	}
-	kernBTF, err := sanitizeBTF(obj.btf, kernelBTFFeatures())
-	if err != nil {
-		return &Error{Op: "bpf_object__load", Errno: errnoFromError(err), Log: err.Error()}
-	}
-	if obj.btfFD, err = loadObjectBTF(obj, kernBTF); err != nil {
-		// bpf_object__sanitize_and_load_btf: a kernel that refuses the
-		// object's BTF carries on without it, unless a struct_ops map
-		// needs the BTF to find its kernel value type.
-		if objectHasStructOps(obj) {
-			return &Error{
-				Op:    "bpf_object__sanitize_and_load_btf",
-				Errno: errnoFromError(err),
-				Log: fmt.Sprintf("Error loading .BTF into kernel: %s. BTF is mandatory, can't proceed.",
-					libbpfErrstr(errnoFromError(err))),
-			}
-		}
-		prInfo("Error loading .BTF into kernel: %s. BTF is optional, ignoring.\n",
-			libbpfErrstr(errnoFromError(err)))
-		obj.btfFD = -1
-	}
-
 	if err := createMaps(obj, obj.btfFD, featPercpuData.supported); err != nil {
 		return err
 	}

@@ -104,13 +104,15 @@ func progNeedsVmlinuxBTF(p *BpfProgram) bool {
 
 // forceVmlinuxBTF gives obj the running kernel's BTF unless it has it. The
 // BTF is the process-wide parse of vmlinuxBTF, which is read-only. A kernel
-// without /sys/kernel/btf/vmlinux returns ESRCH; the vmlinux image fallbacks
-// are not searched.
+// without /sys/kernel/btf/vmlinux prints libbpf's warning, as
+// warnVmlinuxBTFMissing describes, and returns ESRCH with that text in the
+// log; the vmlinux image fallbacks are not searched.
 func forceVmlinuxBTF(obj *BpfObject) error {
 	if obj.btfVmlinux != nil {
 		return nil
 	}
 	if _, err := os.Stat(vmlinuxBTFPath); err != nil {
+		warnVmlinuxBTFMissing()
 		return &Error{
 			Op:    "bpf_object__load_vmlinux_btf",
 			Errno: unix.ESRCH,
@@ -123,6 +125,15 @@ func forceVmlinuxBTF(obj *BpfObject) error {
 	}
 	obj.btfVmlinux = spec
 	return nil
+}
+
+// warnVmlinuxBTFMissing prints libbpf's warning for a kernel without BTF at
+// its sysfs path, which btf__load_vmlinux_btf prints before it searches the
+// vmlinux images on disk. The port does not search them, so its caller fails
+// next; libbpf's "failed to find valid kernel BTF", which ends that search,
+// is not printed.
+func warnVmlinuxBTFMissing() {
+	prWarn("kernel BTF is missing at '%s', was CONFIG_DEBUG_INFO_BTF enabled?\n", vmlinuxBTFPath)
 }
 
 // btfModAllowed reports whether the module name is in allow, the object's

@@ -325,7 +325,8 @@ func (sec btfSections) layout(data []byte) []byte {
 
 // parseHeader decodes and checks the BTF header of data and returns it with
 // the bounds of the type, layout and string sections. The layout fields are
-// read from a header of 32 bytes or more.
+// read from a header of 32 bytes or more. The version and flags are kept but
+// not checked, as libbpf's btf_parse_hdr does not check them.
 func parseHeader(data []byte, order binary.ByteOrder) (Header, btfSections, error) {
 	if len(data) < minHdrLen {
 		return Header{}, btfSections{}, fmt.Errorf("btf: header too short: %d bytes: %w", len(data), syscall.EINVAL)
@@ -342,9 +343,6 @@ func parseHeader(data []byte, order binary.ByteOrder) (Header, btfSections, erro
 	}
 	if hdr.Magic != 0xeb9f {
 		return Header{}, btfSections{}, fmt.Errorf("btf: bad magic 0x%x", hdr.Magic)
-	}
-	if hdr.Version != 1 {
-		return Header{}, btfSections{}, fmt.Errorf("btf: unsupported version %d", hdr.Version)
 	}
 	if hdr.HdrLen < minHdrLen || uint64(hdr.HdrLen) > uint64(len(data)) {
 		return Header{}, btfSections{}, fmt.Errorf("btf: bad header length %d: %w", hdr.HdrLen, syscall.EINVAL)
