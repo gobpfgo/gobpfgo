@@ -515,7 +515,7 @@ func checkLinkFdinfo(t *testing.T, link *BpfLink, prog *BpfProgram, linkType str
 	if got := info["link_type"]; got != linkType {
 		t.Errorf("link_type = %q, want %q", got, linkType)
 	}
-	if got, id := info["prog_id"], strconv.FormatUint(uint64(prog.id), 10); got != id {
+	if got, id := info["prog_id"], strconv.FormatUint(uint64(progIDOf(prog.fd)), 10); got != id {
 		t.Errorf("prog_id = %q, want %s", got, id)
 	}
 	for key, value := range want {

@@ -203,7 +203,9 @@ type BpfObjectOpenOpts struct {
 	// the load's own starts at 16 MiB and doubles until the log fits.
 	KernelLogLevel uint32
 
-	// BpfTokenPath is the BPF filesystem path used to derive a token.
+	// BpfTokenPath is not read. The load creates no BPF token, from this
+	// BPF filesystem path or any other, and sends none with its probes,
+	// BTF, maps and programs.
 	BpfTokenPath *string
 
 	// BtfModuleAllowlist names the kernel modules whose BTF the load may

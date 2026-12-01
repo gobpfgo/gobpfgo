@@ -7,11 +7,17 @@ CPPFLAGS += -I$(LIBBPF)/include/uapi -I$(LIBBPF)/include
 
 BUILD := build
 ORACLE := $(BUILD)/oracle
+TRANSCRIPT := $(BUILD)/transcript
 ORACLE_SRCS := main.c json.c oracle.c layout.c attr.c open.c load.c attach.c dump.c dump_data.c ringbuf.c perfbuf.c probe.c linker.c dedup.c core.c linfo.c zip.c usdt.c usdt_notes.c kconfig.c subprog.c sanitize.c sec.c struct_ops.c placeholder.c btf_custom.c arena.c user_ringbuf.c btf_parse.c map_in_map.c live_data.c map_attrs.c prepare.c clone.c map_calls.c struct_ops_attach.c prog_handlers.c
 ORACLE_HDRS := json.h oracle.h usdt_notes.h
 LIBBPF_SRC := $(BUILD)/libbpf/src
 LIBBPF_OBJ := $(BUILD)/libbpf-obj
 LIBBPF_A := $(LIBBPF_OBJ)/libbpf.a
+
+# The include path and libraries of a binary linked against the pinned
+# libbpf built under $(BUILD).
+LINK_CPPFLAGS = $(CPPFLAGS) -I$(LIBBPF_SRC) -I$(BUILD)/libbpf/include/uapi -I$(BUILD)/libbpf/include
+LINK_LIBS = $(LIBBPF_A) $(shell pkg-config --libs libelf zlib)
 
 # The objects whose .BTF and .BTF.ext the dedup scenario deduplicates.
 DEDUP_OBJECTS := $(addprefix ../testdata/progs/,kprobe.bpf.o dump.bpf.o core.bpf.o core_kernel.bpf.o global_data.bpf.o kconfig_types.bpf.o link_a.bpf.o link_b.bpf.o link_text_a.bpf.o link_text_b.bpf.o ringbuf.bpf.o usdt_attach.bpf.o)
@@ -28,9 +34,9 @@ SANITIZE_OBJECTS := $(addprefix ../testdata/progs/,kprobe.bpf.o global_data.bpf.
 # the \n escapes into lines.
 LINKER_KCONFIG := CONFIG_TEST=42\nCONFIG_GOBPFGO_LINKED=1234567890123\n
 
-.PHONY: all fixtures sec-fixture struct-ops-fixture placeholder-fixture btf-custom-fixture arena-fixture user-ringbuf-fixture map-in-map-fixture live-data-fixture map-attrs-fixture prepare-fixture clone-fixture map-calls-fixture struct-ops-attach-fixture prog-handlers-fixture load-fixture attach-fixture ringbuf-fixture perfbuf-fixture probe-fixture linker-fixture usdt-fixture subprog-fixture clean
+.PHONY: all transcript fixtures sec-fixture struct-ops-fixture placeholder-fixture btf-custom-fixture arena-fixture user-ringbuf-fixture map-in-map-fixture live-data-fixture map-attrs-fixture prepare-fixture clone-fixture map-calls-fixture struct-ops-attach-fixture prog-handlers-fixture load-fixture attach-fixture ringbuf-fixture perfbuf-fixture probe-fixture linker-fixture usdt-fixture subprog-fixture clean
 
-all: $(ORACLE)
+all: $(ORACLE) $(TRANSCRIPT)
 
 $(LIBBPF_A): | $(BUILD)
 	@test -f $(LIBBPF)/src/libbpf.c || { \
@@ -44,10 +50,16 @@ $(LIBBPF_A): | $(BUILD)
 	$(MAKE) -C $(LIBBPF_SRC) OBJDIR=$(abspath $(LIBBPF_OBJ)) BUILD_STATIC_ONLY=y
 
 $(ORACLE): $(ORACLE_SRCS) $(ORACLE_HDRS) $(LIBBPF_A)
-	$(CC) $(CPPFLAGS) -I$(LIBBPF_SRC) -I$(BUILD)/libbpf/include/uapi \
-		-I$(BUILD)/libbpf/include \
-		$(CFLAGS) -o $@ $(ORACLE_SRCS) $(LIBBPF_A) \
-		$(shell pkg-config --libs libelf zlib)
+	$(CC) $(LINK_CPPFLAGS) $(CFLAGS) -o $@ $(ORACLE_SRCS) $(LINK_LIBS)
+
+# The transcript harness opens and loads one object with libbpf and exits.
+# The libbpf package's root TestLoadTranscript runs it under strace and
+# compares its bpf() calls with the port's; it is a binary of its own, so
+# that those calls are the load's alone.
+transcript: $(TRANSCRIPT)
+
+$(TRANSCRIPT): transcript.c $(LIBBPF_A)
+	$(CC) $(LINK_CPPFLAGS) $(CFLAGS) -o $@ transcript.c $(LINK_LIBS)
 
 $(BUILD):
 	mkdir -p $@

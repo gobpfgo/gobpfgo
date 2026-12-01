@@ -1,6 +1,6 @@
 # Oracle
 
-The C harness that produces the golden files under `testdata/oracle/`. It is one binary with the subcommands below and links the pinned libbpf for the `open`, `load`, `attach`, `core`, `core-reloc`, `core-match`, `ringbuf`, `perfbuf`, `probe`, `linker`, `dedup`, `linfo`, `zip`, `usdt`, `kconfig`, `subprog`, `sanitize`, `sec` and `btf-parse` scenarios. Tests consume the checked-in JSON and never build this directory.
+The C harness that produces the golden files under `testdata/oracle/`. It is one binary with the subcommands below and links the pinned libbpf for the `open`, `load`, `attach`, `core`, `core-reloc`, `core-match`, `ringbuf`, `perfbuf`, `probe`, `linker`, `dedup`, `linfo`, `zip`, `usdt`, `kconfig`, `subprog`, `sanitize`, `sec` and `btf-parse` scenarios. Tests consume the checked-in JSON and never build this directory. The one exception is the root `TestLoadTranscript` of the `libbpf` package, which runs `build/transcript` under strace when it exists and skips otherwise.
 
 ## Scenarios
 
@@ -40,6 +40,7 @@ The C harness that produces the golden files under `testdata/oracle/`. It is one
 - `oracle.c` and `oracle.h` hold the shared metadata, the UAPI field block and the capture of libbpf's first warning.
 - `layout.c`, `attr.c`, `open.c`, `load.c`, `attach.c`, `dump.c`, `dump_data.c`, `core.c`, `ringbuf.c`, `perfbuf.c`, `probe.c`, `linker.c`, `dedup.c`, `linfo.c`, `zip.c`, `usdt.c`, `kconfig.c`, `subprog.c`, `sanitize.c`, `sec.c`, `arena.c`, `user_ringbuf.c`, `btf_parse.c` and `struct_ops_attach.c` are the scenarios. `usdt_notes.c` and `usdt_notes.h` build the crafted ELF images of the `usdt` scenario.
 - `main.c` dispatches the subcommands.
+- `transcript.c` is a separate binary, `build/transcript`, which `make -C oracle` and `make -C oracle transcript` build: it opens one object with libbpf's default options, loads it, closes it and prints nothing unless a step fails, so that strace records the load's `bpf()` calls and nothing else. `TestLoadTranscript` compares those calls for `kprobe.bpf.o` with the port's.
 
 ## Regenerate
 

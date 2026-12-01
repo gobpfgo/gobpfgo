@@ -18,6 +18,7 @@ C_SRCS := bench/bench.c oracle/main.c oracle/json.c oracle/oracle.c oracle/layou
 	oracle/arena.c oracle/user_ringbuf.c oracle/btf_parse.c oracle/map_in_map.c \
 	oracle/live_data.c oracle/map_attrs.c oracle/prepare.c oracle/clone.c \
 	oracle/map_calls.c oracle/struct_ops_attach.c oracle/prog_handlers.c \
+	oracle/transcript.c \
 	testdata/progs/kprobe.bpf.c testdata/progs/core.bpf.c \
 	testdata/progs/core_kernel.bpf.c testdata/progs/core_missing.bpf.c \
 	testdata/progs/core_module.bpf.c testdata/progs/core_module_target.bpf.c \

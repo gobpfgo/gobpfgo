@@ -301,8 +301,8 @@ func TestBpfObjectLoad(t *testing.T) {
 		t.Fatalf("map BTF ids = %d/%d, want %d/%d",
 			mi.BtfKeyTypeID, mi.BtfValueTypeID, wantMap.BtfKeyTypeID, wantMap.BtfValueTypeID)
 	}
-	if mi.ID == 0 || m.id != mi.ID {
-		t.Fatalf("map id = %d, info id = %d", m.id, mi.ID)
+	if mi.ID == 0 {
+		t.Fatal("map id = 0")
 	}
 
 	p := BpfObjectNextProgram(obj, nil)
@@ -336,9 +336,8 @@ func TestBpfObjectLoad(t *testing.T) {
 	if pi.JitedProgLen == 0 {
 		t.Fatal("jited length = 0")
 	}
-	if pi.ID == 0 || p.id != pi.ID || p.xlatedInsnCnt != int(pi.XlatedProgLen/8) || p.jitedLen != pi.JitedProgLen {
-		t.Fatalf("program id/lengths = %d/%d/%d, info = %d/%d/%d",
-			p.id, p.xlatedInsnCnt, p.jitedLen, pi.ID, pi.XlatedProgLen/8, pi.JitedProgLen)
+	if pi.ID == 0 {
+		t.Fatal("program id = 0")
 	}
 
 	if err := BpfObjectLoad(obj); err == nil {

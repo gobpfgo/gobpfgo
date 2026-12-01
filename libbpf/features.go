@@ -323,17 +323,20 @@ func uprobeMultiProbeFails(progFD int, pid uint32, want unix.Errno) bool {
 }
 
 // kernelBTFFeatures returns the BTF features of the running kernel that
-// the load's BTF sanitizer depends on, probing each on first use.
+// the load's BTF sanitizer depends on, probing each on first use. The
+// elements are evaluated in order, so the features are asked for, and the
+// missing ones probed, in libbpf's order, which the load transcript test
+// compares.
 func kernelBTFFeatures() btf.KernelFeatures {
 	return btf.KernelFeatures{
+		GlobalFunc:   featBtfGlobalFunc.supported(),
+		Datasec:      featBtfDatasec.supported(),
+		Float:        featBtfFloat.supported(),
+		Func:         featBtfFunc.supported(),
 		DeclTag:      featBtfDeclTag.supported(),
 		TypeTag:      featBtfTypeTag.supported(),
 		Enum64:       featBtfEnum64.supported(),
 		QmarkDatasec: featBtfQmarkDatasec.supported(),
-		Float:        featBtfFloat.supported(),
-		Func:         featBtfFunc.supported(),
-		Datasec:      featBtfDatasec.supported(),
-		GlobalFunc:   featBtfGlobalFunc.supported(),
 		Layout:       featBtfLayout.supported(),
 	}
 }

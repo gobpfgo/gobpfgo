@@ -453,7 +453,7 @@ func kernelStructOpsValue(t *testing.T, obj *BpfObject, m *BpfMap) ([]structOpsS
 // structOpsSlotOf names the program whose id or descriptor value is.
 func structOpsSlotOf(obj *BpfObject, member string, value uint64) structOpsSlot {
 	for _, p := range obj.programs {
-		if p.fd >= 0 && uint64(p.id) == value {
+		if p.fd >= 0 && uint64(progIDOf(p.fd)) == value {
 			return structOpsSlot{Member: member, Prog: p.name, As: "id"}
 		}
 		if p.fd >= 0 && uint64(p.fd) == value {

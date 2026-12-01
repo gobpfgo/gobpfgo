@@ -26,6 +26,9 @@ func TestMain(m *testing.M) {
 	if addr := os.Getenv(connectHelperEnv); addr != "" {
 		os.Exit(connectHelper(addr))
 	}
+	if path := os.Getenv(transcriptChildEnv); path != "" {
+		os.Exit(transcriptChild(path))
+	}
 	os.Exit(m.Run())
 }
 
