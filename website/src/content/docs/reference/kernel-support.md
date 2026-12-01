@@ -29,8 +29,8 @@ Read the versions below with four rules in mind:
 ## Tested kernels
 
 The root suite, which loads and attaches, and the unprivileged suite run on
-six kernels. On 2026-11-30 both passed on all six at
-[`80fd5fb`](https://github.com/gobpfgo/gobpfgo/commit/80fd5fba28c6fe74326791379162009dffaa9d08).
+six kernels. On 2026-12-01 both passed on all six at
+[`d6cd71f`](https://github.com/gobpfgo/gobpfgo/commit/d6cd71f1998522f763fbaf6d044a025893bdd83f).
 
 | Arch | Kernel | Distribution | Role |
 |---|---|---|---|
@@ -124,6 +124,10 @@ per-CPU global data, tracing multi, callx and cgroup struct_ops.
   Opening objects, linking, dedup and dumps need no privilege. The
   [production chapter](/guide/production/#privileges) covers the
   files a tool also reads.
+- **Locked memory:** kernels before 5.11 charge BPF maps and programs to
+  `RLIMIT_MEMLOCK`, which gobpfgo does not raise as libbpf does. On 5.10,
+  raise it before loading, for example with `unix.Setrlimit`, or a large
+  load fails with `EPERM` ([differences](/reference/differences/)).
 
 [Install](/start/install/#check-your-kernel) shows the commands that
 check a kernel before the tutorial.

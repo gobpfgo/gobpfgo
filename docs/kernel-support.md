@@ -79,8 +79,8 @@ it on amd64 and on arm64, and the kernels the test suites run on.
 
 ## Tested kernels
 
-The root and unprivileged suites run on six kernels. On 2026-11-29 both passed
-on all six at [`80fd5fb`](https://github.com/gobpfgo/gobpfgo/commit/80fd5fba28c6fe74326791379162009dffaa9d08).
+The root and unprivileged suites run on six kernels. On 2026-12-01 both passed
+on all six at [`d6cd71f`](https://github.com/gobpfgo/gobpfgo/commit/d6cd71f1998522f763fbaf6d044a025893bdd83f).
 
 | Arch | Kernel | Distribution | Notes |
 |---|---|---|---|
@@ -118,6 +118,10 @@ pull request.
 - **Permissions:** loading and attaching need root, or `CAP_BPF` plus
   `CAP_PERFMON` for tracing programs and `CAP_NET_ADMIN` for network ones.
   Opening objects, linking, dedup and dumps need no privileges.
+- **Locked memory:** kernels before 5.11 charge BPF maps and programs to
+  `RLIMIT_MEMLOCK`, which gobpfgo does not raise as libbpf does. On 5.10,
+  raise it before loading, or a large load fails with `EPERM`
+  ([differences](differences.md#not-supported)).
 
 ## Not supported
 
@@ -127,6 +131,9 @@ pull request.
   port; both are rejected explicitly.
 - Arena placement at a caller-chosen `map_extra` address, which needs
   `unsafe`; arena globals use the kernel-chosen mapping.
+- Not ported yet: BPF tokens, the `RLIMIT_MEMLOCK` raise before a load, the
+  search for a vmlinux image on disk when `/sys/kernel/btf/vmlinux` is
+  missing, and BTF files in 32-bit ELF.
 
 Other differences from libbpf, intentional or gaps being closed, are listed in
 [Differences from libbpf](differences.md).
