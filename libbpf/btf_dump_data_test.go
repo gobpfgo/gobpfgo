@@ -211,6 +211,50 @@ func TestBtfDumpBadReference(t *testing.T) {
 	}
 }
 
+// TestBtfDumpPastTableReport requires the dumper to mark every reference it
+// can and to report the last one past the table that it marks. The C library
+// marks an array's index type before its element type, so of an array's two
+// the element type is reported.
+func TestBtfDumpPastTableReport(t *testing.T) {
+	strs, off := btfStrTab("s", "p", "q")
+	for _, tt := range []struct {
+		name  string
+		types []btf.Type
+		want  string
+	}{
+		{"two members", []btf.Type{
+			{Kind: btf.KindVoid},
+			{ID: 1, NameOff: off["s"], Kind: btf.KindStruct, SizeOrType: 8, Members: []btf.Member{
+				{NameOff: off["p"], Type: 77},
+				{NameOff: off["q"], Type: 88, Offset: 32},
+			}},
+		}, "type [1] refers to type [88] past the table"},
+		{"array element and index", []btf.Type{
+			{Kind: btf.KindVoid},
+			{ID: 1, Kind: btf.KindArray, Array: &btf.Array{Type: 99, IndexType: 98, Nelems: 1}},
+		}, "type [1] refers to type [99] past the table"},
+		{"array index", []btf.Type{
+			{Kind: btf.KindVoid},
+			{ID: 1, Kind: btf.KindArray, Array: &btf.Array{Type: 0, IndexType: 98, Nelems: 1}},
+		}, "type [1] refers to type [98] past the table"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			table := &Btf{spec: newTestSpec(t, tt.types, strs)}
+			dump, err := BtfDumpNew(table, func(string, ...any) {}, nil)
+			if err != nil {
+				t.Fatalf("BtfDumpNew: %v", err)
+			}
+			defer BtfDumpFree(dump)
+
+			var dumpErr *Error
+			err = BtfDumpDumpType(dump, 1)
+			if !errors.As(err, &dumpErr) || dumpErr.Errno != unix.EINVAL || !strings.HasSuffix(dumpErr.Log, tt.want) {
+				t.Fatalf("BtfDumpDumpType = %v, want EINVAL ending in %q", err, tt.want)
+			}
+		})
+	}
+}
+
 // checkDumpRefused requires every dumper call on type 1 of table to fail
 // with EINVAL and print nothing.
 func checkDumpRefused(t *testing.T, table *Btf) {
