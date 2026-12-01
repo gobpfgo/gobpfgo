@@ -249,7 +249,7 @@ type BpfObjectOpenOpts struct {
 	// exactly the modules it names, matched against the module name in
 	// full. The open copies it, keeping nil and empty apart, so a later
 	// change to the caller's slice does not affect the load. As in libbpf,
-	// an empty name matches no module and a repeated name changes nothing.
+	// an empty name or a repeated name fails the open with EINVAL.
 	// BtfCustomPath, when set, replaces the CO-RE targets, module BTF
 	// included, whatever the list holds.
 	BtfModuleAllowlist []string
@@ -393,6 +393,16 @@ func validateOpenOpts(opts *BpfObjectOpenOpts) (*string, error) {
 		if opts.KernelLogSize > math.MaxUint32 || (opts.KernelLogSize != 0 && opts.KernelLogBuf == nil) ||
 			opts.KernelLogSize > uintptr(len(opts.KernelLogBuf)) {
 			return nil, &Error{Op: "bpf_object__open", Errno: unix.EINVAL, Log: "invalid kernel log buffer or size"}
+		}
+		seen := make(map[string]struct{}, len(opts.BtfModuleAllowlist))
+		for _, name := range opts.BtfModuleAllowlist {
+			if name == "" {
+				return nil, &Error{Op: "bpf_object__open", Errno: unix.EINVAL}
+			}
+			if _, dup := seen[name]; dup {
+				return nil, &Error{Op: "bpf_object__open", Errno: unix.EINVAL}
+			}
+			seen[name] = struct{}{}
 		}
 	}
 	tokenPath := openTokenPath(opts)

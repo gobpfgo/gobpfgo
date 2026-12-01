@@ -520,6 +520,8 @@ modules it reads:
 - **a list** allows exactly the modules it names, matched against the full
   module name.
 
+An empty name or a repeated name fails the open with `EINVAL`, as in libbpf.
+
 In this version, an object with CO-RE relocations makes the loader read and
 parse the BTF of every module the list allows, at every load. On 6.18, with
 131 modules that have BTF, the median load of the [CO-RE
