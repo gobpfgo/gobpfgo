@@ -167,7 +167,7 @@ func findReloCore(obj *BpfObject, code *progCode, insnIdx int) (btf.CoreRelo, bo
 	if obj == nil || code == nil || obj.btf == nil || obj.elf == nil || len(obj.elf.BTFExt) == 0 {
 		return btf.CoreRelo{}, false
 	}
-	ext, err := btf.ParseExt(obj.elf.BTFExt, obj.btf, obj.elf.ByteOrder)
+	ext, err := btf.ParseExt(obj.elf.BTFExt, obj.btf)
 	if err != nil {
 		return btf.CoreRelo{}, false
 	}

@@ -56,7 +56,7 @@ func coreMatchObject(t *testing.T, name string) (*elf.Object, *btf.Spec, *btf.Ex
 	}
 	var ext *btf.ExtSpec
 	if len(o.BTFExt) > 0 {
-		if ext, err = btf.ParseExt(o.BTFExt, spec, o.ByteOrder); err != nil {
+		if ext, err = btf.ParseExt(o.BTFExt, spec); err != nil {
 			t.Fatalf("parse %s BTF.ext: %v", name, err)
 		}
 	}

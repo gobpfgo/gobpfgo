@@ -27,9 +27,10 @@ const (
 
 // DedupOpts are the options of Dedup.
 type DedupOpts struct {
-	// Ext is the .BTF.ext section that goes with the spec, or nil, in the
-	// spec's byte order. Dedup keeps the strings it references and
-	// rewrites its type IDs and string offsets in place.
+	// Ext is the .BTF.ext section that goes with the spec, or nil, in
+	// either byte order, which its magic gives, as libbpf's btf_ext__new
+	// reads it. Dedup keeps the strings it references and rewrites its
+	// type IDs and string offsets in place, in that byte order.
 	Ext []byte
 }
 
@@ -159,7 +160,7 @@ func (s *Spec) checkDedup(ext []byte) error {
 	if ext == nil {
 		return nil
 	}
-	err := visitExtTypeIDs(ext, s.ByteOrder, func(ref *uint32) error {
+	err := visitExtTypeIDs(ext, func(ref *uint32) error {
 		if *ref >= n {
 			return fmt.Errorf("%w: .BTF.ext refers to type %d out of range", syscall.EINVAL, *ref)
 		}
@@ -385,7 +386,7 @@ func (d *dedup) dedupStrings() error {
 		}
 	}
 	if d.ext != nil {
-		if err := visitExtStrOffs(d.ext, s.ByteOrder, remap); err != nil {
+		if err := visitExtStrOffs(d.ext, remap); err != nil {
 			return withErrno(err)
 		}
 	}
@@ -505,7 +506,7 @@ func (d *dedup) remapTypes() error {
 	if d.ext == nil {
 		return nil
 	}
-	if err := visitExtTypeIDs(d.ext, d.spec.ByteOrder, d.remapTypeID); err != nil {
+	if err := visitExtTypeIDs(d.ext, d.remapTypeID); err != nil {
 		return withErrno(err)
 	}
 	return nil

@@ -266,7 +266,7 @@ func standInTypedKsyms(obj *BpfObject) []*externDesc {
 func objectExt(t *testing.T, obj *BpfObject) *btf.ExtSpec {
 	t.Helper()
 
-	ext, err := btf.ParseExt(obj.elf.BTFExt, obj.btf, obj.elf.ByteOrder)
+	ext, err := btf.ParseExt(obj.elf.BTFExt, obj.btf)
 	if err != nil {
 		t.Fatalf("ParseExt: %v", err)
 	}

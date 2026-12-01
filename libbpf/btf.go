@@ -199,10 +199,10 @@ func BtfFree(b *Btf) {
 // BtfDedupOpts are the options of BtfDedup. A nil *BtfDedupOpts is the
 // zero value.
 type BtfDedupOpts struct {
-	// Ext is the .BTF.ext section that goes with the BTF, in the BTF's byte
+	// Ext is the .BTF.ext section that goes with the BTF, in either byte
 	// order, or nil. BtfDedup keeps the strings its records reference and
-	// rewrites their type IDs and string offsets in place, so Ext stays
-	// valid for the deduplicated BTF.
+	// rewrites their type IDs and string offsets in place, in Ext's own
+	// byte order, so Ext stays valid for the deduplicated BTF.
 	Ext []byte
 }
 

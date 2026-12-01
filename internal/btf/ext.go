@@ -84,37 +84,43 @@ type extRecordSection struct {
 // ParseExt parses the .BTF.ext data against the matching BTF spec and decodes
 // the function, line and CO-RE subsections.
 //
-// The header offsets are relative to hdr_len, as the UAPI defines. The
-// section names and access strings are resolved through spec, so spec must be
-// the .BTF blob from the same object.
-func ParseExt(data []byte, spec *Spec, order binary.ByteOrder) (*ExtSpec, error) {
-	hdrLen, err := extHeaderLen(data, spec, order)
+// The header offsets are relative to hdr_len, as the UAPI defines. The data
+// is read in the byte order of its magic, the host's or the other one, as
+// btf_ext_parse reads it, whatever the order of the object that holds it; a
+// subsection in the other order must have records of exactly the minimum
+// size. The section names and access strings are resolved through spec, so
+// spec must be the .BTF blob from the same object. A section whose name is
+// empty, or whose name offset is past the string table, is kept with an
+// empty Section, which no program section has: libbpf's
+// bpf_object__init_btf maps neither to an ELF section.
+func ParseExt(data []byte, spec *Spec) (*ExtSpec, error) {
+	hdr, err := extHeaderOf(data, spec)
 	if err != nil {
 		return nil, err
 	}
 
-	funcSections, err := parseExtRecords(data, spec, order, hdrLen, extFuncInfoField, FuncInfoMinSize, "func")
+	funcSections, err := parseExtRecords(data, spec, hdr, extFuncInfoField, FuncInfoMinSize, "func")
 	if err != nil {
 		return nil, err
 	}
-	lineSections, err := parseExtRecords(data, spec, order, hdrLen, extLineInfoField, LineInfoMinSize, "line")
+	lineSections, err := parseExtRecords(data, spec, hdr, extLineInfoField, LineInfoMinSize, "line")
 	if err != nil {
 		return nil, err
 	}
-	coreSections, err := parseExtRecords(data, spec, order, hdrLen, extCoreReloField, CoreReloMinSize, "core")
+	coreSections, err := parseExtRecords(data, spec, hdr, extCoreReloField, CoreReloMinSize, "core")
 	if err != nil {
 		return nil, err
 	}
 
 	var ext ExtSpec
 	for _, section := range funcSections {
-		ext.FuncInfos = append(ext.FuncInfos, FuncInfoSection{Section: section.name, Records: decodeFuncInfos(order, section)})
+		ext.FuncInfos = append(ext.FuncInfos, FuncInfoSection{Section: section.name, Records: decodeFuncInfos(hdr.order, section)})
 	}
 	for _, section := range lineSections {
-		ext.LineInfos = append(ext.LineInfos, LineInfoSection{Section: section.name, Records: decodeLineInfos(order, section)})
+		ext.LineInfos = append(ext.LineInfos, LineInfoSection{Section: section.name, Records: decodeLineInfos(hdr.order, section)})
 	}
 	for _, section := range coreSections {
-		ext.CoreRelos = append(ext.CoreRelos, CoreReloSection{Section: section.name, Relos: decodeCoreRelos(order, section)})
+		ext.CoreRelos = append(ext.CoreRelos, CoreReloSection{Section: section.name, Relos: decodeCoreRelos(hdr.order, section)})
 	}
 
 	return &ext, nil
@@ -153,11 +159,14 @@ type ExtRaw struct {
 }
 
 // ParseExtRaw validates the .BTF.ext header and splits the function, line and
-// CO-RE subsections into raw record blocks. Section names are resolved
-// through spec, which must be the .BTF blob from the same object; the records
-// themselves are not checked.
-func ParseExtRaw(data []byte, spec *Spec, order binary.ByteOrder) (*ExtRaw, error) {
-	hdrLen, err := extHeaderLen(data, spec, order)
+// CO-RE subsections into raw record blocks, as ParseExt reads them. Section
+// names are resolved through spec, which must be the .BTF blob from the same
+// object, and an empty or unresolvable one is empty, as in ParseExt; the
+// records themselves are not checked. The records are in the host's byte
+// order: those of a .BTF.ext in the other order are copied with every
+// 32-bit word swapped, as btf_ext_parse swaps them in place.
+func ParseExtRaw(data []byte, spec *Spec) (*ExtRaw, error) {
+	hdr, err := extHeaderOf(data, spec)
 	if err != nil {
 		return nil, err
 	}
@@ -173,74 +182,112 @@ func ParseExtRaw(data []byte, spec *Spec, order binary.ByteOrder) (*ExtRaw, erro
 		{extCoreReloField, CoreReloMinSize, "core", &raw.CoreRelo},
 	}
 	for _, sub := range subsections {
-		sections, err := parseExtRecords(data, spec, order, hdrLen, sub.field, sub.minRec, sub.what)
+		sections, err := parseExtRecords(data, spec, hdr, sub.field, sub.minRec, sub.what)
 		if err != nil {
 			return nil, err
 		}
 		for _, s := range sections {
-			*sub.out = append(*sub.out, ExtRecords{Section: s.name, RecSize: s.recSize, Records: s.records})
+			*sub.out = append(*sub.out, ExtRecords{Section: s.name, RecSize: s.recSize, Records: hostOrderWords(s.records, hdr.swapped)})
 		}
 	}
 	return &raw, nil
 }
 
-// extHeaderLen validates the .BTF.ext magic, version and header length and
-// returns the header length.
-func extHeaderLen(data []byte, spec *Spec, order binary.ByteOrder) (int, error) {
-	if spec == nil {
-		return 0, fmt.Errorf("btf: nil spec")
+// hostOrderWords returns records in the host's byte order: records itself,
+// or, when swapped is set, a copy with every 32-bit word byte-swapped. A
+// subsection in the other byte order has records of the minimum size,
+// which are 32-bit words only.
+func hostOrderWords(records []byte, swapped bool) []byte {
+	if !swapped {
+		return records
 	}
-	return extHeader(data, order)
+	out := make([]byte, len(records))
+	for i := 0; i+4 <= len(records); i += 4 {
+		binary.NativeEndian.PutUint32(out[i:], otherEndian.Uint32(records[i:]))
+	}
+	return out
 }
 
-// extHeader validates the .BTF.ext header without a spec and returns its
-// length, with btf_ext_parse's checks in its order: a version other than 1
-// or nonzero flags is ENOTSUP, and data too short for the header length, a
-// header past the data or reaching its end, a wrong magic and a header too
-// short for the function and line info fields are EINVAL. A header shorter
-// than the CO-RE relocation fields has none.
-func extHeader(data []byte, order binary.ByteOrder) (int, error) {
-	if len(data) < extHdrLenEnd {
-		return 0, fmt.Errorf("btf: .BTF.ext header too short: %w", syscall.EINVAL)
+// extHdr is what extHeader reads from a .BTF.ext header: its length, the
+// byte order of the data, from its magic, and whether that order is not the
+// host's.
+type extHdr struct {
+	len     int
+	order   binary.ByteOrder
+	swapped bool
+}
+
+// otherEndian is the byte order that is not the host's.
+var otherEndian = func() binary.ByteOrder {
+	if hostSwap {
+		return binary.LittleEndian
 	}
-	if order.Uint16(data) != extMagic {
-		return 0, fmt.Errorf("btf: .BTF.ext bad magic %#x: %w", order.Uint16(data), syscall.EINVAL)
+	return binary.BigEndian
+}()
+
+// extHeaderOf validates the .BTF.ext header of data for a parse against
+// spec, as extHeader describes.
+func extHeaderOf(data []byte, spec *Spec) (extHdr, error) {
+	if spec == nil {
+		return extHdr{}, fmt.Errorf("btf: nil spec")
+	}
+	return extHeader(data)
+}
+
+// extHeader validates the .BTF.ext header without a spec and returns it,
+// with btf_ext_parse's checks in its order: data too short for the header
+// length or with a magic in neither byte order is EINVAL; a version other
+// than 1 or nonzero flags is ENOTSUP; and a header past the data or
+// reaching its end, or too short for the function and line info fields,
+// is EINVAL. The magic sets the byte order of the rest. A header shorter
+// than the CO-RE relocation fields has none.
+func extHeader(data []byte) (extHdr, error) {
+	if len(data) < extHdrLenEnd {
+		return extHdr{}, fmt.Errorf("btf: .BTF.ext header too short: %w", syscall.EINVAL)
+	}
+	hdr := extHdr{order: binary.NativeEndian}
+	switch {
+	case binary.NativeEndian.Uint16(data) == extMagic:
+	case otherEndian.Uint16(data) == extMagic:
+		hdr.order, hdr.swapped = otherEndian, true
+	default:
+		return extHdr{}, fmt.Errorf("btf: .BTF.ext bad magic %#x: %w", binary.NativeEndian.Uint16(data), syscall.EINVAL)
 	}
 	if data[2] != 1 {
-		return 0, fmt.Errorf("btf: .BTF.ext unsupported version %d: %w", data[2], syscall.ENOTSUP)
+		return extHdr{}, fmt.Errorf("btf: .BTF.ext unsupported version %d: %w", data[2], syscall.ENOTSUP)
 	}
 	if data[3] != 0 {
-		return 0, fmt.Errorf("btf: .BTF.ext unsupported flags %#x: %w", data[3], syscall.ENOTSUP)
+		return extHdr{}, fmt.Errorf("btf: .BTF.ext unsupported flags %#x: %w", data[3], syscall.ENOTSUP)
 	}
 
-	hdrLen := uint64(order.Uint32(data[4:]))
+	hdrLen := uint64(hdr.order.Uint32(data[4:]))
 	switch {
 	case hdrLen > uint64(len(data)):
-		return 0, fmt.Errorf("btf: .BTF.ext header length %d past the data: %w", hdrLen, syscall.EINVAL)
+		return extHdr{}, fmt.Errorf("btf: .BTF.ext header length %d past the data: %w", hdrLen, syscall.EINVAL)
 	case hdrLen == uint64(len(data)):
-		return 0, fmt.Errorf("btf: .BTF.ext has no data: %w", syscall.EINVAL)
+		return extHdr{}, fmt.Errorf("btf: .BTF.ext has no data: %w", syscall.EINVAL)
 	case hdrLen < extHeaderMinLen:
-		return 0, fmt.Errorf("btf: .BTF.ext header length %d misses func_info and line_info: %w", hdrLen, syscall.EINVAL)
+		return extHdr{}, fmt.Errorf("btf: .BTF.ext header length %d misses func_info and line_info: %w", hdrLen, syscall.EINVAL)
 	}
-	return int(hdrLen), nil
+	hdr.len = int(hdrLen)
+	return hdr, nil
 }
 
 // parseExtRecords decodes one .BTF.ext subsection at the given header field
-// offset and resolves each section name through spec.
-func parseExtRecords(data []byte, spec *Spec, order binary.ByteOrder, hdrLen, fieldOff, minRec int, what string) ([]extRecordSection, error) {
-	secs, err := extInfoSecs(data, order, hdrLen, fieldOff, minRec, what)
+// offset and resolves each section name through spec. A name offset past
+// the string table gives an empty name, which libbpf's btf__name_by_offset
+// reports as NULL and bpf_object__init_btf skips like an empty name.
+func parseExtRecords(data []byte, spec *Spec, hdr extHdr, fieldOff, minRec int, what string) ([]extRecordSection, error) {
+	secs, err := extInfoSecs(data, hdr, fieldOff, minRec, what)
 	if err != nil {
 		return nil, err
 	}
 
 	sections := make([]extRecordSection, 0, len(secs))
 	for _, sec := range secs {
-		name, err := spec.String(order.Uint32(data[sec.nameOff:]))
+		name, err := spec.String(hdr.order.Uint32(data[sec.nameOff:]))
 		if err != nil {
-			return nil, fmt.Errorf("btf: .BTF.ext %s section name: %w", what, err)
-		}
-		if name == "" {
-			return nil, fmt.Errorf("btf: .BTF.ext %s section has an empty name", what)
+			name = ""
 		}
 		records := data[sec.recOff : sec.recOff+sec.count*sec.recSize]
 		sections = append(sections, extRecordSection{name: name, recSize: sec.recSize, records: records})
@@ -263,8 +310,11 @@ type extInfoSec struct {
 // blocks of a name offset, a record count and the records. A subsection
 // whose fields the header is too short for is absent, and one with a
 // record size and no section block is EINVAL, as btf_ext_parse_sec_info
-// refuses it.
-func extInfoSecs(data []byte, order binary.ByteOrder, hdrLen, fieldOff, minRec int, what string) ([]extInfoSec, error) {
+// refuses it. The record size must be at least minRec and a multiple of 4,
+// and exactly minRec in data of the other byte order than the host's,
+// whose records libbpf can only byte-swap at their known size.
+func extInfoSecs(data []byte, hdr extHdr, fieldOff, minRec int, what string) ([]extInfoSec, error) {
+	hdrLen, order := hdr.len, hdr.order
 	if fieldOff+8 > hdrLen {
 		return nil, nil
 	}
@@ -285,8 +335,8 @@ func extInfoSecs(data []byte, order binary.ByteOrder, hdrLen, fieldOff, minRec i
 		return nil, fmt.Errorf("btf: .BTF.ext %s section has no record size", what)
 	}
 	recSize := int(order.Uint32(data[pos:]))
-	if recSize < minRec || recSize%4 != 0 {
-		return nil, fmt.Errorf("btf: .BTF.ext %s record size %d is invalid", what, recSize)
+	if recSize < minRec || (hdr.swapped && recSize != minRec) || recSize%4 != 0 {
+		return nil, fmt.Errorf("btf: .BTF.ext %s record size %d is invalid: %w", what, recSize, syscall.EINVAL)
 	}
 	pos += 4
 	if pos == end {
@@ -325,34 +375,36 @@ const (
 
 // visitExtTypeIDs calls fn with the type ID of every function record, then
 // of every CO-RE record, of the .BTF.ext section data, and stores the value
-// fn leaves back into data. The first error stops the walk.
-func visitExtTypeIDs(data []byte, order binary.ByteOrder, fn func(id *uint32) error) error {
+// fn leaves back into data, in the data's own byte order. The first error
+// stops the walk.
+func visitExtTypeIDs(data []byte, fn func(id *uint32) error) error {
 	recFields := map[int][]int{
 		extFuncInfoField: {extRecTypeID},
 		extCoreReloField: {extRecTypeID},
 	}
-	return visitExt(data, order, false, recFields, fn)
+	return visitExt(data, false, recFields, fn)
 }
 
 // visitExtStrOffs calls fn with every string offset of the .BTF.ext section
 // data, and stores the value fn leaves back into data: the name of each
 // function section; the name of each line section and the file name and
 // line of each of its records; and the name of each CO-RE section and the
-// access string of each of its records. The first error stops the walk.
-func visitExtStrOffs(data []byte, order binary.ByteOrder, fn func(off *uint32) error) error {
+// access string of each of its records. The values are read and stored in
+// the data's own byte order. The first error stops the walk.
+func visitExtStrOffs(data []byte, fn func(off *uint32) error) error {
 	recFields := map[int][]int{
 		extLineInfoField: {extRecFileName, extRecLine},
 		extCoreReloField: {extRecAccessStr},
 	}
-	return visitExt(data, order, true, recFields, fn)
+	return visitExt(data, true, recFields, fn)
 }
 
 // visitExt walks the function, line and CO-RE subsections of the .BTF.ext
 // section data in that order. For each section block it visits the name
 // offset when names is set, then the record fields that recFields lists for
-// the subsection, record by record.
-func visitExt(data []byte, order binary.ByteOrder, names bool, recFields map[int][]int, fn func(v *uint32) error) error {
-	hdrLen, err := extHeader(data, order)
+// the subsection, record by record, in the byte order of the data's magic.
+func visitExt(data []byte, names bool, recFields map[int][]int, fn func(v *uint32) error) error {
+	hdr, err := extHeader(data)
 	if err != nil {
 		return err
 	}
@@ -366,20 +418,20 @@ func visitExt(data []byte, order binary.ByteOrder, names bool, recFields map[int
 		{extCoreReloField, CoreReloMinSize, "core"},
 	}
 	for _, sub := range subsections {
-		secs, err := extInfoSecs(data, order, hdrLen, sub.field, sub.minRec, sub.what)
+		secs, err := extInfoSecs(data, hdr, sub.field, sub.minRec, sub.what)
 		if err != nil {
 			return err
 		}
 		for _, sec := range secs {
 			if names {
-				if err := visitWord(data, sec.nameOff, order, fn); err != nil {
+				if err := visitWord(data, sec.nameOff, hdr.order, fn); err != nil {
 					return err
 				}
 			}
 			for i := 0; i < sec.count; i++ {
 				rec := sec.recOff + i*sec.recSize
 				for _, f := range recFields[sub.field] {
-					if err := visitWord(data, rec+f, order, fn); err != nil {
+					if err := visitWord(data, rec+f, hdr.order, fn); err != nil {
 						return err
 					}
 				}

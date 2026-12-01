@@ -599,10 +599,10 @@ func TestExtHeaderChecks(t *testing.T) {
 		{"no line info", extHeaderBytes(32, 1, 0, 16), syscall.EINVAL},
 		{"24 bytes", extHeaderBytes(28, 1, 0, 24), 0},
 	} {
-		hdrLen, err := extHeader(tc.data, binary.LittleEndian)
+		hdr, err := extHeader(tc.data)
 		if tc.errno == 0 {
-			if err != nil || hdrLen != extHeaderMinLen {
-				t.Errorf("%s: extHeader = %d, %v; want %d", tc.name, hdrLen, err, extHeaderMinLen)
+			if err != nil || hdr.len != extHeaderMinLen {
+				t.Errorf("%s: extHeader = %d, %v; want %d", tc.name, hdr.len, err, extHeaderMinLen)
 			}
 			continue
 		}
@@ -623,14 +623,14 @@ func TestParseExtShortHeader(t *testing.T) {
 		t.Fatalf("NewSpec: %v", err)
 	}
 	empty := extHeaderBytes(28, 1, 0, extHeaderMinLen)
-	if ext, err := ParseExt(empty, spec, binary.LittleEndian); err != nil || len(ext.FuncInfos)+len(ext.LineInfos)+len(ext.CoreRelos) != 0 {
+	if ext, err := ParseExt(empty, spec); err != nil || len(ext.FuncInfos)+len(ext.LineInfos)+len(ext.CoreRelos) != 0 {
 		t.Errorf("empty subsections: ParseExt = %+v, %v; want no records", ext, err)
 	}
 
 	recSizeOnly := extHeaderBytes(28, 1, 0, extHeaderMinLen)
 	binary.LittleEndian.PutUint32(recSizeOnly[12:], 4)
 	binary.LittleEndian.PutUint32(recSizeOnly[24:], FuncInfoMinSize)
-	if _, err := ParseExt(recSizeOnly, spec, binary.LittleEndian); !errors.Is(err, syscall.EINVAL) {
+	if _, err := ParseExt(recSizeOnly, spec); !errors.Is(err, syscall.EINVAL) {
 		t.Errorf("record size only: ParseExt error = %v, want EINVAL", err)
 	}
 }
