@@ -172,14 +172,100 @@ func isRawKind(kind Kind) bool {
 	return kind == KindVoid || kind > KindMax
 }
 
+// payloadBlocks holds the payloads of the types loadAll decodes together,
+// carved in type order out of one block a payload kind, so that decoding
+// every type of a kernel BTF takes a few allocations instead of one or more
+// a type. It covers the members, parameters, enum values and array
+// payloads, which most types have; the other kinds allocate their own.
+// Each slice is cut with its capacity at its length, so an append to it
+// copies it instead of writing over the next type's payload.
+type payloadBlocks struct {
+	members []Member
+	params  []Param
+	enums   []Enum
+	arrays  []Array
+}
+
+// payloadCount counts the payload entries of the records loadAll decodes,
+// to size its payloadBlocks.
+type payloadCount struct {
+	members, params, enums, arrays int
+}
+
+// add counts the payload entries of record r.
+func (c *payloadCount) add(r record) {
+	switch r.kind() {
+	case KindStruct, KindUnion:
+		c.members += r.vlen()
+	case KindFuncProto:
+		c.params += r.vlen()
+	case KindEnum:
+		c.enums += r.vlen()
+	case KindArray:
+		c.arrays++
+	}
+}
+
+// newPayloadBlocks returns blocks sized for the payload entries c counted.
+func newPayloadBlocks(c payloadCount) *payloadBlocks {
+	return &payloadBlocks{
+		members: make([]Member, c.members),
+		params:  make([]Param, c.params),
+		enums:   make([]Enum, c.enums),
+		arrays:  make([]Array, c.arrays),
+	}
+}
+
+// takeMembers returns n members from the block, or new ones when b is nil
+// or short. Zero members are an empty slice, not nil.
+func (b *payloadBlocks) takeMembers(n int) []Member {
+	if b == nil || n == 0 || len(b.members) < n {
+		return make([]Member, n)
+	}
+	m := b.members[:n:n]
+	b.members = b.members[n:]
+	return m
+}
+
+// takeParams returns n parameters, as takeMembers returns members.
+func (b *payloadBlocks) takeParams(n int) []Param {
+	if b == nil || n == 0 || len(b.params) < n {
+		return make([]Param, n)
+	}
+	p := b.params[:n:n]
+	b.params = b.params[n:]
+	return p
+}
+
+// takeEnums returns n enum values, as takeMembers returns members.
+func (b *payloadBlocks) takeEnums(n int) []Enum {
+	if b == nil || n == 0 || len(b.enums) < n {
+		return make([]Enum, n)
+	}
+	e := b.enums[:n:n]
+	b.enums = b.enums[n:]
+	return e
+}
+
+// takeArray returns an array payload from the block, or a new one when b
+// is nil or empty.
+func (b *payloadBlocks) takeArray() *Array {
+	if b == nil || len(b.arrays) == 0 {
+		return new(Array)
+	}
+	a := &b.arrays[0]
+	b.arrays = b.arrays[1:]
+	return a
+}
+
 // decodeType returns type id from its record r, which recordLen has
 // checked and which ends where the record does, with every field but the
 // names and rawOff. A struct, union, enum, enum64, prototype, data section,
 // LOC_PROTO or LOCSEC gets a payload slice of vlen entries, empty but not
 // nil for vlen 0, and so do a LOC_PARAM's values. A type of kind 0 or past
 // KindMax gets a copy of the bytes after its header in Raw, nil when there
-// are none.
-func decodeType(r record, id uint32) Type {
+// are none. The payloads come from b, which may be nil.
+func decodeType(r record, id uint32, b *payloadBlocks) Type {
 	t := Type{
 		ID:         id,
 		NameOff:    r.nameOff(),
@@ -195,16 +281,17 @@ func decodeType(r record, id uint32) Type {
 	case KindInt:
 		t.Int = &Int{Encoding: r.word(p)}
 	case KindArray:
-		t.Array = &Array{Type: r.word(p), IndexType: r.word(p + 4), Nelems: r.word(p + 8)}
+		t.Array = b.takeArray()
+		*t.Array = Array{Type: r.word(p), IndexType: r.word(p + 4), Nelems: r.word(p + 8)}
 	case KindStruct, KindUnion:
-		t.Members = decodeMembers(r, int(t.Vlen), t.KindFlag)
+		t.Members = decodeMembers(r, b.takeMembers(int(t.Vlen)), t.KindFlag)
 	case KindEnum:
-		t.Enums = make([]Enum, t.Vlen)
+		t.Enums = b.takeEnums(int(t.Vlen))
 		for i := range t.Enums {
 			t.Enums[i] = Enum{NameOff: r.word(p + 8*i), Value: int32(r.word(p + 8*i + 4))}
 		}
 	case KindFuncProto:
-		t.Params = make([]Param, t.Vlen)
+		t.Params = b.takeParams(int(t.Vlen))
 		for i := range t.Params {
 			t.Params[i] = Param{NameOff: r.word(p + 8*i), Type: r.word(p + 8*i + 4)}
 		}
@@ -250,11 +337,10 @@ func decodeType(r record, id uint32) Type {
 	return t
 }
 
-// decodeMembers returns the vlen members of a struct or union record r.
-// With the kind flag, a member's offset word holds the bitfield size in its
-// top 8 bits and the bit offset in the rest.
-func decodeMembers(r record, vlen int, kindFlag bool) []Member {
-	members := make([]Member, vlen)
+// decodeMembers fills members, one for each member of a struct or union
+// record r, and returns them. With the kind flag, a member's offset word
+// holds the bitfield size in its top 8 bits and the bit offset in the rest.
+func decodeMembers(r record, members []Member, kindFlag bool) []Member {
 	for i := range members {
 		off := recordHdrLen + 12*i
 		m := &members[i]

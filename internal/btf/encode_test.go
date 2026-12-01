@@ -46,6 +46,38 @@ func TestAppendTypeRoundTrip(t *testing.T) {
 	}
 }
 
+// TestTypeLen requires typeLen, which sizes the blob encode writes, to give
+// the length of the record AppendType writes for every type of the table
+// fixtures and for what they lack: the LOC kinds, a kind past KindMax and
+// the missing payloads AppendType writes as zeros.
+func TestTypeLen(t *testing.T) {
+	var types []*Type
+	for _, path := range tableFixtures {
+		spec := parseFixtureBTF(t, path)["little-endian"]
+		for id := uint32(1); id < spec.TypeCnt(); id++ {
+			types = append(types, spec.Type(id))
+		}
+	}
+	types = append(types,
+		&Type{Kind: KindLocParam, LocParam: &LocParam{Flags: 1, Values: []uint32{2, 3}}},
+		&Type{Kind: KindLocParam},
+		&Type{Kind: KindLocProto, LocProto: []uint32{1, 2, 3}},
+		&Type{Kind: KindLocSec, LocSec: []Loc{{Func: 1, LocProto: 2, Offset: 3}}},
+		&Type{Kind: KindMax + 1, Raw: []byte{1, 2, 3, 4}},
+		&Type{Kind: KindInt},
+		&Type{Kind: KindArray},
+		&Type{Kind: KindVar},
+		&Type{Kind: KindDeclTag},
+	)
+
+	for _, typ := range types {
+		want := len(AppendType(nil, typ, binary.LittleEndian))
+		if got := typeLen(typ); got != want {
+			t.Errorf("type %d, %v: typeLen = %d, AppendType wrote %d bytes", typ.ID, typ.Kind, got, want)
+		}
+	}
+}
+
 func TestTypeClone(t *testing.T) {
 	spec, _ := parseObjectBTF(t, "dump.bpf.o")
 

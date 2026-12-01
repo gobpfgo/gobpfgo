@@ -173,29 +173,36 @@ func (s *Spec) encode() error {
 	}
 
 	s.loadAll()
-	var types []byte
+	hdrLen := max(int(s.Header.HdrLen), minHdrLen)
+	size := hdrLen + len(s.layout) + len(s.Strings)
+	for i := 1; i < len(s.types); i++ {
+		size += typeLen(s.cached(i))
+	}
+
+	// The types are written straight into the blob, sized once for all of
+	// it, after its header.
+	raw := make([]byte, hdrLen, size)
+	if len(s.raw) >= hdrLen {
+		copy(raw[minHdrLen:], s.raw[minHdrLen:hdrLen])
+	}
 	for i := 1; i < len(s.types); i++ {
 		t := s.cached(i)
 		t.ID = uint32(i)
 		t.Info = infoWord(t)
 		t.Vlen = vlenOf(t)
-		t.rawOff = uint32(len(types))
-		types = AppendType(types, t, order)
+		t.rawOff = uint32(len(raw) - hdrLen)
+		raw = AppendType(raw, t, order)
 	}
+	typesLen := len(raw) - hdrLen
 
-	hdrLen := max(int(s.Header.HdrLen), minHdrLen)
-	raw := make([]byte, hdrLen, hdrLen+len(types)+len(s.layout)+len(s.Strings))
-	if len(s.raw) >= hdrLen {
-		copy(raw[minHdrLen:], s.raw[minHdrLen:hdrLen])
-	}
 	s.Header.HdrLen = uint32(hdrLen)
 	s.Header.TypeOff = 0
-	s.Header.TypeLen = uint32(len(types))
+	s.Header.TypeLen = uint32(typesLen)
 	if s.layout != nil {
-		s.Header.LayoutOff = uint32(len(types))
+		s.Header.LayoutOff = uint32(typesLen)
 		s.Header.LayoutLen = uint32(len(s.layout))
 	}
-	s.Header.StrOff = uint32(len(types) + len(s.layout))
+	s.Header.StrOff = uint32(typesLen + len(s.layout))
 	s.Header.StrLen = uint32(len(s.Strings))
 
 	h, put := s.Header, s.ByteOrder
@@ -211,15 +218,15 @@ func (s *Spec) encode() error {
 		put.PutUint32(raw[hdrLayoutLen:], h.LayoutLen)
 	}
 
-	raw = append(append(append(raw, types...), s.layout...), s.Strings...)
+	raw = append(append(raw, s.layout...), s.Strings...)
 	s.raw = raw
 	s.typeStart = hdrLen
 	s.offs = nil
 	if s.layout != nil {
-		s.layout = raw[hdrLen+len(types) : hdrLen+len(types)+len(s.layout)]
+		s.layout = raw[hdrLen+typesLen : hdrLen+typesLen+len(s.layout)]
 	}
 	// The table's bytes are the same, so strs stays current.
-	s.Strings = raw[hdrLen+len(types)+len(s.layout):]
+	s.Strings = raw[hdrLen+typesLen+len(s.layout):]
 	return nil
 }
 
