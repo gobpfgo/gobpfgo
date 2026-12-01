@@ -309,9 +309,9 @@ func TestBtfModuleAllowlistOpen(t *testing.T) {
 	}
 }
 
-// TestBtfModuleAllowlistNames checks that the open takes an allowlist with
-// an empty or a repeated name, as libbpf's bpf_object_open does: an empty
-// name matches no module and a repeat only changes when the walk may stop.
+// TestBtfModuleAllowlistNames checks that the open refuses an allowlist
+// with an empty or a repeated name with EINVAL, as libbpf's
+// bpf_object__open does.
 func TestBtfModuleAllowlistNames(t *testing.T) {
 	for _, allow := range [][]string{
 		{""},
@@ -319,11 +319,11 @@ func TestBtfModuleAllowlistNames(t *testing.T) {
 		{"mod_a", "mod_a"},
 		{"mod_a", "other", "mod_a"},
 	} {
-		obj, err := BpfObjectOpenFile(progsDir+"/kprobe.bpf.o", &BpfObjectOpenOpts{BtfModuleAllowlist: allow})
-		if err != nil {
-			t.Fatalf("open with allowlist %q: %v", allow, err)
+		_, err := BpfObjectOpenFile(progsDir+"/kprobe.bpf.o", &BpfObjectOpenOpts{BtfModuleAllowlist: allow})
+		var lerr *Error
+		if !errors.As(err, &lerr) || lerr.Op != "bpf_object__open" || lerr.Errno != unix.EINVAL {
+			t.Errorf("open with allowlist %q: error = %v, want bpf_object__open EINVAL", allow, err)
 		}
-		BpfObjectClose(obj)
 	}
 }
 
