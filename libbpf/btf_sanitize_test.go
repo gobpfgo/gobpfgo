@@ -337,7 +337,7 @@ func testSanitizeLoad(t *testing.T, name, typeName string, kind btf.Kind, suppor
 	if errors.Is(err, unix.EPERM) || errors.Is(err, unix.EACCES) {
 		t.Skipf("bpf() not permitted: %v", err)
 	}
-	kern := kernelBTFFeatures()
+	kern := kernelBTFFeatures(nil)
 	logBTFFeatures(t, kern)
 	if err != nil {
 		t.Fatalf("load: %v", err)
@@ -373,7 +373,7 @@ func testSanitizeLoad(t *testing.T, name, typeName string, kind btf.Kind, suppor
 	if n := countKind(sanitized, kind); n != 0 {
 		t.Errorf("uploaded BTF has %d %v types", n, kind)
 	}
-	fd, err := sys.BtfLoad(spec.Raw(), nil, 0)
+	fd, err := sys.BtfLoad(spec.Raw(), nil, 0, 0)
 	if err == nil {
 		unix.Close(fd)
 		t.Fatalf("the kernel lacks %v but accepted the object BTF as compiled", kind)

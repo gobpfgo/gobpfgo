@@ -325,7 +325,7 @@ func BpfProgramAttachFreplace(prog *BpfProgram, targetFD int, attachFuncName str
 		return link, nil
 	}
 
-	btfID, err := findProgBTFID(attachFuncName, targetFD)
+	btfID, err := findProgBTFID(attachFuncName, targetFD, prog.obj.token())
 	if err != nil {
 		return nil, &Error{Op: op, Errno: errnoFromError(err), Log: err.Error()}
 	}

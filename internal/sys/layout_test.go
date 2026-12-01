@@ -39,6 +39,7 @@ type layoutFixture struct {
 	RawTracepoint   fixtureBlock `json:"raw_tracepoint"`
 	GetNextID       fixtureBlock `json:"get_next_id"`
 	BtfGetFDByID    fixtureBlock `json:"btf_get_fd_by_id"`
+	TokenCreate     fixtureBlock `json:"token_create"`
 	ObjInfo         fixtureBlock `json:"obj_info"`
 	MapInfo         fixtureBlock `json:"map_info"`
 	ProgInfo        fixtureBlock `json:"prog_info"`
@@ -152,6 +153,11 @@ func TestBtfGetFDByIDLayout(t *testing.T) {
 	checkLayout(t, "btf_get_fd_by_id", f.BtfGetFDByID, BtfGetFDByIDAttrSize, btfGetFDByIDFieldLayout())
 }
 
+func TestTokenCreateLayout(t *testing.T) {
+	f := loadLayoutFixture(t)
+	checkLayout(t, "token_create", f.TokenCreate, TokenCreateAttrSize, tokenCreateFieldLayout())
+}
+
 func TestPerfEventLayout(t *testing.T) {
 	f := loadLayoutFixture(t)
 	checkLayout(t, "perf_event", f.PerfEvent, PerfEventDataTailEnd, perfEventFieldLayout())
@@ -256,8 +262,10 @@ func fixtureBytes(t *testing.T, block fixtureBlock, values map[string]uint64) []
 }
 
 // TestBtfIDAttrBytes writes known values into the BTF ID iteration and open
-// attributes and the program load fd_array, and requires Marshal to put
-// them at the offsets libbpf's headers report, with every other byte zero.
+// attributes, the program load fd_array and the token fields of the map
+// create, program load, BTF load and token create attributes, and requires
+// Marshal to put them at the offsets libbpf's headers report, with every
+// other byte zero.
 func TestBtfIDAttrBytes(t *testing.T) {
 	f := loadLayoutFixture(t)
 
@@ -296,6 +304,30 @@ func TestBtfIDAttrBytes(t *testing.T) {
 			block:  f.ProgLoad,
 			got:    (&ProgLoadAttr{ProgType: 26, AttachBtfID: 7, AttachBtfObjFD: 10}).Marshal(),
 			values: map[string]uint64{"prog_type": 26, "attach_btf_id": 7, "attach_btf_obj_fd": 10},
+		},
+		{
+			name:   "prog_load token",
+			block:  f.ProgLoad,
+			got:    (&ProgLoadAttr{ProgType: 1, ProgFlags: BPF_F_TOKEN_FD, ProgTokenFD: 31, FdArrayCnt: 32}).Marshal(),
+			values: map[string]uint64{"prog_type": 1, "prog_flags": BPF_F_TOKEN_FD, "prog_token_fd": 31, "fd_array_cnt": 32},
+		},
+		{
+			name:   "map_create token",
+			block:  f.MapCreate,
+			got:    (&MapCreateAttr{MapType: 2, MapFlags: BPF_F_TOKEN_FD, MapTokenFD: 41}).Marshal(),
+			values: map[string]uint64{"map_type": 2, "map_flags": BPF_F_TOKEN_FD, "map_token_fd": 41},
+		},
+		{
+			name:   "btf_load token",
+			block:  f.BtfLoad,
+			got:    (&BtfLoadAttr{BtfSize: 51, BtfFlags: BPF_F_TOKEN_FD, BtfTokenFD: 52}).Marshal(),
+			values: map[string]uint64{"btf_size": 51, "btf_flags": BPF_F_TOKEN_FD, "btf_token_fd": 52},
+		},
+		{
+			name:   "token_create",
+			block:  f.TokenCreate,
+			got:    (&TokenCreateAttr{Flags: 61, BpffsFD: 62}).Marshal(),
+			values: map[string]uint64{"flags": 61, "bpffs_fd": 62},
 		},
 	}
 	for _, tt := range tests {

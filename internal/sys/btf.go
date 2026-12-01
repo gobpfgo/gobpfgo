@@ -74,14 +74,16 @@ func btfLoadFieldLayout() []fieldLayout {
 
 // BtfLoad validates and loads BTF metadata into the kernel and returns its file
 // descriptor. logBuf and logLevel request verification logs; either may be
-// zero.
+// zero. A nonzero tokenFD is a BPF token the kernel checks the load
+// against, sent with BPF_F_TOKEN_FD in btf_flags, as every libbpf caller
+// sends one; 0 sends none.
 //
 // The caller owns the descriptor and must close it with unix.Close. A failed
 // call returns a negative descriptor and the kernel errno. It first raises
 // RLIMIT_MEMLOCK where the kernel needs it, as BumpRlimitMemlock describes,
 // and goes on whether that succeeded or not; then it returns EINVAL before
 // the load when btf is empty.
-func BtfLoad(btf []byte, logBuf []byte, logLevel uint32) (int, error) {
+func BtfLoad(btf []byte, logBuf []byte, logLevel uint32, tokenFD int) (int, error) {
 	BumpRlimitMemlock()
 
 	if len(btf) == 0 {
@@ -91,6 +93,10 @@ func BtfLoad(btf []byte, logBuf []byte, logLevel uint32) (int, error) {
 	attr := &BtfLoadAttr{
 		Btf:     uint64(addr(btf)),
 		BtfSize: uint32(len(btf)),
+	}
+	if tokenFD != 0 {
+		attr.BtfTokenFD = int32(tokenFD)
+		attr.BtfFlags |= BPF_F_TOKEN_FD
 	}
 	if len(logBuf) > 0 {
 		attr.BtfLogBuf = uint64(addr(logBuf))

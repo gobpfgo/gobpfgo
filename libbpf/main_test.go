@@ -32,6 +32,9 @@ func TestMain(m *testing.M) {
 	if spec := os.Getenv(memlockChildEnv); spec != "" {
 		os.Exit(memlockChild(spec))
 	}
+	if os.Getenv(tokenChildEnv) != "" {
+		os.Exit(tokenChild())
+	}
 	os.Exit(m.Run())
 }
 

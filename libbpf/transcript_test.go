@@ -121,12 +121,6 @@ func (a transcriptAllowance) matches(calls []tracedCall) []int {
 var transcriptAllowances = []transcriptAllowance{
 	{
 		side:      libbpfOnly,
-		call:      callPattern{cmd: "BPF_TOKEN_CREATE"},
-		reason:    "bpf_object_prepare_token tries a BPF token from /sys/fs/bpf and goes on without one; the port does not create tokens",
-		deviation: 55,
-	},
-	{
-		side:      libbpfOnly,
 		call:      callPattern{cmd: "BPF_PROG_LOAD", size: "168", fields: []callField{{"prog_type", "BPF_PROG_TYPE_SOCKET_FILTER"}, {"prog_name", `""`}}},
 		reason:    "the trivial socket filter of bpf_object__probe_loading, which fails the load early on a kernel that loads no BPF; the port fails at its first map or program instead",
 		deviation: 55,

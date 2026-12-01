@@ -66,6 +66,7 @@ per-CPU global data, tracing multi, callx and cgroup struct_ops.
 | Arena globals | 6.9 | 6.9 | |
 | Per-CPU global data (`.percpu`) | 7.3 | 7.3 | Older kernels skip the data map; a program that uses it fails to load. |
 | Exceptions (`bpf_throw`) | 6.7 | 6.7 | No arm64 tier exercises them: the 6.17 kernel hangs in `bpf_throw` under fentry, so that test skips. |
+| BPF token | 6.9 | 6.9 | From a bpffs mount that delegates to a user namespace. Older kernels refuse it, and the default attempt at `/sys/fs/bpf` then goes on without a token. Tested on 6.18, and the refusal on 5.10; no arm64 tier runs it. |
 | Function pointers in read-only data (callx) | 7.4 | 7.4 | Needs the BPF JIT. |
 
 ### Tracing

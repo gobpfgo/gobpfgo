@@ -96,7 +96,7 @@ func resolveExterns(obj *BpfObject) error {
 				needConfig = true
 				continue
 			}
-			value, err := virtualKcfgValue(ext)
+			value, err := virtualKcfgValue(obj, ext)
 			if err != nil {
 				return err
 			}
@@ -139,9 +139,11 @@ func resolveExterns(obj *BpfObject) error {
 	return nil
 }
 
-// virtualKcfgValue returns the value of a LINUX_ extern, or an error for an
-// unknown strong one or any other name.
-func virtualKcfgValue(ext *externDesc) (uint64, error) {
+// virtualKcfgValue returns the value of a LINUX_ extern of obj, or an error
+// for an unknown strong one or any other name. The features behind
+// LINUX_HAS_BPF_COOKIE and LINUX_HAS_SYSCALL_WRAPPER are obj's, as
+// kernelSupports describes.
+func virtualKcfgValue(obj *BpfObject, ext *externDesc) (uint64, error) {
 	switch ext.name {
 	case "LINUX_KERNEL_VERSION":
 		version := getKernelVersion()
@@ -150,12 +152,12 @@ func virtualKcfgValue(ext *externDesc) (uint64, error) {
 		}
 		return uint64(version), nil
 	case "LINUX_HAS_BPF_COOKIE":
-		if featBpfCookie.supported() {
+		if kernelSupports(obj, &featBpfCookie) {
 			return 1, nil
 		}
 		return 0, nil
 	case "LINUX_HAS_SYSCALL_WRAPPER":
-		if featSyscallWrapper.supported() {
+		if kernelSupports(obj, &featSyscallWrapper) {
 			return 1, nil
 		}
 		return 0, nil

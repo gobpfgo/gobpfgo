@@ -41,9 +41,10 @@ const btfModuleNameLen = 64
 var featModuleBTF = kernelFeature{desc: "module BTF support", probe: infallible(probeModuleBTF)}
 
 // probeModuleBTF reports whether the kernel names BTF objects: it loads a
-// BTF with one int type and asks for its name. Module BTF arrived together
-// with the name field of the BTF info.
-func probeModuleBTF() bool {
+// BTF with one int type, with the BPF token tokenFD if it is not 0, and
+// asks for its name. Module BTF arrived together with the name field of the
+// BTF info.
+func probeModuleBTF(tokenFD int) bool {
 	intType := btf.Type{
 		NameOff:    1,
 		Kind:       btf.KindInt,
@@ -54,7 +55,7 @@ func probeModuleBTF() bool {
 	if err != nil {
 		return false
 	}
-	fd, err := sys.BtfLoad(spec.Raw(), nil, 0)
+	fd, err := sys.BtfLoad(spec.Raw(), nil, 0, tokenFD)
 	if err != nil {
 		return false
 	}
@@ -180,7 +181,7 @@ func loadModuleBTFs(obj *BpfObject) error {
 		return nil
 	}
 	obj.btfModulesLoaded = true
-	if !featModuleBTF.supported() {
+	if !kernelSupports(obj, &featModuleBTF) {
 		return nil
 	}
 	allow := obj.btfModuleAllowlist

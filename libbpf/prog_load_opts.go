@@ -23,11 +23,10 @@ import (
 // changes each load keeps. The zero value sets nothing.
 //
 // They are the part of libbpf's bpf_prog_load_opts that the port's loads
-// carry. There is no token_fd, because the port has no BPF token; no
-// prog_btf_fd and no func_info or line_info records, because a load sends
-// the object's BTF and the records the prepare made for the code it
-// relocated; and no attempts or log_true_size: a load tries again five
-// times on EAGAIN, libbpf's default, and reports no log size.
+// carry. There is no prog_btf_fd and no func_info or line_info records,
+// because a load sends the object's BTF and the records the prepare made for
+// the code it relocated, and no attempts or log_true_size: a load tries
+// again five times on EAGAIN, libbpf's default, and reports no log size.
 type BpfProgLoadOpts struct {
 	// AttachProgFD is the BPF program whose function AttachBtfID names,
 	// for a freplace program or a tracing program attached to another
@@ -66,6 +65,12 @@ type BpfProgLoadOpts struct {
 	LogLevel uint32
 	LogBuf   []byte
 	LogSize  uint32
+
+	// TokenFD is the BPF token the kernel checks the load against, in place
+	// of the caller's capabilities, and reads only when ProgFlags has
+	// BPF_F_TOKEN_FD. An object's load sets both to the object's token,
+	// when it has one, before a ProgPrepareLoadFn sees them.
+	TokenFD int
 }
 
 // progLoadOptsOf returns the settings attr, fdArray and the log level,
@@ -84,6 +89,7 @@ func progLoadOptsOf(attr *sys.ProgLoadAttr, fdArray []byte, logLevel uint32, log
 		LogLevel:           logLevel,
 		LogBuf:             logBuf,
 		LogSize:            logSize,
+		TokenFD:            int(attr.ProgTokenFD),
 	}
 	for off := 0; off+4 <= len(fdArray); off += 4 {
 		opts.FdArray = append(opts.FdArray, int(int32(binary.NativeEndian.Uint32(fdArray[off:]))))
@@ -103,6 +109,7 @@ func setProgLoadAttr(attr *sys.ProgLoadAttr, opts *BpfProgLoadOpts) []byte {
 	attr.AttachBtfID = opts.AttachBtfID
 	attr.AttachBtfObjFD = int32(opts.AttachBtfObjFD)
 	attr.FdArrayCnt = opts.FdArrayCnt
+	attr.ProgTokenFD = int32(opts.TokenFD)
 	if len(opts.FdArray) == 0 {
 		return nil
 	}

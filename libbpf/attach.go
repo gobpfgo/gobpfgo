@@ -149,7 +149,7 @@ func BpfProgramAttachPerfEventOpts(prog *BpfProgram, pfd int, opts *BpfPerfEvent
 		opts = &BpfPerfEventOpts{}
 	}
 
-	if !opts.ForceIoctlAttach && perfLinkSupported() {
+	if !opts.ForceIoctlAttach && kernelSupports(prog.obj, &featPerfLink) {
 		attr := &sys.LinkCreateAttr{
 			ProgFD:          uint32(prog.fd),
 			TargetFD:        uint32(pfd),

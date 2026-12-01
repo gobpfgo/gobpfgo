@@ -50,7 +50,9 @@ type BpfMapCreateOpts struct {
 	// another BTF object.
 	ValueTypeBtfObjFD int32
 
-	// TokenFD is the BPF token fd, when the kernel and privileges allow it.
+	// TokenFD is the BPF token the kernel checks the creation against, in
+	// place of the caller's capabilities, such as the one BpfObjectTokenFD
+	// returns. The kernel reads it only when MapFlags has BPF_F_TOKEN_FD.
 	TokenFD uint32
 
 	// ExclProgHash is the program hash for exclusive map ownership. The

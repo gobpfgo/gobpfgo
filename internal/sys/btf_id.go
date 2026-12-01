@@ -137,7 +137,15 @@ func BtfGetNextID(startID uint32) (uint32, error) {
 // which the caller must close with unix.Close. A BTF that was unloaded
 // meanwhile returns ENOENT.
 func BtfGetFDByID(id uint32) (int, error) {
-	attr := &BtfGetFDByIDAttr{BtfID: id}
+	return BtfGetFDByIDOpts(id, 0, 0)
+}
+
+// BtfGetFDByIDOpts is BtfGetFDByID with the command's open_flags and token:
+// with BPF_F_TOKEN_FD in openFlags the kernel checks the call against the
+// BPF token tokenFD instead of the caller's CAP_SYS_ADMIN. A kernel that
+// does not take a token for the command refuses the flag with EINVAL.
+func BtfGetFDByIDOpts(id, openFlags uint32, tokenFD int) (int, error) {
+	attr := &BtfGetFDByIDAttr{BtfID: id, OpenFlags: openFlags, FdByIDTokenFD: int32(tokenFD)}
 	return bpfFD(BPF_BTF_GET_FD_BY_ID, attr.Marshal())
 }
 

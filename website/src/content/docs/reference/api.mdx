@@ -71,6 +71,7 @@ only** has no layer method; call the core function from layer code.
 | Load | `Object.Load` | `BpfObjectLoad` | Prepares, if `Prepare` did not, then loads every AUTO program. An object loads once. |
 | Close | `Object.Close` | `BpfObjectClose` | Closes the map, program and BTF descriptors. It does not detach links. |
 | Name the object | `Object.Name` | `BpfObjectName` | |
+| The object's BPF token | `Object.TokenFD` | `BpfObjectTokenFD` | -1 without one. The object owns it and `Close` closes it. |
 | Find a program | `Object.Program` | `BpfObjectFindProgramByName` | nil when there is none. |
 | List the programs | `Object.Programs` | `BpfObjectNextProgram` | In ELF order, without subprograms. |
 | Find a map | `Object.Map` | `BpfObjectFindMapByName` | nil when there is none. |
@@ -285,7 +286,7 @@ its layout size set.
 | `KernelLogBuf`, `KernelLogSize` | A buffer for the kernel's log of the BTF load and of the program loads, and how much of it the kernel may write. The slice is kept, not copied. |
 | `KernelLogLevel` | The log level of the BTF load and the starting log level of every program. 0 asks for a log only after a failure. |
 | `ObjectName` | The object's name, instead of the file name up to its first dot. |
-| `BpfTokenPath` | Not read: gobpfgo derives no BPF token ([Differences from libbpf](/reference/differences/)). |
+| `BpfTokenPath` | The BPF filesystem mount the load derives a BPF token from and sends with every map, program and BTF load of the object. When nil, `LIBBPF_BPF_TOKEN_PATH` is used if set, and otherwise the load tries `/sys/fs/bpf` and goes on without a token when the kernel refuses one. An empty path turns the token off; a path that yields no token fails the load. |
 
 ### BpfProgLoadOpts
 
@@ -295,9 +296,10 @@ settings for the clone. A custom section handler's prepare-load callback
 receives one filled with what the load is about to send. Its fields are
 `AttachProgFD`, `ProgFlags`, `ProgIfindex`, `KernVersion`,
 `ExpectedAttachType`, `AttachBtfID`, `AttachBtfObjFD`, `FdArray`,
-`FdArrayCnt`, and the log's `LogLevel`, `LogBuf` and `LogSize`. It has no
-BPF token, program BTF or function and line records, unlike libbpf's
-`bpf_prog_load_opts`; [Differences from
+`FdArrayCnt`, the log's `LogLevel`, `LogBuf` and `LogSize`, and `TokenFD`,
+a BPF token sent when `ProgFlags` has `BPF_F_TOKEN_FD`; a clone without one
+sends the object's token. It has no program BTF or function and line
+records, unlike libbpf's `bpf_prog_load_opts`; [Differences from
 libbpf](/reference/differences/) gives the reason.
 
 ### Attach options

@@ -31,7 +31,13 @@ const kernelLogSize = math.MaxUint32 >> 8
 // BTFs stay open until BpfObjectLoad is done with them, or until
 // BpfObjectClose for an object with a MANUAL program.
 //
-// It first resolves the .kconfig externs into the .kconfig map's initial
+// It first derives the object's BPF token, as BpfObjectOpenOpts.BpfTokenPath
+// describes: a path the caller set that yields no token fails the prepare,
+// and a token, once derived, goes with every map, program and BTF load of
+// the object and stays open, even when the prepare or the load fails, until
+// BpfObjectClose.
+//
+// It then resolves the .kconfig externs into the .kconfig map's initial
 // value, from the open options' Kconfig text and the system kernel config,
 // and the .ksyms externs: a typeless variable to its /proc/kallsyms
 // address, a typed variable or kernel function to its ID in the running
@@ -329,7 +335,10 @@ func prepareObject(obj *BpfObject) error {
 	obj.hasManualProgs = slices.ContainsFunc(obj.programs, func(p *BpfProgram) bool {
 		return p.loadStrategy == BPF_PROG_LOAD_STRATEGY_MANUAL
 	})
-	probeLoading()
+	if err := prepareToken(obj); err != nil {
+		return err
+	}
+	probeLoading(obj)
 	if err := loadVmlinuxBTF(obj); err != nil {
 		return err
 	}
@@ -349,14 +358,14 @@ func prepareObject(obj *BpfObject) error {
 			Log:   err.Error(),
 		}
 	}
-	codes, ownInsns, err := relocateObject(obj, ext, kernelBTFs, featArgCtxTag.supported, featBtfDeclTag.supported, featLdimm64FullRangeOff.supported)
+	codes, ownInsns, err := relocateObject(obj, ext, kernelBTFs, featureFn(obj, &featArgCtxTag), featureFn(obj, &featBtfDeclTag), featureFn(obj, &featLdimm64FullRangeOff))
 	if err != nil {
 		return err
 	}
 	if err := sanitizeAndLoadBTF(obj); err != nil {
 		return err
 	}
-	if err := createMaps(obj, obj.btfFD, featPercpuData.supported); err != nil {
+	if err := createMaps(obj, obj.btfFD, featureFn(obj, &featPercpuData)); err != nil {
 		return err
 	}
 	if err := relocateObjectData(codes, createFuncPtrMap); err != nil {
@@ -371,17 +380,22 @@ func prepareObject(obj *BpfObject) error {
 // kernel refuses the new limit; the prepare goes on either way. It does not
 // load the trivial program libbpf loads next to learn whether the kernel
 // loads BPF at all (DEVIATIONS 55): the prepare fails at its first map or
-// program instead.
-func probeLoading() {
+// program instead. An object with a BPF token skips the step, warning
+// included, as libbpf does; its loads still raise the limit.
+func probeLoading(obj *BpfObject) {
+	if obj.tokenFD != 0 {
+		return
+	}
 	if err := sys.BumpRlimitMemlock(); err != nil {
 		prWarn("Failed to bump RLIMIT_MEMLOCK (err = %s), you might need to do it explicitly!\n", libbpfErrstr(errnoFromError(err)))
 	}
 }
 
-// loadObjectBTF loads kernBTF, obj's BTF as the kernel takes it, and returns
-// its descriptor. The first attempt asks for no log, unless the object has
-// a KernelLogLevel, and a failed attempt without a log is tried again at
-// level 1, the only level the kernel's BTF log has. The log goes to the
+// loadObjectBTF loads kernBTF, obj's BTF as the kernel takes it, with the
+// object's BPF token, if any, and returns its descriptor. The first attempt
+// asks for no log, unless the object has a KernelLogLevel, and a failed
+// attempt without a log is tried again at level 1, the only level the
+// kernel's BTF log has. The log goes to the
 // object's KernelLogBuf or to a buffer of the load's own, as kernelLogBuf
 // gives it; the kernel refuses a log that does not fit with ENOSPC, and the
 // load then tries again with an own buffer twice as large. The error of a
@@ -397,7 +411,7 @@ func loadObjectBTF(obj *BpfObject, kernBTF []byte) (int, error) {
 		if level != 0 {
 			logBuf, own = kernelLogBuf(objectLogBuf(obj), len(logBuf))
 		}
-		fd, err := sys.BtfLoad(kernBTF, logBuf, level)
+		fd, err := sys.BtfLoad(kernBTF, logBuf, level, obj.tokenFD)
 		switch {
 		case err == nil:
 			return fd, nil

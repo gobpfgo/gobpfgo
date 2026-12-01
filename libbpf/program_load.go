@@ -65,7 +65,7 @@ func prepareProgLoad(p *BpfProgram) error {
 	if p.secDef == nil {
 		return nil
 	}
-	if p.usdt && featUprobeMultiLink.supported() {
+	if p.usdt && kernelSupports(p.obj, &featUprobeMultiLink) {
 		p.expectedAttachType = BPF_TRACE_UPROBE_MULTI
 	}
 	if err := resolveAttachBTFID(p); err != nil {
