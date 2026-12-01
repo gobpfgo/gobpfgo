@@ -77,7 +77,7 @@ C_SRCS := bench/bench.c oracle/main.c oracle/json.c oracle/oracle.c oracle/layou
 	testdata/progs/map_attrs.bpf.c testdata/progs/map_attrs_errors.bpf.c \
 	testdata/progs/set_insns.bpf.c testdata/progs/map_calls.bpf.c \
 	testdata/progs/prog_handlers.bpf.c testdata/progs/map_slots.bpf.c \
-	testdata/progs/map_slots_errors.bpf.c
+	testdata/progs/map_slots_errors.bpf.c testdata/progs/core_ptr.bpf.c
 C_HDRS := oracle/json.h oracle/oracle.h oracle/usdt_notes.h \
 	testdata/progs/module_target.h testdata/progs/tcp_cc.h
 

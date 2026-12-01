@@ -266,7 +266,7 @@ func TestBtfCustomPathLoad(t *testing.T) {
 // is LIBBPF_ERRNO__FORMAT, and an ELF object without .BTF ENODATA, while
 // one with an empty .BTF is EINVAL, as btf_new refuses no header, and one
 // without sections or section names is LIBBPF_ERRNO__FORMAT, as
-// btf_find_elf_sections refuses it; a blob
+// btf_find_elf_sections refuses it, a 32-bit object as a 64-bit one; a blob
 // with the magic and a truncated header is EINVAL. A raw blob in the other
 // byte order parses.
 func TestBtfParseErrors(t *testing.T) {
@@ -293,6 +293,8 @@ func TestBtfParseErrors(t *testing.T) {
 		{"empty .BTF", write("empty_btf.o", synthObjectWith(t, dataSection(".BTF", []byte{}))), unix.EINVAL},
 		{"no sections", write("no_sections.o", withoutSections(synthObjectWith(t))), libbpfErrnoFormat},
 		{"no section names", write("no_names.o", withHeaderShstrndx(synthObjectWith(t), 0)), libbpfErrnoFormat},
+		{"32-bit, no .BTF", write("no_btf32.o", elf32File(elfSection{".data", sampleBTF(t)})), unix.ENODATA},
+		{"32-bit, no section names", write("no_names32.o", withHeaderShstrndx(elf32BTFFile(sampleBTF(t)), 0)), libbpfErrnoFormat},
 		{"truncated header", write("truncated", append(magic, 1, 0)), unix.EINVAL},
 	} {
 		if _, err := BtfParse(c.path); !errors.Is(err, c.errno) {

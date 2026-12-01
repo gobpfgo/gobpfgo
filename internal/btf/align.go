@@ -11,8 +11,9 @@ import (
 	"github.com/gobpfgo/gobpfgo/internal/pr"
 )
 
-// AlignOf returns the natural alignment of a type in bytes, matching the C
-// library's btf__align_of on a 64-bit target.
+// AlignOf returns the natural alignment of a type in bytes, with the spec's
+// pointer size, as PointerSizeOrHost gives it: a pointer is aligned to it,
+// and an integer, enum or float to its own size up to it.
 //
 // A struct or union whose members are not naturally aligned, or whose size is
 // not a multiple of its alignment, is packed and returns 1.
@@ -24,13 +25,9 @@ func (s *Spec) AlignOf(id uint32) (int, error) {
 
 	switch t.Kind {
 	case KindInt, KindEnum, KindEnum64, KindFloat:
-		size := int(t.SizeOrType)
-		if size > 8 {
-			size = 8
-		}
-		return size, nil
+		return min(s.PointerSizeOrHost(), int(t.SizeOrType)), nil
 	case KindPtr:
-		return 8, nil
+		return s.PointerSizeOrHost(), nil
 	case KindTypedef, KindVolatile, KindConst, KindRestrict, KindTypeTag:
 		return s.AlignOf(t.SizeOrType)
 	case KindArray:

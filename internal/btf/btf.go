@@ -97,6 +97,11 @@ type Spec struct {
 	// and setStrings drops.
 	strs atomic.Pointer[string]
 
+	// ptrSz is the size of a pointer in bytes that the spec assumes, 4 or
+	// 8, or ptrSizeUnknown until PointerSize guesses it, or ptrSizeNone
+	// after a guess that found none.
+	ptrSz atomic.Int32
+
 	// layout is the kind layout section, kept byte for byte as parsed, or
 	// nil. Each encode writes it back between the types and the strings.
 	// layoutEntries are its entries, one per kind, which size the records
@@ -136,8 +141,9 @@ const (
 // once in strings: Dedup then keeps the table as it is.
 //
 // The spec keeps copies of the types and the strings; Raw returns the blob
-// with a 32-byte header and no layout section. An order that cannot append,
-// unlike the standard byte orders, is an error.
+// with a 32-byte header and no layout section. Its pointer size is
+// HostPointerSize. An order that cannot append, unlike the standard byte
+// orders, is an error.
 func NewSpec(order binary.ByteOrder, types []Type, strings []byte) (*Spec, error) {
 	if len(types) == 0 {
 		types = []Type{{Kind: KindVoid}}
@@ -148,6 +154,7 @@ func NewSpec(order binary.ByteOrder, types []Type, strings []byte) (*Spec, error
 		Strings:        append([]byte(nil), strings...),
 		stringsDeduped: true,
 	}
+	s.ptrSz.Store(HostPointerSize)
 	s.setTable(cloneTypes(types))
 	if len(s.Strings) == 0 {
 		s.Strings = []byte{0}

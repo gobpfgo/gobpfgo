@@ -43,8 +43,16 @@ func BtfNew(data []byte) (*Btf, error) {
 }
 
 // BtfParse parses a BTF file: a raw BTF blob, such as
-// /sys/kernel/btf/vmlinux, in either byte order, or an ELF object with a
-// .BTF section, whose DATASEC sizes are filled in from the ELF sections.
+// /sys/kernel/btf/vmlinux, in either byte order, or a 32-bit or 64-bit ELF
+// object with a .BTF section, whose DATASEC sizes are filled in from the ELF
+// sections.
+//
+// The table's pointer size, which the dumps and the CO-RE relocation use
+// for a pointer's size and alignment, is 4 bytes for a 32-bit ELF object
+// and 8 for a 64-bit one, whatever its long. Raw BTF has the size of its
+// first 4- or 8-byte integer named long or unsigned long, in any of C's
+// spellings, or none without one, in which case a pointer's size and
+// alignment are the host's 8 bytes.
 //
 // An ELF object with a .BTF.base section, the distilled base BTF that
 // pahole writes for a kernel module, has it parsed first and its .BTF
@@ -116,9 +124,9 @@ func btfFileFailure(path string, errno unix.Errno, log, warn string) btfFile {
 
 // parseBTFFileAsIs parses the BTF file at path as btf__parse does: raw BTF
 // in either byte order, read whole, or else the .BTF section of an ELF
-// object, on its .BTF.base when it has one, read without the object's other
-// sections, as parseELFBTFFile describes. Unlike BtfParse it keeps an ELF
-// object's DATASEC sizes as written, as btf_parse_elf does.
+// object of either class, on its .BTF.base when it has one, read without the
+// object's other sections, as parseELFBTFFile describes. Unlike BtfParse it
+// keeps an ELF object's DATASEC sizes as written, as btf_parse_elf does.
 func parseBTFFileAsIs(path string) btfFile {
 	f, err := os.Open(path)
 	if err != nil {
@@ -148,10 +156,11 @@ func parseBTFFileAsIs(path string) btfFile {
 // parseELFBTFFile parses the BTF of f, the file at path, which starts with
 // head and not with the BTF magic, as an ELF object, from its section
 // headers and BTF sections alone, as elf.ReadBTF reads them, so a vmlinux
-// image with its debug information costs its headers and its BTF. A file
-// that is not a 64-bit ELF object, or whose BTF sections cannot be read,
-// is LIBBPF_ERRNO__FORMAT, and so is one with a BTF section that is not
-// SHT_PROGBITS; one without a .BTF section fails as missingBTFFailure
+// image with its debug information costs its headers and its BTF. The BTF's
+// pointer size is the one elfPointerSize gives the object's class. A file
+// that is not a 32-bit or 64-bit ELF object, or whose BTF sections cannot
+// be read, is LIBBPF_ERRNO__FORMAT, and so is one with a BTF section that is
+// not SHT_PROGBITS; one without a .BTF section fails as missingBTFFailure
 // describes.
 func parseELFBTFFile(f *os.File, path string, head []byte) btfFile {
 	obj, err := elf.ReadBTF(f)
@@ -167,6 +176,8 @@ func parseELFBTFFile(f *os.File, path string, head []byte) btfFile {
 	if err != nil {
 		return btfFileFailure(path, errnoFromError(err), err.Error(), "")
 	}
+	// Both sizes are valid, and libbpf ignores the setter's result here too.
+	_ = spec.SetPointerSize(elfPointerSize(obj.Class))
 	sizes := make(map[string]uint32, len(obj.SectionSizes))
 	for name, size := range obj.SectionSizes {
 		sizes[name] = uint32(size)
@@ -174,14 +185,23 @@ func parseELFBTFFile(f *os.File, path string, head []byte) btfFile {
 	return btfFile{spec: spec, sectionSizes: sizes}
 }
 
+// elfPointerSize returns the pointer size btf_parse_elf gives the BTF of an
+// ELF object of class: 4 bytes for ELFCLASS32 and 8 for ELFCLASS64, the two
+// classes elf.ReadBTF reads.
+func elfPointerSize(class stdelf.Class) int {
+	if class == stdelf.ELFCLASS32 {
+		return 4
+	}
+	return 8
+}
+
 // elfHeaderWarning returns the warning btf_parse_elf prints for a file that
 // is not raw BTF and that the port's ELF reader refuses, which starts with
 // head: "failed to get EHDR from <path>" when libelf, which libbpf reads ELF
 // files with, cannot read an ELF header from it either, as
-// libelfReadsHeader decides, and "" otherwise. libelf then refuses the file
-// in a later step, with one of btf_find_elf_sections' other warnings, or
-// reads it, as a 32-bit object, which the port's reader does not tell
-// apart.
+// libelfReadsHeader decides, and "" otherwise, when libelf refuses the file
+// in a later step, with one of btf_find_elf_sections' other warnings, which
+// the port's reader does not tell apart.
 func elfHeaderWarning(path string, head []byte) string {
 	if libelfReadsHeader(head) {
 		return ""
@@ -217,15 +237,16 @@ func libelfReadsHeader(head []byte) bool {
 }
 
 // The sizes of the ELF header of each class, and the offset of e_shstrndx
-// in the 64-bit one.
+// in each, its last field.
 const (
 	elf32HeaderSize  = 52
 	elf64HeaderSize  = 64
-	elf64ShstrndxOff = 62
+	elf32ShstrndxOff = elf32HeaderSize - 2
+	elf64ShstrndxOff = elf64HeaderSize - 2
 )
 
-// missingBTFFailure returns the failed parse of obj, the 64-bit ELF file at
-// path that starts with head and has no .BTF section, as
+// missingBTFFailure returns the failed parse of obj, the ELF file at path
+// that starts with head and has no .BTF section, as
 // btf_find_elf_sections and btf_parse_elf fail it: LIBBPF_ERRNO__FORMAT with
 // "failed to get e_shstrndx" when it has no sections, and with "failed to
 // get section(1) name" when it has more than the null section and its
@@ -236,10 +257,19 @@ func missingBTFFailure(path string, head []byte, obj *elf.BTFFile) btfFile {
 	switch {
 	case obj.SectionCount == 0:
 		return btfFileFailure(path, libbpfErrnoFormat, "no section names", fmt.Sprintf("failed to get e_shstrndx from %s", path))
-	case obj.SectionCount > 1 && obj.ByteOrder.Uint16(head[elf64ShstrndxOff:]) == uint16(stdelf.SHN_UNDEF):
+	case obj.SectionCount > 1 && shstrndx(head, obj) == uint16(stdelf.SHN_UNDEF):
 		return btfFileFailure(path, libbpfErrnoFormat, "section names index is 0", fmt.Sprintf("failed to get section(1) name from %s", path))
 	}
 	return btfFileFailure(path, unix.ENODATA, "no .BTF section", fmt.Sprintf("failed to find '%s' ELF section in %s", ".BTF", path))
+}
+
+// shstrndx returns e_shstrndx from head, the start of the ELF file obj,
+// whose header elf.ReadBTF read, so head holds all of it.
+func shstrndx(head []byte, obj *elf.BTFFile) uint16 {
+	if obj.Class == stdelf.ELFCLASS32 {
+		return obj.ByteOrder.Uint16(head[elf32ShstrndxOff:])
+	}
+	return obj.ByteOrder.Uint16(head[elf64ShstrndxOff:])
 }
 
 // parseELFBTF parses the .BTF section data of an ELF object in its byte

@@ -73,28 +73,31 @@ func candidateFiles(t *testing.T) map[string]candidateFile {
 	kprobeBTF := readELFSection(t, kprobePath, ".BTF")
 	dumpBTF := readELFSection(t, progsDir+"/dump.bpf.o", ".BTF")
 	nobits, idx := withSectionType(t, kprobe, ".BTF", elf.SHT_NOBITS)
+	sample := sampleBTF(t)
 	return map[string]candidateFile{
-		"raw":         {data: kprobeBTF, btf: kprobeBTF},
-		"other raw":   {data: dumpBTF, btf: dumpBTF},
-		"elf":         {data: kprobe, btf: kprobeBTF},
-		"unreadable":  {data: kprobeBTF, unreadable: true, btf: kprobeBTF},
-		"text":        {data: []byte("not btf\n"), warn: "failed to get EHDR from %s"},
-		"short":       {data: []byte("x")},
-		"directory":   {dir: true},
-		"bad raw":     {data: append([]byte{0x9f, 0xeb, 1, 0}, make([]byte, 40)...)},
-		"no .BTF":     {data: synthObjectWith(t), warn: "failed to find '.BTF' ELF section in %s"},
-		"no sections": {data: withoutSections(synthObjectWith(t)), warn: "failed to get e_shstrndx from %s"},
-		"no names":    {data: withHeaderShstrndx(synthObjectWith(t), 0), warn: "failed to get section(1) name from %s"},
-		"empty .BTF":  {data: synthObjectWith(t, dataSection(".BTF", []byte{}))},
-		"nobits":      {data: nobits, warn: fmt.Sprintf("unexpected section type (%d) of section(%d, .BTF) from %%s", elf.SHT_NOBITS, idx)},
+		"raw":            {data: kprobeBTF, btf: kprobeBTF},
+		"other raw":      {data: dumpBTF, btf: dumpBTF},
+		"elf":            {data: kprobe, btf: kprobeBTF},
+		"unreadable":     {data: kprobeBTF, unreadable: true, btf: kprobeBTF},
+		"text":           {data: []byte("not btf\n"), warn: "failed to get EHDR from %s"},
+		"short":          {data: []byte("x")},
+		"directory":      {dir: true},
+		"bad raw":        {data: append([]byte{0x9f, 0xeb, 1, 0}, make([]byte, 40)...)},
+		"no .BTF":        {data: synthObjectWith(t), warn: "failed to find '.BTF' ELF section in %s"},
+		"no sections":    {data: withoutSections(synthObjectWith(t)), warn: "failed to get e_shstrndx from %s"},
+		"no names":       {data: withHeaderShstrndx(synthObjectWith(t), 0), warn: "failed to get section(1) name from %s"},
+		"empty .BTF":     {data: synthObjectWith(t, dataSection(".BTF", []byte{}))},
+		"nobits":         {data: nobits, warn: fmt.Sprintf("unexpected section type (%d) of section(%d, .BTF) from %%s", elf.SHT_NOBITS, idx)},
+		"elf32":          {data: elf32BTFFile(sample), btf: sample},
+		"elf32 no .BTF":  {data: elf32File(elfSection{".data", sample}), warn: "failed to find '.BTF' ELF section in %s"},
+		"elf32 no names": {data: withHeaderShstrndx(elf32BTFFile(sample), 0), warn: "failed to get section(1) name from %s"},
 	}
 }
 
-// The offsets of e_shoff, e_shnum and e_shstrndx in an ELF64 header.
+// The offsets of e_shoff and e_shnum in an ELF64 header.
 const (
-	ehShoffOff    = 0x28
-	ehShnumOff    = 0x3c
-	ehShstrndxOff = 0x3e
+	ehShoffOff = 0x28
+	ehShnumOff = 0x3c
 )
 
 // withoutSections returns a copy of the ELF64 image data whose header
@@ -106,11 +109,15 @@ func withoutSections(data []byte) []byte {
 	return out
 }
 
-// withHeaderShstrndx returns a copy of the little-endian ELF64 image data
-// whose header names section idx as the section names.
+// withHeaderShstrndx returns a copy of the little-endian ELF image data, of
+// either class, whose header names section idx as the section names.
 func withHeaderShstrndx(data []byte, idx uint16) []byte {
 	out := bytes.Clone(data)
-	binary.LittleEndian.PutUint16(out[ehShstrndxOff:], idx)
+	off := elf64ShstrndxOff
+	if elf.Class(data[elf.EI_CLASS]) == elf.ELFCLASS32 {
+		off = elf32ShstrndxOff
+	}
+	binary.LittleEndian.PutUint16(out[off:], idx)
 	return out
 }
 
@@ -162,10 +169,10 @@ type searchCase struct {
 
 // TestSearchVmlinuxImages checks that the search skips a missing file, an
 // unreadable one, a directory and every file that does not parse, warning
-// about those libbpf warns about, in order, and takes the first that parses,
-// raw BTF or an ELF image's .BTF as written, or fails with ESRCH and libbpf's
-// message in the log. Root reads a file of mode 0, so the unreadable case
-// skips as root.
+// about those libbpf warns about, in order, and takes the first that
+// parses, raw BTF or a 32-bit or 64-bit ELF image's .BTF as written, or
+// fails with ESRCH and libbpf's message in the log. Root reads a file of
+// mode 0, so the unreadable case skips as root.
 func TestSearchVmlinuxImages(t *testing.T) {
 	cases := []searchCase{
 		{"missing files", map[int]string{6: "raw"}, 6},
@@ -173,6 +180,7 @@ func TestSearchVmlinuxImages(t *testing.T) {
 		{"files that are not BTF", map[int]string{0: "text", 1: "directory", 2: "short", 3: "no .BTF", 4: "nobits", 5: "elf", 6: "raw"}, 5},
 		{"BTF that does not parse", map[int]string{0: "bad raw", 1: "empty .BTF", 3: "other raw"}, 3},
 		{"first that parses", map[int]string{2: "other raw", 5: "raw"}, 2},
+		{"32-bit images", map[int]string{0: "elf32 no names", 1: "elf32 no .BTF", 3: "elf32", 6: "raw"}, 3},
 		{"none parses", map[int]string{0: "text", 1: "no sections", 2: "no names", 3: "no .BTF", 6: "short"}, -1},
 		{"no image", nil, -1},
 	}

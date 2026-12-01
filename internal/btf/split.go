@@ -11,7 +11,8 @@ import (
 	"syscall"
 )
 
-// MergeSplit appends a module's split BTF types to the vmlinux base.
+// MergeSplit appends a module's split BTF types to the vmlinux base. The
+// merged spec has the pointer size the module would have on top of base.
 //
 // The module type IDs start after the base types and the module's references
 // already use those split IDs. The merged spec keeps the module string table;
@@ -51,8 +52,20 @@ func MergeSplit(base, module *Spec) (*Spec, error) {
 		Strings:     module.Strings,
 		mergedSplit: true,
 	}
+	merged.ptrSz.Store(mergedPointerSize(base, module))
 	merged.setTable(table)
 	return merged, nil
+}
+
+// mergedPointerSize returns the pointer size of MergeSplit's spec, as the
+// module's would be on top of base: the module's own, set or guessed, or
+// else the base's, or else none yet, for PointerSize to guess from the base
+// types first, which the merged spec starts with.
+func mergedPointerSize(base, module *Spec) int32 {
+	if size := module.ptrSz.Load(); size > 0 {
+		return size
+	}
+	return max(base.ptrSz.Load(), ptrSizeUnknown)
 }
 
 // ParseSplit decodes the split BTF data of a kernel module on top of base,

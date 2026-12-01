@@ -350,9 +350,11 @@ func (s *Spec) WalkRefs(first uint32, fn func(id uint32, kind Kind, refs []uint3
 // NewEmpty returns a spec with only the void type and no blob or strings,
 // in order, for a caller that adds types one at a time with Append and
 // encodes them with NewSpec once they are complete, as a linker does. Raw
-// returns nil and the Set methods fail, as there is no blob to patch.
+// returns nil and the Set methods fail, as there is no blob to patch. Its
+// pointer size is HostPointerSize.
 func NewEmpty(order binary.ByteOrder) *Spec {
 	s := &Spec{ByteOrder: order}
+	s.ptrSz.Store(HostPointerSize)
 	s.setTable([]*Type{{Kind: KindVoid}})
 	return s
 }
@@ -366,10 +368,12 @@ func (s *Spec) Append(t Type) uint32 {
 	return t.ID
 }
 
-// Copy returns a spec like NewEmpty's with s's types, shared, and its own
-// list of them, so types appended to one do not show in the other.
+// Copy returns a spec like NewEmpty's with s's types, shared, its own list
+// of them, so types appended to one do not show in the other, and s's
+// pointer size.
 func (s *Spec) Copy() *Spec {
 	c := NewEmpty(s.ByteOrder)
+	c.ptrSz.Store(s.ptrSz.Load())
 	c.setTable(s.typeList())
 	return c
 }

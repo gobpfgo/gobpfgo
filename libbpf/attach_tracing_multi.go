@@ -24,10 +24,6 @@ const maxBpfFuncArgs = 12
 // btfGetTypeSize follows.
 const maxResolveDepth = 32
 
-// btfPointerSize is the pointer size of the kernel BTF, which the port only
-// reads on 64-bit architectures.
-const btfPointerSize = 8
-
 // btfMaxTraceArgSize is the largest argument, a struct passed in two
 // registers, a tracing program can read.
 const btfMaxTraceArgSize = 16
@@ -205,10 +201,11 @@ func btfTypeIsTraceableFunc(spec *btf.Spec, t *btf.Type) bool {
 }
 
 // btfGetTypeSize returns the size of the type id of spec once modifiers and
-// typedefs are skipped, and that type: 0 and void for id 0, the pointer
-// size for a pointer, and the byte size of an integer, enum, struct or
-// union. Any other type, a missing one, or more than maxResolveDepth
-// modifiers, is -1, returned with void.
+// typedefs are skipped, and that type: 0 and void for id 0, spec's
+// PointerSize for a pointer, 0 when spec has none, and the byte size of an
+// integer, enum, struct or union. A type of any other kind is -1 with that
+// type, and a missing type or more than maxResolveDepth modifiers -1 with
+// void.
 func btfGetTypeSize(spec *btf.Spec, id uint32) (int, *btf.Type) {
 	void, _ := spec.TypeByID(0)
 	if id == 0 {
@@ -224,7 +221,7 @@ func btfGetTypeSize(spec *btf.Spec, id uint32) (int, *btf.Type) {
 	}
 	switch t.Kind {
 	case btf.KindPtr:
-		return btfPointerSize, t
+		return spec.PointerSize(), t
 	case btf.KindInt, btf.KindEnum, btf.KindEnum64, btf.KindStruct, btf.KindUnion:
 		return int(t.SizeOrType), t
 	}
