@@ -13,24 +13,30 @@ import (
 	"strings"
 
 	objelf "github.com/gobpfgo/gobpfgo/internal/elf"
+	"golang.org/x/sys/unix"
 )
 
 // walkObjectSections goes through the sections of e in order, as the open
-// collects them, and refuses a .BTF or .BTF.ext section that is not
-// SHT_PROGBITS with LIBBPF_ERRNO__FORMAT, the first such section in section
-// order. A section of the SHT_STRTAB or SHT_LLVM_ADDRSIG type is not
-// refused, as ignoreElfSection describes. The open does not check .BTF.base,
-// which libbpf's open ignores; BtfParse does, as btf_find_elf_sections does.
+// collects them, and returns the first refusal libbpf's collection makes
+// there:
 //
-// It also prints libbpf's info message for every section the open skips, as
-// reportSkippedSection describes, until a section libbpf refuses there: a
-// legacy "maps" section, a "version" section that is not 4 bytes long, or a
-// relocation section whose entries are not 16 bytes or whose target is past
-// the last section. libbpf stops at such a section, so nothing more is
-// printed; the port refuses those objects later, or not at all, so the walk
-// still checks the .BTF and .BTF.ext sections after it.
+//   - a .BTF or .BTF.ext section that is not SHT_PROGBITS is
+//     LIBBPF_ERRNO__FORMAT, with the section's type, index and name in the
+//     log. A section of the SHT_STRTAB or SHT_LLVM_ADDRSIG type is not
+//     refused, as ignoreElfSection describes. The open does not check
+//     .BTF.base, which libbpf's open ignores; BtfParse does, as
+//     btf_find_elf_sections does.
+//   - a legacy "maps" section is EOPNOTSUPP, with libbpf's message in the
+//     log.
+//   - a "version" section that is not 4 bytes long is LIBBPF_ERRNO__FORMAT,
+//     with "invalid kver section" in the log.
+//   - a relocation section whose entries are not 16 bytes, or whose target
+//     index is at or past the section count, is LIBBPF_ERRNO__FORMAT.
+//     libbpf prints no message there, so the log is empty.
+//
+// It also prints libbpf's info message for every section the open skips
+// before the walk ends, as collectSection describes.
 func walkObjectSections(e *objelf.Object) error {
-	refused := false
 	for i := 1; i < len(e.Sections); i++ {
 		sec := &e.Sections[i]
 		if ignoreElfSection(sec) {
@@ -43,8 +49,8 @@ func walkObjectSections(e *objelf.Object) error {
 				Log:   fmt.Sprintf("unexpected section type (%d) of section(%d, %s)", uint32(sec.Type), sec.Index, sec.Name),
 			}
 		}
-		if !refused {
-			refused = reportSkippedSection(e, sec)
+		if err := collectSection(e, sec); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -69,56 +75,66 @@ func ignoreElfSection(sec *objelf.Section) bool {
 	return false
 }
 
-// reportSkippedSection prints libbpf's info message when the open skips sec,
-// a section ignoreElfSection does not pass over, and reports whether libbpf
-// refuses the object at sec instead, as walkObjectSections describes. The
-// open skips a non-empty SHT_PROGBITS section that is neither code nor
-// data of a name it reads, a relocation section of a section that is
-// neither code nor one whose relocations it reads, and a section of a type
-// it does not read.
-func reportSkippedSection(e *objelf.Object, sec *objelf.Section) bool {
+// collectSection prints libbpf's info message when the open skips sec, a
+// section ignoreElfSection does not pass over, and returns libbpf's refusal
+// of a "version" section, a legacy "maps" section or a relocation section,
+// as walkObjectSections describes. The open skips a non-empty SHT_PROGBITS
+// section that is neither code nor data of a name it reads, a relocation
+// section of a section that is neither code nor one whose relocations it
+// reads, and a section of a type it does not read.
+func collectSection(e *objelf.Object, sec *objelf.Section) error {
 	switch {
 	case sec.Name == "license", sec.Name == mapsSec, sec.Name == ".BTF", sec.Name == ".BTF.ext":
-		return false
+		return nil
 	case sec.Name == "version":
-		return len(sec.Data) != 4
+		if len(sec.Data) != 4 {
+			return kverError()
+		}
+		return nil
 	case sec.Name == "maps":
-		return true
+		return &Error{
+			Op:    "bpf_object__open",
+			Errno: unix.EOPNOTSUPP,
+			Log:   "elf: legacy map definitions in 'maps' section are not supported by libbpf v1.0+",
+		}
 	case sec.Type == elf.SHT_SYMTAB:
-		return false
+		return nil
 	case sec.Type == elf.SHT_PROGBITS && len(sec.Data) > 0:
 		if sec.Flags&elf.SHF_EXECINSTR == 0 && !isCollectedDataSection(sec.Name) {
 			prInfo("elf: skipping unrecognized data section(%d) %s\n", sec.Index, sec.Name)
 		}
-		return false
+		return nil
 	case sec.Type == elf.SHT_REL:
-		return reportSkippedRelSection(e, sec)
+		return collectRelSection(e, sec)
 	case sec.Type == elf.SHT_NOBITS && secNameIs(sec.Name, bssSec):
-		return false
+		return nil
 	default:
 		prInfo("elf: skipping section(%d) %s (size %d)\n", sec.Index, sec.Name, sec.Size)
-		return false
+		return nil
 	}
 }
 
-// reportSkippedRelSection is reportSkippedSection for the relocation section
-// sec. libbpf reads sh_info, the index of the section sec relocates, into an
-// int, so an index past 2^31 is negative: it passes the bound check, and the
-// target is not code and has no name.
-func reportSkippedRelSection(e *objelf.Object, sec *objelf.Section) bool {
-	target := int(int32(sec.Info))
-	if sec.Entsize != elfRelSize || target >= len(e.Sections) {
-		return true
+// kverError is the open's refusal of a "version" section that is not 4
+// bytes long.
+func kverError() error {
+	return &Error{Op: "bpf_object__open", Errno: libbpfErrnoFormat, Log: "invalid kver section"}
+}
+
+// collectRelSection is collectSection for the relocation section sec: it
+// refuses sec with LIBBPF_ERRNO__FORMAT when its entries are not 16 bytes or
+// its target, the section index in sh_info, is at or past the section
+// count, and prints the skip otherwise. libbpf reads sh_info into an int but
+// compares it with the unsigned section count, so an index past 2^31 is
+// refused too.
+func collectRelSection(e *objelf.Object, sec *objelf.Section) error {
+	if sec.Entsize != elfRelSize || int(sec.Info) >= len(e.Sections) {
+		return &Error{Op: "bpf_object__open", Errno: libbpfErrnoFormat}
 	}
-	targetExec, targetName := false, "<?>"
-	if target >= 0 {
-		targetExec = e.Sections[target].Flags&elf.SHF_EXECINSTR != 0
-		targetName = e.Sections[target].Name
+	target := &e.Sections[sec.Info]
+	if target.Flags&elf.SHF_EXECINSTR == 0 && !isCollectedRelSection(sec.Name) {
+		prInfo("elf: skipping relo section(%d) %s for section(%d) %s\n", sec.Index, sec.Name, sec.Info, target.Name)
 	}
-	if !targetExec && !isCollectedRelSection(sec.Name) {
-		prInfo("elf: skipping relo section(%d) %s for section(%d) %s\n", sec.Index, sec.Name, target, targetName)
-	}
-	return false
+	return nil
 }
 
 // isCollectedDataSection reports whether the open reads the non-executable

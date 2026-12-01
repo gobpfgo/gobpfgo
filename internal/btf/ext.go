@@ -2,20 +2,27 @@
 // libbpf-source: src/btf.c
 // libbpf-source: src/libbpf_internal.h
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: btf_ext_header, btf_ext_info_sec, bpf_func_info, bpf_line_info, bpf_core_relo, btf_ext_visit_type_ids, btf_ext_visit_str_offs
+// libbpf-symbols: btf_ext_header, btf_ext_info_sec, bpf_func_info, bpf_line_info, bpf_core_relo, btf_ext_visit_type_ids, btf_ext_visit_str_offs, btf_ext_parse, btf_ext_parse_info, btf_ext_parse_sec_info
 
 package btf
 
 import (
 	"encoding/binary"
 	"fmt"
+	"syscall"
 )
 
 // extMagic is the .BTF.ext magic from the UAPI.
 const extMagic = 0xeb9f
 
-// extHeaderSize is sizeof(struct btf_ext_header).
-const extHeaderSize = 32
+// extHeaderSize is sizeof(struct btf_ext_header). extHeaderMinLen is the end
+// of its line_info_len field: the shortest header, which has no CO-RE
+// relocation fields. extHdrLenEnd is the end of its hdr_len field.
+const (
+	extHeaderSize   = 32
+	extHeaderMinLen = 24
+	extHdrLenEnd    = 8
+)
 
 // ExtSpec holds the function, line and CO-RE relocation records of a
 // .BTF.ext section.
@@ -187,23 +194,35 @@ func extHeaderLen(data []byte, spec *Spec, order binary.ByteOrder) (int, error) 
 }
 
 // extHeader validates the .BTF.ext header without a spec and returns its
-// length.
+// length, with btf_ext_parse's checks in its order: a version other than 1
+// or nonzero flags is ENOTSUP, and data too short for the header length, a
+// header past the data or reaching its end, a wrong magic and a header too
+// short for the function and line info fields are EINVAL. A header shorter
+// than the CO-RE relocation fields has none.
 func extHeader(data []byte, order binary.ByteOrder) (int, error) {
-	if len(data) < extHeaderSize {
-		return 0, fmt.Errorf("btf: .BTF.ext header out of bounds")
+	if len(data) < extHdrLenEnd {
+		return 0, fmt.Errorf("btf: .BTF.ext header too short: %w", syscall.EINVAL)
 	}
 	if order.Uint16(data) != extMagic {
-		return 0, fmt.Errorf("btf: .BTF.ext bad magic %#x", order.Uint16(data))
+		return 0, fmt.Errorf("btf: .BTF.ext bad magic %#x: %w", order.Uint16(data), syscall.EINVAL)
 	}
 	if data[2] != 1 {
-		return 0, fmt.Errorf("btf: .BTF.ext unsupported version %d", data[2])
+		return 0, fmt.Errorf("btf: .BTF.ext unsupported version %d: %w", data[2], syscall.ENOTSUP)
+	}
+	if data[3] != 0 {
+		return 0, fmt.Errorf("btf: .BTF.ext unsupported flags %#x: %w", data[3], syscall.ENOTSUP)
 	}
 
-	hdrLen := int(order.Uint32(data[4:]))
-	if hdrLen < extHeaderSize || hdrLen > len(data) {
-		return 0, fmt.Errorf("btf: .BTF.ext header length %d out of bounds", hdrLen)
+	hdrLen := uint64(order.Uint32(data[4:]))
+	switch {
+	case hdrLen > uint64(len(data)):
+		return 0, fmt.Errorf("btf: .BTF.ext header length %d past the data: %w", hdrLen, syscall.EINVAL)
+	case hdrLen == uint64(len(data)):
+		return 0, fmt.Errorf("btf: .BTF.ext has no data: %w", syscall.EINVAL)
+	case hdrLen < extHeaderMinLen:
+		return 0, fmt.Errorf("btf: .BTF.ext header length %d misses func_info and line_info: %w", hdrLen, syscall.EINVAL)
 	}
-	return hdrLen, nil
+	return int(hdrLen), nil
 }
 
 // parseExtRecords decodes one .BTF.ext subsection at the given header field
@@ -241,8 +260,14 @@ type extInfoSec struct {
 
 // extInfoSecs walks one .BTF.ext subsection at the given header field
 // offset. A subsection starts with its record size, followed by section
-// blocks of a name offset, a record count and the records.
+// blocks of a name offset, a record count and the records. A subsection
+// whose fields the header is too short for is absent, and one with a
+// record size and no section block is EINVAL, as btf_ext_parse_sec_info
+// refuses it.
 func extInfoSecs(data []byte, order binary.ByteOrder, hdrLen, fieldOff, minRec int, what string) ([]extInfoSec, error) {
+	if fieldOff+8 > hdrLen {
+		return nil, nil
+	}
 	off := int(order.Uint32(data[fieldOff:]))
 	length := int(order.Uint32(data[fieldOff+4:]))
 	if length == 0 {
@@ -264,6 +289,9 @@ func extInfoSecs(data []byte, order binary.ByteOrder, hdrLen, fieldOff, minRec i
 		return nil, fmt.Errorf("btf: .BTF.ext %s record size %d is invalid", what, recSize)
 	}
 	pos += 4
+	if pos == end {
+		return nil, fmt.Errorf("btf: .BTF.ext %s section has no records: %w", what, syscall.EINVAL)
+	}
 
 	var secs []extInfoSec
 	for pos < end {

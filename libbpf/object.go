@@ -242,14 +242,31 @@ func NewBpfObjectOpenOpts() *BpfObjectOpenOpts {
 // opts.ObjectName overrides it. opts may be nil. The caller must call
 // BpfObjectClose when done.
 //
-// The current parser requires a 64-bit BPF ELF object with a .BTF section and
-// BTF-defined maps. A malformed object returns an *Error with EINVAL, but
-// for a .BTF or .BTF.ext section that is not SHT_PROGBITS, which is
-// LIBBPF_ERRNO__FORMAT (4001), as in libbpf. A map definition's members
-// are read in their order, and the first refusal ends the open. A member
-// the parser does not know is ENOTSUP, unless
-// BpfObjectOpenOpts.RelaxedMaps is set. A map definition without a type is
-// EINVAL, and so is a key_size or value_size member, or a key or value
+// The current parser requires a 64-bit BPF ELF object with BTF-defined
+// maps. A malformed object returns an *Error with EINVAL, but for a .BTF or
+// .BTF.ext section that is not SHT_PROGBITS and a relocation section whose
+// entries are not 16 bytes or whose target index is at or past the section
+// count, which are LIBBPF_ERRNO__FORMAT (4001), and a legacy "maps"
+// section, which is EOPNOTSUPP with libbpf's message, as in libbpf.
+//
+// The object BTF is optional unless the object has a .maps section or a
+// struct_ops section, with or without a leading '?'. Such an object without
+// a .BTF section fails with ENOENT, and one whose .BTF or .BTF.ext does not
+// parse fails with the parse's errno, usually EINVAL; the error's Log holds
+// libbpf's messages, one per line, ending with "BTF is required, but is
+// missing or corrupted.", and nothing is printed. Any other object opens
+// without BTF in those cases, printing libbpf's warning through
+// LibbpfSetPrint's function for a .BTF that does not parse: BpfObjectBTF
+// returns nil, the global data maps have no BTF types and are not
+// mmapable, an extern symbol fails the open with ESRCH, and the load sends
+// no BTF. A .BTF.ext that does not parse is dropped with libbpf's warning,
+// so the object keeps its BTF and its programs load without function, line
+// or CO-RE records.
+//
+// A map definition's members are read in their order, and the first
+// refusal ends the open. A member the parser does not know is ENOTSUP,
+// unless BpfObjectOpenOpts.RelaxedMaps is set. A map definition without a
+// type is EINVAL, and so is a key_size or value_size member, or a key or value
 // type, whose size differs from the one an earlier member gave; a values
 // member, which only an array or hash of maps or a program array may
 // have, as its last member, is EINVAL in the wrong place or of the wrong
@@ -306,7 +323,8 @@ func BpfObjectOpenFile(path string, opts *BpfObjectOpenOpts) (*BpfObject, error)
 
 // BpfObjectOpenMem parses a BPF ELF object from data. The object name is
 // "mem" unless opts.ObjectName is set. The caller must call BpfObjectClose.
-// Each map holds a placeholder descriptor, as BpfObjectOpenFile describes.
+// Each map holds a placeholder descriptor, and the object BTF and the errors
+// are those of BpfObjectOpenFile.
 //
 // libbpf uses a pointer-based default name for memory buffers; gobpfgo uses
 // a stable name so diagnostics and pin paths are reproducible.
@@ -348,7 +366,12 @@ func validateOpenOpts(opts *BpfObjectOpenOpts) error {
 }
 
 // openBytes parses data and builds the object for the file and memory paths.
-// It requires a BPF ELF object with a .BTF section. opts may be nil.
+// opts may be nil.
+//
+// The object BTF is optional unless the object needs it, as initObjectBTF
+// describes. Without it the object has no BTF fixups and no .maps maps, an
+// extern symbol fails the open with ESRCH, and the global data maps have no
+// BTF value type and are not mmapable.
 func openBytes(path string, data []byte, name string, opts *BpfObjectOpenOpts) (*BpfObject, error) {
 	e, err := elf.OpenBytes(data)
 	if err != nil {
@@ -360,13 +383,9 @@ func openBytes(path string, data []byte, name string, opts *BpfObjectOpenOpts) (
 	if err := walkObjectSections(e); err != nil {
 		return nil, withPath(err, path)
 	}
-	if len(e.BTF) == 0 {
-		return nil, openError(path, fmt.Errorf("missing .BTF section"))
-	}
-
-	spec, err := btf.Parse(e.BTF, e.ByteOrder)
+	spec, err := initObjectBTF(e)
 	if err != nil {
-		return nil, openError(path, err)
+		return nil, withPath(err, path)
 	}
 	externs, err := collectExterns(e, spec)
 	if err != nil {
@@ -540,7 +559,7 @@ func objectKernVersion(e *elf.Object, running uint32) (uint32, error) {
 			continue
 		}
 		if len(sec.Data) != 4 {
-			return 0, &Error{Op: "bpf_object__open", Errno: libbpfErrnoFormat, Log: "invalid kver section"}
+			return 0, kverError()
 		}
 		version = binary.NativeEndian.Uint32(sec.Data)
 	}
@@ -571,8 +590,11 @@ func openError(path string, err error) error {
 // fixupObjectBTF fills in what the compiler leaves out of the DATASECs: the
 // section sizes and the global variable offsets from the ELF. Global variables
 // with hidden or internal visibility become static, and each DATASEC's
-// variables are sorted by offset.
+// variables are sorted by offset. An object without BTF has nothing to fix.
 func fixupObjectBTF(e *elf.Object, spec *btf.Spec) error {
+	if spec == nil {
+		return nil
+	}
 	syms := varSymbols(e)
 	if err := spec.FixupDatasecSizes(sectionSizes(e)); err != nil {
 		return err
@@ -616,8 +638,12 @@ func variableOffsets(syms map[string]elf.Symbol) map[string]uint32 {
 // descriptor, which BpfMapSetInnerMapFD sets, and records where its
 // definition is: mapsShndx, the index of the .maps ELF section, and its
 // variable's index and offset in the DATASEC, where the open looks for the
-// slots its values member initializes.
+// slots its values member initializes. A nil spec, an object without BTF,
+// has no maps here: the open refuses such an object with a .maps section.
 func parseMaps(spec *btf.Spec, mapsShndx int, pinRootPath *string, strict bool) ([]*BpfMap, error) {
+	if spec == nil {
+		return nil, nil
+	}
 	ds := spec.Find(mapsSec, btf.KindDatasec)
 	if ds == nil {
 		return nil, nil

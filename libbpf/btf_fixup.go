@@ -14,6 +14,7 @@ import (
 	"slices"
 
 	"github.com/gobpfgo/gobpfgo/internal/btf"
+	"golang.org/x/sys/unix"
 )
 
 // argCtxTag is the decl tag that marks a global function argument as the
@@ -73,6 +74,40 @@ func userPtRegsStruct() string {
 		return "user_pt_regs"
 	}
 	return "pt_regs"
+}
+
+// sanitizeAndLoadBTF gives the hidden subprograms' BTF functions static
+// linkage, as markBtfStatic describes, and loads the object BTF, sanitized
+// for the running kernel, into obj.btfFD. An object without BTF skips both
+// and keeps obj.btfFD at -1, so its maps and programs load without BTF. A
+// kernel that refuses the object's BTF leaves obj.btfFD at -1 too, with
+// libbpf's info message, unless a struct_ops section makes the BTF
+// mandatory, as objectHasStructOps describes: the prepare then fails with
+// the BTF load's errno and libbpf's message in the log.
+func sanitizeAndLoadBTF(obj *BpfObject) error {
+	if obj.btf == nil {
+		return nil
+	}
+	if err := markBtfStatic(obj); err != nil {
+		return &Error{Op: "bpf_object__load", Errno: unix.EINVAL, Log: err.Error()}
+	}
+	kernBTF, err := sanitizeBTF(obj.btf, kernelBTFFeatures())
+	if err != nil {
+		return &Error{Op: "bpf_object__load", Errno: errnoFromError(err), Log: err.Error()}
+	}
+	if obj.btfFD, err = loadObjectBTF(obj, kernBTF); err != nil {
+		errno := errnoFromError(err)
+		if objectHasStructOps(obj) {
+			return &Error{
+				Op:    "bpf_object__sanitize_and_load_btf",
+				Errno: errno,
+				Log:   fmt.Sprintf("Error loading .BTF into kernel: %s. BTF is mandatory, can't proceed.", libbpfErrstr(errno)),
+			}
+		}
+		prInfo("Error loading .BTF into kernel: %s. BTF is optional, ignoring.\n", libbpfErrstr(errno))
+		obj.btfFD = -1
+	}
+	return nil
 }
 
 // markBtfStatic gives static linkage to the BTF FUNC of every .text

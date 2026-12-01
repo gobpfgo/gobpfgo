@@ -562,3 +562,75 @@ func TestStrSec(t *testing.T) {
 		}
 	}
 }
+
+// extHeaderBytes returns a little-endian .BTF.ext of size bytes whose header
+// has the given version, flags and header length and empty function and
+// line info, followed by zeroes.
+func extHeaderBytes(size int, version, flags uint8, hdrLen uint32) []byte {
+	data := make([]byte, size)
+	if size >= 2 {
+		binary.LittleEndian.PutUint16(data, extMagic)
+	}
+	if size >= extHdrLenEnd {
+		data[2], data[3] = version, flags
+		binary.LittleEndian.PutUint32(data[4:], hdrLen)
+	}
+	return data
+}
+
+// TestExtHeaderChecks checks the .BTF.ext header as btf_ext_parse does: its
+// errno for a short blob, a bad magic, another version, flags, a header
+// past the data or reaching its end and one without the line info fields,
+// and a 24-byte header, which has no CO-RE relocation fields and parses.
+func TestExtHeaderChecks(t *testing.T) {
+	badMagic := extHeaderBytes(40, 1, 0, 32)
+	badMagic[0] = 0
+	for _, tc := range []struct {
+		name  string
+		data  []byte
+		errno syscall.Errno
+	}{
+		{"short", extHeaderBytes(7, 1, 0, 0), syscall.EINVAL},
+		{"magic", badMagic, syscall.EINVAL},
+		{"version", extHeaderBytes(40, 2, 0, 32), syscall.ENOTSUP},
+		{"flags", extHeaderBytes(40, 1, 1, 32), syscall.ENOTSUP},
+		{"past the data", extHeaderBytes(32, 1, 0, 40), syscall.EINVAL},
+		{"no data", extHeaderBytes(32, 1, 0, 32), syscall.EINVAL},
+		{"no line info", extHeaderBytes(32, 1, 0, 16), syscall.EINVAL},
+		{"24 bytes", extHeaderBytes(28, 1, 0, 24), 0},
+	} {
+		hdrLen, err := extHeader(tc.data, binary.LittleEndian)
+		if tc.errno == 0 {
+			if err != nil || hdrLen != extHeaderMinLen {
+				t.Errorf("%s: extHeader = %d, %v; want %d", tc.name, hdrLen, err, extHeaderMinLen)
+			}
+			continue
+		}
+		if !errors.Is(err, tc.errno) {
+			t.Errorf("%s: extHeader error = %v, want %v", tc.name, err, tc.errno)
+		}
+	}
+}
+
+// TestParseExtShortHeader parses .BTF.ext blobs with a 24-byte header,
+// whose last 4 bytes of data would be the CO-RE fields of a longer header:
+// without subsections it parses empty, and a function info subsection that
+// holds only its record size is EINVAL, as btf_ext_parse_sec_info refuses
+// one without records.
+func TestParseExtShortHeader(t *testing.T) {
+	spec, err := NewSpec(binary.LittleEndian, nil, []byte{0})
+	if err != nil {
+		t.Fatalf("NewSpec: %v", err)
+	}
+	empty := extHeaderBytes(28, 1, 0, extHeaderMinLen)
+	if ext, err := ParseExt(empty, spec, binary.LittleEndian); err != nil || len(ext.FuncInfos)+len(ext.LineInfos)+len(ext.CoreRelos) != 0 {
+		t.Errorf("empty subsections: ParseExt = %+v, %v; want no records", ext, err)
+	}
+
+	recSizeOnly := extHeaderBytes(28, 1, 0, extHeaderMinLen)
+	binary.LittleEndian.PutUint32(recSizeOnly[12:], 4)
+	binary.LittleEndian.PutUint32(recSizeOnly[24:], FuncInfoMinSize)
+	if _, err := ParseExt(recSizeOnly, spec, binary.LittleEndian); !errors.Is(err, syscall.EINVAL) {
+		t.Errorf("record size only: ParseExt error = %v, want EINVAL", err)
+	}
+}

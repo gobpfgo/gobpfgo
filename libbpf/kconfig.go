@@ -95,7 +95,8 @@ func symIsExtern(sym objelf.Symbol) bool {
 // .kconfig and .ksyms DATASECs for the kernel.
 //
 // Every named extern ELF symbol needs a BTF VAR or FUNC with extern linkage
-// and a DATASEC that holds it. A .kconfig extern must be a variable of a
+// and a DATASEC that holds it, so in an object without BTF, a nil spec, the
+// first one fails with ESRCH. A .kconfig extern must be a variable of a
 // supported kconfig type; a .ksyms extern is a kernel variable or function
 // the loader resolves; any other section returns ENOTSUP.
 //
@@ -159,7 +160,7 @@ func collectExterns(e *objelf.Object, spec *btf.Spec) ([]externDesc, error) {
 func newExtern(spec *btf.Spec, sym objelf.Symbol, symIdx int) (externDesc, error) {
 	btfID, errno := findExternBtfID(spec, sym.Name)
 	if errno != 0 {
-		return externDesc{}, externError(errno, "failed to find BTF for extern '%s': %v", sym.Name, errno)
+		return externDesc{}, externError(errno, "failed to find BTF for extern '%s': %d", sym.Name, -int(errno))
 	}
 	t := spec.Type(btfID)
 	ext := externDesc{
@@ -172,7 +173,7 @@ func newExtern(spec *btf.Spec, sym objelf.Symbol, symIdx int) (externDesc, error
 
 	ext.secBtfID, errno = findExternSecBtfID(spec, btfID)
 	if errno != 0 {
-		return externDesc{}, externError(errno, "failed to find BTF for extern '%s' [%d] section: %v", sym.Name, btfID, errno)
+		return externDesc{}, externError(errno, "failed to find BTF for extern '%s' [%d] section: %d", sym.Name, btfID, -int(errno))
 	}
 	sec := spec.Type(ext.secBtfID)
 
@@ -218,9 +219,12 @@ func newKcfgExtern(spec *btf.Spec, id uint32, name string) (kcfgExtern, error) {
 }
 
 // findExternBtfID returns the first BTF VAR or FUNC named name. It returns
-// EINVAL when that type does not have extern linkage and ENOENT when there is
-// none.
+// EINVAL when that type does not have extern linkage, ENOENT when there is
+// none and ESRCH when the object has no BTF, a nil spec.
 func findExternBtfID(spec *btf.Spec, name string) (uint32, syscall.Errno) {
+	if spec == nil {
+		return 0, unix.ESRCH
+	}
 	for id := uint32(1); id < spec.TypeCnt(); id++ {
 		if kind := spec.TypeKind(id); kind != btf.KindVar && kind != btf.KindFunc {
 			continue

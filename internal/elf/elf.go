@@ -274,6 +274,13 @@ func OpenBytes(data []byte) (*Object, error) {
 	return o, nil
 }
 
+// parseRelocs reads the entries of the relocation section s, which relocates
+// the section named target. An entry size of 0 reads Elf64_Rel or
+// Elf64_Rela entries. A section whose entries are smaller than an
+// Elf64_Rel cannot be read and gives no relocations, so the object still
+// parses and its consumer decides, as libbpf's do: the object open refuses
+// such an SHT_REL section unless it ignores the section, the linker refuses
+// it, and a BTF file parse does not read relocations.
 func parseRelocs(s *elf.Section, target string, symbols []Symbol, order binary.ByteOrder) ([]Reloc, error) {
 	data, err := s.Data()
 	if err != nil {
@@ -288,7 +295,7 @@ func parseRelocs(s *elf.Section, target string, symbols []Symbol, order binary.B
 		}
 	}
 	if entSize < 16 {
-		return nil, fmt.Errorf("elf: relocation entry size %d in %s", entSize, s.Name)
+		return nil, nil
 	}
 
 	var relocs []Reloc

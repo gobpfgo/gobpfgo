@@ -248,9 +248,10 @@ func BtfDedup(b *Btf, opts *BtfDedupOpts) error {
 	return nil
 }
 
-// BpfObjectBTF returns the object's parsed BTF table. The descriptor is
-// borrowed: the caller must not free it and must not use it after
-// BpfObjectClose.
+// BpfObjectBTF returns the object's parsed BTF table, or nil for an object
+// opened without BTF, as BpfObjectOpenFile describes, and after
+// BpfObjectClose. The descriptor is borrowed: the caller must not free it
+// and must not use it after BpfObjectClose.
 func BpfObjectBTF(obj *BpfObject) *Btf {
 	if obj == nil || obj.btf == nil {
 		return nil

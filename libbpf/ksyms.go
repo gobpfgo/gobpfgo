@@ -81,10 +81,13 @@ func essentialName(name string) string {
 }
 
 // addDummyKsymVar adds the dummy_ksym VAR when the .ksyms DATASEC lists a
-// function and returns its ID, or 0 when there is no .ksyms DATASEC or it
-// has only variables. The VAR is allocated and has the first 32-bit integer
-// type of the object, or void when there is none.
+// function and returns its ID, or 0 when there is no BTF, no .ksyms DATASEC
+// or one with only variables. The VAR is allocated and has the first 32-bit
+// integer type of the object, or void when there is none.
 func addDummyKsymVar(spec *btf.Spec) (uint32, error) {
+	if spec == nil {
+		return 0, nil
+	}
 	sec := spec.Find(btf.KsymsSec, btf.KindDatasec)
 	if sec == nil {
 		return 0, nil
