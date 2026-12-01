@@ -285,7 +285,7 @@ func TestBpfProgramAttachFreplace(t *testing.T) {
 			defer BpfObjectClose(obj)
 			prog := findProgram(t, obj, "replace_xdp")
 			attach := func(p *BpfProgram) (*BpfLink, error) { return a.attach(p, targetProg.fd) }
-			checkFreplaceAttach(t, prog, attach, targetProg.id, fn.ID)
+			checkFreplaceAttach(t, prog, attach, progIDOf(targetProg.fd), fn.ID)
 		})
 	}
 }
@@ -311,7 +311,7 @@ func TestBpfProgramAttachFreplaceBare(t *testing.T) {
 	obj := loadFreplaceObject(t, "freplace_bare.bpf.o", "replace_bare", targetProg.fd, "xdp_pass")
 	defer BpfObjectClose(obj)
 	prog := findProgram(t, obj, "replace_bare")
-	checkFreplaceAttach(t, prog, func(p *BpfProgram) (*BpfLink, error) { return BpfProgramAttach(p) }, targetProg.id, fn.ID)
+	checkFreplaceAttach(t, prog, func(p *BpfProgram) (*BpfLink, error) { return BpfProgramAttach(p) }, progIDOf(targetProg.fd), fn.ID)
 }
 
 // checkFreplaceAttach attaches prog with attach and checks the tracing

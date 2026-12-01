@@ -271,7 +271,7 @@ its layout size set.
 | `KernelLogBuf`, `KernelLogSize` | A buffer for the kernel's log of the BTF load and of the program loads, and how much of it the kernel may write. The slice is kept, not copied. |
 | `KernelLogLevel` | The log level of the BTF load and the starting log level of every program. 0 asks for a log only after a failure. |
 | `ObjectName` | The object's name, instead of the file name up to its first dot. |
-| `BpfTokenPath` | A bpffs mount from which to derive a BPF token. |
+| `BpfTokenPath` | Not read: gobpfgo derives no BPF token ([Differences from libbpf](/reference/differences/)). |
 
 ### BpfProgLoadOpts
 

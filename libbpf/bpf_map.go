@@ -60,7 +60,6 @@ type BpfMap struct {
 	// -1 once a failed load or BpfObjectClose closed it.
 	autocreate bool
 	fd         int
-	id         uint32
 
 	// autoattach is the flag of BpfMapSetAutoattach, set by the open for
 	// the struct_ops maps of struct_ops sections. Nothing reads it.

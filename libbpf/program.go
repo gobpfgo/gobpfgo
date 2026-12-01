@@ -87,9 +87,6 @@ type BpfProgram struct {
 	insns          []byte
 	relocs         []elf.Reloc
 	fd             int
-	id             uint32
-	xlatedInsnCnt  int
-	jitedLen       uint32
 	// secIdx is the index of the section that holds the program's
 	// function, and secInsnOff and secInsnCnt are the function's first
 	// instruction and length in it. relocs cover only that function, with

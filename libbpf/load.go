@@ -72,20 +72,20 @@ func mapTakesBTF(mapType BpfMapType) bool {
 }
 
 // loadProgram loads the relocated code of one main program and records its
-// descriptor, id and loaded lengths in the program. The code carries the
-// subprograms the program calls and their function and line records. A
-// program without a type, because no section definition matched its
-// section and BpfProgramSetType did not give it one, returns EINVAL before
-// anything reaches the kernel, and so does a struct_ops program without an
-// attach BTF id: one no struct_ops map refers to, unless
-// BpfProgramSetAttachTarget set the id, and a program BpfProgramSetInsns
-// left without instructions. A program with a section definition is then
-// prepared as prepareProgLoad describes, and one a custom handler matched
-// goes through the handler's ProgPrepareLoadFn, as prepareLoadAttr
-// describes, once its attributes are built. The load asks for the verifier
-// log as BpfProgramSetLogLevel describes, as progLoadRetry sends it. A
-// program the kernel takes gets the object's .rodata maps bound, as
-// bindRodataMaps describes.
+// descriptor in the program; it reads nothing back from the kernel about the
+// program. The code carries the subprograms the program calls and their
+// function and line records. A program without a type, because no section
+// definition matched its section and BpfProgramSetType did not give it one,
+// returns EINVAL before anything reaches the kernel, and so does a
+// struct_ops program without an attach BTF id: one no struct_ops map refers
+// to, unless BpfProgramSetAttachTarget set the id, and a program
+// BpfProgramSetInsns left without instructions. A program with a section
+// definition is then prepared as prepareProgLoad describes, and one a custom
+// handler matched goes through the handler's ProgPrepareLoadFn, as
+// prepareLoadAttr describes, once its attributes are built. The load asks
+// for the verifier log as BpfProgramSetLogLevel describes, as progLoadRetry
+// sends it. A program the kernel takes gets the object's .rodata maps bound,
+// as bindRodataMaps describes.
 func loadProgram(obj *BpfObject, code *progCode, license []byte) error {
 	p := code.prog
 	logLevel := p.logLevel
@@ -129,19 +129,7 @@ func loadProgram(obj *BpfObject, code *progCode, license []byte) error {
 		}
 	}
 	bindRodataMaps(obj, p, fd)
-	info, err := sys.ProgInfoByFD(fd)
-	if err != nil {
-		unix.Close(fd)
-		return &Error{
-			Op:    "bpf_obj_get_info_by_fd",
-			Errno: errnoFromError(err),
-			Log:   p.name,
-		}
-	}
 	p.fd = fd
-	p.id = info.ID
-	p.xlatedInsnCnt = int(info.XlatedProgLen / bpfInsnLength)
-	p.jitedLen = info.JitedProgLen
 	return nil
 }
 
@@ -303,39 +291,32 @@ func gateMapAutocreate(m *BpfMap, percpuData func() bool) {
 	}
 }
 
-// createMap creates m with the object BTF, as createKernelMap describes,
-// and records its id. A reused map keeps its descriptor and only gets the
-// id. A global data map gets its initial contents after creation, and an
-// ARENA map is mapped and gets the global __arena variables, as mmapArena
-// describes. A created map whose definition initializes slots with maps,
-// and that is not a program array, then gets them, as initMapInMapSlots
-// describes; a reused map does not.
+// createMap creates m with the object BTF, as createKernelMap describes. A
+// reused map keeps its descriptor and is left as it is. A global data map
+// gets its initial contents after creation, and an ARENA map is mapped and
+// gets the global __arena variables, as mmapArena describes. A created map
+// whose definition initializes slots with maps, and that is not a program
+// array, then gets them, as initMapInMapSlots describes. It reads nothing
+// back from the kernel about the map.
 func createMap(m *BpfMap, btfFD int) error {
-	if !m.reused {
-		if err := createKernelMap(m, btfFD); err != nil {
+	if m.reused {
+		return nil
+	}
+	if err := createKernelMap(m, btfFD); err != nil {
+		return err
+	}
+	if m.libbpfType != libbpfMapUnspec {
+		if err := populateInternalMap(m); err != nil {
 			return err
 		}
-		if m.libbpfType != libbpfMapUnspec {
-			if err := populateInternalMap(m); err != nil {
-				return err
-			}
-		} else if m.mapType == BPF_MAP_TYPE_ARENA {
-			if err := mmapArena(m); err != nil {
-				return err
-			}
-		}
-		if len(m.initMapSlots) != 0 && m.mapType != BPF_MAP_TYPE_PROG_ARRAY {
-			if err := initMapInMapSlots(m); err != nil {
-				return err
-			}
+	} else if m.mapType == BPF_MAP_TYPE_ARENA {
+		if err := mmapArena(m); err != nil {
+			return err
 		}
 	}
-
-	info, err := sys.MapInfoByFD(m.fd)
-	if err != nil {
-		return &Error{Op: "bpf_obj_get_info_by_fd", Errno: errnoFromError(err), Log: m.name}
+	if len(m.initMapSlots) != 0 && m.mapType != BPF_MAP_TYPE_PROG_ARRAY {
+		return initMapInMapSlots(m)
 	}
-	m.id = info.ID
 	return nil
 }
 

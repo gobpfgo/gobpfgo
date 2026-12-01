@@ -237,8 +237,12 @@ func TestProgHandlerPrepareLoadRetype(t *testing.T) {
 	loadOrSkip(t, obj)
 
 	checkKernelProgType(t, p, BPF_PROG_TYPE_XDP)
-	if p.xlatedInsnCnt != 3 {
-		t.Errorf("kernel has %d instructions, want the callback's 3", p.xlatedInsnCnt)
+	info, err := BpfProgramInfo(p)
+	if err != nil {
+		t.Fatalf("BpfProgramInfo: %v", err)
+	}
+	if got := info.XlatedProgLen / bpfInsnLength; got != 3 {
+		t.Errorf("kernel has %d instructions, want the callback's 3", got)
 	}
 	if !bytes.Equal(logBuf, make([]byte, len(logBuf))) {
 		t.Errorf("the load asked for the log at the callback's level: %q", strings.TrimRight(string(logBuf), "\x00"))
