@@ -119,9 +119,11 @@ pull request.
   `CAP_PERFMON` for tracing programs and `CAP_NET_ADMIN` for network ones.
   Opening objects, linking, dedup and dumps need no privileges.
 - **Locked memory:** kernels before 5.11 charge BPF maps and programs to
-  `RLIMIT_MEMLOCK`, which gobpfgo does not raise as libbpf does. On 5.10,
-  raise it before loading, or a large load fails with `EPERM`
-  ([differences](differences.md#not-supported)).
+  `RLIMIT_MEMLOCK`. As libbpf does, gobpfgo raises the process's limit to
+  infinity before its first map, program or BTF load there, or to the value
+  of `LibbpfSetMemlockRlim`, which 0 turns off. A process without
+  `CAP_SYS_RESOURCE` cannot raise it past its hard limit, and a load past
+  the limit then fails with `EPERM`.
 
 ## Not supported
 
@@ -131,9 +133,8 @@ pull request.
   port; both are rejected explicitly.
 - Arena placement at a caller-chosen `map_extra` address, which needs
   `unsafe`; arena globals use the kernel-chosen mapping.
-- Not ported yet: BPF tokens, the `RLIMIT_MEMLOCK` raise before a load, the
-  search for a vmlinux image on disk when `/sys/kernel/btf/vmlinux` is
-  missing, and BTF files in 32-bit ELF.
+- Not ported yet: BPF tokens, the search for a vmlinux image on disk when
+  `/sys/kernel/btf/vmlinux` is missing, and BTF files in 32-bit ELF.
 
 Other differences from libbpf, intentional or gaps being closed, are listed in
 [Differences from libbpf](differences.md).

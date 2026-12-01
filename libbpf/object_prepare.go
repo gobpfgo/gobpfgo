@@ -2,7 +2,7 @@
 // libbpf-source: src/libbpf.c
 // libbpf-source: src/btf.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: bpf_object__prepare, bpf_object_prepare, bpf_object__load, bpf_object_load, bpf_object_prepare_progs, bpf_object__load_progs, bpf_object_post_load_cleanup, bpf_object_cleanup_btf, btf_load_into_kernel
+// libbpf-symbols: bpf_object__prepare, bpf_object_prepare, bpf_object__probe_loading, bpf_object__load, bpf_object_load, bpf_object_prepare_progs, bpf_object__load_progs, bpf_object_post_load_cleanup, bpf_object_cleanup_btf, btf_load_into_kernel
 
 //go:build linux && (amd64 || arm64)
 
@@ -329,6 +329,7 @@ func prepareObject(obj *BpfObject) error {
 	obj.hasManualProgs = slices.ContainsFunc(obj.programs, func(p *BpfProgram) bool {
 		return p.loadStrategy == BPF_PROG_LOAD_STRATEGY_MANUAL
 	})
+	probeLoading()
 	if err := loadVmlinuxBTF(obj); err != nil {
 		return err
 	}
@@ -363,6 +364,18 @@ func prepareObject(obj *BpfObject) error {
 	}
 	setFinalInsns(codes, ownInsns)
 	return nil
+}
+
+// probeLoading raises RLIMIT_MEMLOCK before the prepare's first load, as
+// sys.BumpRlimitMemlock describes, and prints libbpf's warning when the
+// kernel refuses the new limit; the prepare goes on either way. It does not
+// load the trivial program libbpf loads next to learn whether the kernel
+// loads BPF at all (DEVIATIONS 55): the prepare fails at its first map or
+// program instead.
+func probeLoading() {
+	if err := sys.BumpRlimitMemlock(); err != nil {
+		prWarn("Failed to bump RLIMIT_MEMLOCK (err = %s), you might need to do it explicitly!\n", libbpfErrstr(errnoFromError(err)))
+	}
 }
 
 // loadObjectBTF loads kernBTF, obj's BTF as the kernel takes it, and returns

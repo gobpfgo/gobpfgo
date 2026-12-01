@@ -76,9 +76,15 @@ func NewBpfMapCreateOpts() *BpfMapCreateOpts {
 // in the name; other characters make the call fail with EINVAL. opts may be
 // nil.
 //
+// Before anything else, also before it checks opts, it raises
+// RLIMIT_MEMLOCK where the kernel needs it, as LibbpfSetMemlockRlim
+// describes.
+//
 // The caller owns the descriptor and must close it with unix.Close. A failed
 // call returns a negative descriptor and an *Error with the kernel errno.
 func BpfMapCreate(mapType BpfMapType, name string, keySize, valueSize, maxEntries uint32, opts *BpfMapCreateOpts) (int, error) {
+	sys.BumpRlimitMemlock()
+
 	if opts != nil && opts.Sz != 0 && opts.Sz != bpfMapCreateOptsSize {
 		return -1, &Error{Op: "bpf_map_create", Errno: unix.EINVAL}
 	}

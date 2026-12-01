@@ -127,12 +127,6 @@ var transcriptAllowances = []transcriptAllowance{
 	},
 	{
 		side:      libbpfOnly,
-		call:      callPattern{cmd: "BPF_PROG_LOAD", size: "148", fields: []callField{{"prog_type", "BPF_PROG_TYPE_SOCKET_FILTER"}, {"prog_name", `""`}}},
-		reason:    "probe_memcg_account, which bump_rlimit_memlock runs to decide whether to raise RLIMIT_MEMLOCK; the port leaves the limit to the caller",
-		deviation: 55,
-	},
-	{
-		side:      libbpfOnly,
 		call:      callPattern{cmd: "BPF_PROG_LOAD", size: "168", fields: []callField{{"prog_type", "BPF_PROG_TYPE_SOCKET_FILTER"}, {"prog_name", `""`}}},
 		reason:    "the trivial socket filter of bpf_object__probe_loading, which fails the load early on a kernel that loads no BPF; the port fails at its first map or program instead",
 		deviation: 55,

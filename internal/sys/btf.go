@@ -77,8 +77,13 @@ func btfLoadFieldLayout() []fieldLayout {
 // zero.
 //
 // The caller owns the descriptor and must close it with unix.Close. A failed
-// call returns a negative descriptor and the kernel errno.
+// call returns a negative descriptor and the kernel errno. It first raises
+// RLIMIT_MEMLOCK where the kernel needs it, as BumpRlimitMemlock describes,
+// and goes on whether that succeeded or not; then it returns EINVAL before
+// the load when btf is empty.
 func BtfLoad(btf []byte, logBuf []byte, logLevel uint32) (int, error) {
+	BumpRlimitMemlock()
+
 	if len(btf) == 0 {
 		return -1, unix.EINVAL
 	}

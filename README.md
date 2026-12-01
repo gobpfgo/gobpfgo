@@ -112,8 +112,8 @@ A ratio is Go time divided by C time, so 1.00 is equal and above 1 is slower. Th
 - Skeleton generation: the light skeleton and a `bpfgen` generator are not provided. Load objects through the `libbpf` and `bpf` packages.
 - Big-endian linker input and split-BTF dedup. Neither has a consumer in this port; both are rejected explicitly.
 - Arena placement at a caller-chosen `map_extra` address and `perf_buffer__new_raw`'s raw record pointer, which need `unsafe`; arena globals use the kernel-chosen mapping, and the perf buffer's sample callback gets the record bytes.
-- Most of libbpf's low-level `bpf.h` calls: gobpfgo exports the object API plus `BpfMapCreate`, `BpfMapInfoByFD`, `BpfProgBindMap` and `BpfIterCreate`. Programs and BTF load through an object, and link information, program test runs and device offload have no call.
-- Not ported yet: BPF tokens, the `RLIMIT_MEMLOCK` raise before a load, the search for a vmlinux image on disk when `/sys/kernel/btf/vmlinux` is missing, and BTF files in 32-bit ELF. [docs/differences.md](docs/differences.md) has the details.
+- Most of libbpf's low-level `bpf.h` calls: gobpfgo exports the object API plus `BpfMapCreate`, `BpfMapInfoByFD`, `BpfProgBindMap`, `BpfIterCreate` and `LibbpfSetMemlockRlim`. Programs and BTF load through an object, and link information, program test runs and device offload have no call.
+- Not ported yet: BPF tokens, the search for a vmlinux image on disk when `/sys/kernel/btf/vmlinux` is missing, and BTF files in 32-bit ELF. [docs/differences.md](docs/differences.md) has the details.
 - C ABI or C consumers, cgo, the `unsafe` package, BPF program authoring (programs stay in C and are compiled by clang), and Windows or non-Linux kernels.
 
 ## Documentation
