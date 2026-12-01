@@ -1,13 +1,45 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/bpf.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: bpf_prog_bind_map, bpf_map_get_info_by_fd
+// libbpf-symbols: libbpf_set_memlock_rlim, bpf_prog_bind_map, bpf_map_get_info_by_fd
 
 //go:build linux && (amd64 || arm64)
 
 package libbpf
 
 import "github.com/gobpfgo/gobpfgo/internal/sys"
+
+// LibbpfSetMemlockRlim sets the value, in bytes, that the library gives
+// RLIMIT_MEMLOCK on a kernel that charges BPF memory to that limit, as
+// Linux does before 5.11. The default is unix.RLIM_INFINITY, and 0 keeps
+// the library from changing the limit. The value and the limit are
+// process-wide: they apply to every object, every BpfMapCreate and every
+// goroutine.
+//
+// The process's first map, program or BTF load, a feature probe's or the
+// object prepare's included, first loads a two-instruction socket filter
+// that calls bpf_ktime_get_coarse_ns, a helper of Linux 5.11, to learn
+// whether the kernel charges BPF memory to the memory cgroup instead, and
+// keeps the answer for the life of the process. A probe the kernel refuses,
+// or a signal interrupts, counts as no memory cgroup accounting. Without
+// it, that first load sets the soft and the hard limit to the value, once,
+// whatever the limit was before. A refused setrlimit, EPERM for a process
+// without CAP_SYS_RESOURCE that asks for more than its hard limit, leaves
+// the limit as it was and is not tried again, and the load goes on; when
+// that first load is BpfObjectPrepare's or BpfObjectLoad's, they print
+// libbpf's warning about it. With memory cgroup accounting the library
+// never changes the limit.
+//
+// Call it before the first load. Once that load has run on a kernel without
+// memory cgroup accounting, it returns an *Error with EBUSY and changes
+// nothing, also when the value was 0; on a kernel with the accounting it
+// always succeeds.
+func LibbpfSetMemlockRlim(memlockBytes uintptr) error {
+	if err := sys.SetMemlockRlim(uint64(memlockBytes)); err != nil {
+		return &Error{Op: "libbpf_set_memlock_rlim", Errno: errnoFromError(err)}
+	}
+	return nil
+}
 
 // BpfProgBindMap makes the loaded program progFD hold a reference to the
 // map mapFD, as if the program's code used it: the kernel lists the map

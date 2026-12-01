@@ -36,11 +36,15 @@ func BPF(cmd uint32, attr []byte) error {
 }
 
 // MapCreate calls BPF_MAP_CREATE and returns the new map file descriptor,
-// which is never 0, 1 or 2, as EnsureGoodFD describes.
+// which is never 0, 1 or 2, as EnsureGoodFD describes. It first raises
+// RLIMIT_MEMLOCK where the kernel needs it, as BumpRlimitMemlock describes,
+// and creates the map whether that succeeded or not.
 //
 // When exclHash is non-empty, its address and length are passed as the
 // exclusive program hash and the slice is kept alive for the syscall.
 func MapCreate(attr *MapCreateAttr, exclHash []byte) (int, error) {
+	BumpRlimitMemlock()
+
 	if len(exclHash) > 0 {
 		attr.ExclProgHash = uint64(addr(exclHash))
 		attr.ExclProgHashSize = uint32(len(exclHash))

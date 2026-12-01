@@ -104,7 +104,8 @@ them from the core in code that otherwise uses the layer:
   lookups, `BpfProgLineInfo*`;
 - the feature probes and name lookups, such as `LibbpfProbeBpfProgType` and
   `LibbpfProgTypeByName`;
-- the print callback, `LibbpfSetPrint`, and custom section handlers,
+- the print callback, `LibbpfSetPrint`, the locked-memory limit,
+  `LibbpfSetMemlockRlim`, and custom section handlers,
   `LibbpfRegisterProgHandler`;
 - `BpfMapCreate`, which creates a map outside any object, and
   `BpfIterCreate`, which takes a link descriptor from `Link.FD`;

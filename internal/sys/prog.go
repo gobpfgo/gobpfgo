@@ -198,9 +198,13 @@ func retryProgLoad(attempts int, load func() (int, error)) (int, error) {
 // The caller sets ProgType, InsnCnt, ProgFlags, ExpectedAttachType and
 // ProgBtfFD before calling, plus the record size and count of each record
 // array it passes. The caller owns the descriptor and must close it with
-// unix.Close. It returns EINVAL before the syscall when insns or license is
-// empty or both AttachProgFD and AttachBtfObjFD are set.
+// unix.Close. It first raises RLIMIT_MEMLOCK where the kernel needs it, as
+// BumpRlimitMemlock describes, and goes on whether that succeeded or not;
+// then it returns EINVAL before the load when insns or license is empty or
+// both AttachProgFD and AttachBtfObjFD are set.
 func ProgLoad(attr *ProgLoadAttr, insns, license, logBuf, funcInfo, lineInfo, fdArray []byte) (int, error) {
+	BumpRlimitMemlock()
+
 	if len(insns) == 0 || len(license) == 0 {
 		return -1, unix.EINVAL
 	}

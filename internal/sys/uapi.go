@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: include/uapi/linux/bpf.h
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: enum bpf_cmd, enum bpf_map_type, enum bpf_attach_type, BPF_OBJ_NAME_LEN, BPF_F_ID
+// libbpf-symbols: enum bpf_cmd, enum bpf_map_type, enum bpf_prog_type, enum bpf_func_id, enum bpf_attach_type, BPF_OBJ_NAME_LEN, BPF_F_ID
 
 //go:build linux && (amd64 || arm64)
 
@@ -36,6 +36,12 @@ const (
 	BPF_PROG_BIND_MAP              = 35
 	BPF_MAP_TYPE_ARRAY             = 2
 	BPF_OBJ_NAME_LEN               = 16
+)
+
+// The program type and helper of the memory accounting probe.
+const (
+	BPF_PROG_TYPE_SOCKET_FILTER  = 1
+	BPF_FUNC_ktime_get_coarse_ns = 160
 )
 
 // BPF_F_ID marks relative_fd in BPF_LINK_CREATE as an object id rather than

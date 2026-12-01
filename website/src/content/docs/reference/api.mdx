@@ -213,6 +213,7 @@ descriptor, so a layer reader is made from a `*bpf.Map`.
 | Section name to attach type | **core only** | `LibbpfAttachTypeByName` | For `BPF_PROG_ATTACH`, as libbpf's legacy lookup. |
 | Count the possible CPUs | **core only** | `LibbpfNumPossibleCpus` | Per-CPU map values hold one slot per possible CPU. |
 | Route library messages | **core only** | `LibbpfSetPrint` | Process-wide; nil silences the library. |
+| Set the locked-memory limit | **core only** | `LibbpfSetMemlockRlim` | Process-wide; the value the first load gives `RLIMIT_MEMLOCK` on kernels before 5.11, infinity by default and 0 for none. Call it before the first load; afterwards it returns `EBUSY` there. |
 | Register a custom section handler | **core only** | `LibbpfRegisterProgHandler`, `LibbpfUnregisterProgHandler` | Matches section names before libbpf's table, with setup, prepare-load and attach callbacks in `LibbpfProgHandlerOpts`. |
 
 ## Errors

@@ -29,6 +29,9 @@ func TestMain(m *testing.M) {
 	if path := os.Getenv(transcriptChildEnv); path != "" {
 		os.Exit(transcriptChild(path))
 	}
+	if spec := os.Getenv(memlockChildEnv); spec != "" {
+		os.Exit(memlockChild(spec))
+	}
 	os.Exit(m.Run())
 }
 

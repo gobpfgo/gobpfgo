@@ -125,9 +125,11 @@ per-CPU global data, tracing multi, callx and cgroup struct_ops.
   [production chapter](/guide/production/#privileges) covers the
   files a tool also reads.
 - **Locked memory:** kernels before 5.11 charge BPF maps and programs to
-  `RLIMIT_MEMLOCK`, which gobpfgo does not raise as libbpf does. On 5.10,
-  raise it before loading, for example with `unix.Setrlimit`, or a large
-  load fails with `EPERM` ([differences](/reference/differences/)).
+  `RLIMIT_MEMLOCK`. As libbpf does, gobpfgo raises the process's limit to
+  infinity before its first map, program or BTF load there, or to the value
+  of `libbpf.LibbpfSetMemlockRlim`, which 0 turns off. A process without
+  `CAP_SYS_RESOURCE` cannot raise it past its hard limit, and a load past
+  the limit then fails with `EPERM`.
 
 [Install](/start/install/#check-your-kernel) shows the commands that
 check a kernel before the tutorial.
