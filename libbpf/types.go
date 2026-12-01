@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: include/uapi/linux/bpf.h
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: enum bpf_map_type, enum bpf_prog_type, enum bpf_attach_type, BPF_F_SLEEPABLE, BPF_F_XDP_HAS_FRAGS, BPF_F_CPU, BPF_F_ALL_CPUS, BPF_F_BEFORE, BPF_F_AFTER, BPF_F_ID, BPF_F_PREORDER, BPF_F_LINK, BPF_F_VTYPE_BTF_OBJ_FD
+// libbpf-symbols: enum bpf_map_type, enum bpf_prog_type, enum bpf_attach_type, BPF_F_SLEEPABLE, BPF_F_XDP_HAS_FRAGS, BPF_F_CPU, BPF_F_ALL_CPUS, BPF_F_BEFORE, BPF_F_AFTER, BPF_F_ID, BPF_F_PREORDER, BPF_F_LINK, BPF_F_VTYPE_BTF_OBJ_FD, BPF_F_TOKEN_FD
 
 package libbpf
 
@@ -180,6 +180,13 @@ const (
 // passes, not in vmlinux. BPF_F_LINK, as a map creation flag, makes a
 // struct_ops map one that a BPF_STRUCT_OPS link registers.
 const BPF_F_VTYPE_BTF_OBJ_FD uint32 = 1 << 15
+
+// BPF_F_TOKEN_FD tells the kernel to read a command's token field: in
+// BpfMapCreateOpts.MapFlags it makes the kernel check the creation against
+// TokenFD, and in BpfProgLoadOpts.ProgFlags it does the same for a program
+// load. An object's loads set it themselves when the object has a BPF
+// token.
+const BPF_F_TOKEN_FD uint32 = 1 << 16
 
 // BpfFuncID is a helper id from enum bpf_func_id.
 type BpfFuncID uint32

@@ -205,6 +205,9 @@ func TestKprobeObjectOpen(t *testing.T) {
 	if obj.BTF() == nil {
 		t.Error("BTF = nil for an object with BTF")
 	}
+	if fd := obj.TokenFD(); fd != -1 {
+		t.Errorf("TokenFD before Load = %d, want -1", fd)
+	}
 
 	key := make([]byte, counts.KeySize())
 	value := make([]byte, counts.ValueSize())
@@ -517,6 +520,9 @@ func checkClosedAccessors(t *testing.T, obj *bpf.Object, prog *bpf.Program, coun
 	if obj.BTF() != nil {
 		t.Error("BTF after Close is not nil")
 	}
+	if fd := obj.TokenFD(); fd != -1 {
+		t.Errorf("TokenFD after Close = %d, want -1", fd)
+	}
 	if got := programMetaOf(prog); got != (programMeta{}) || prog.FD() != -1 || prog.Insns() != nil {
 		t.Errorf("Program after Close = %+v, FD %d, %d insn bytes", got, prog.FD(), len(prog.Insns()))
 	}
@@ -566,7 +572,7 @@ func TestNilReceivers(t *testing.T) {
 	}
 	link.Disconnect()
 	link.Destroy()
-	if obj.Name() != "" || obj.Programs() != nil || obj.Program("x") != nil || obj.BTF() != nil ||
+	if obj.Name() != "" || obj.Programs() != nil || obj.Program("x") != nil || obj.BTF() != nil || obj.TokenFD() != -1 ||
 		prog.FD() != -1 || m.FD() != -1 || m.PinPath() != "" || m.IsInternal() || m.InitialValue() != nil ||
 		link.FD() != -1 || link.PinPath() != "" {
 		t.Error("a nil wrapper accessor returned a non-zero value")

@@ -104,7 +104,7 @@ func TestBtfLayoutProbeBTF(t *testing.T) {
 func requireBTFLoad(t *testing.T) {
 	t.Helper()
 
-	fd, err := sys.BtfLoad(rawBTF([]uint32{1, btfTypeInfo(btf.KindInt, 0), 4, 1<<24 | 32}, "\x00int\x00"), nil, 0)
+	fd, err := sys.BtfLoad(rawBTF([]uint32{1, btfTypeInfo(btf.KindInt, 0), 4, 1<<24 | 32}, "\x00int\x00"), nil, 0, 0)
 	if errors.Is(err, unix.EPERM) || errors.Is(err, unix.EACCES) {
 		t.Skipf("BPF_BTF_LOAD not permitted: %v", err)
 	}
@@ -122,7 +122,7 @@ func requireBTFLoad(t *testing.T) {
 // CAP_BPF and skips otherwise.
 func TestBtfFeatureProbes(t *testing.T) {
 	requireBTFLoad(t)
-	kern := kernelBTFFeatures()
+	kern := kernelBTFFeatures(nil)
 	logBTFFeatures(t, kern)
 
 	if !kern.Func || !kern.GlobalFunc || !kern.Datasec {
@@ -131,14 +131,14 @@ func TestBtfFeatureProbes(t *testing.T) {
 	for _, tt := range []struct {
 		name   string
 		cached bool
-		probe  func() bool
+		probe  func(tokenFD int) bool
 	}{
 		{"func", kern.Func, probeBtfFunc},
 		{"global func", kern.GlobalFunc, probeBtfGlobalFunc},
 		{"datasec", kern.Datasec, probeBtfDatasec},
 		{"layout", kern.Layout, probeBtfLayout},
 	} {
-		if got := tt.probe(); got != tt.cached {
+		if got := tt.probe(0); got != tt.cached {
 			t.Errorf("%s probe = %v, cached %v", tt.name, got, tt.cached)
 		}
 	}
@@ -192,10 +192,10 @@ func TestSanitizeLayoutLoad(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	kern := kernelBTFFeatures()
+	kern := kernelBTFFeatures(nil)
 	logBTFFeatures(t, kern)
 
-	fd, err := sys.BtfLoad(raw, nil, 0)
+	fd, err := sys.BtfLoad(raw, nil, 0, 0)
 	if err == nil {
 		unix.Close(fd)
 	}
@@ -225,7 +225,7 @@ func TestSanitizeLayoutLoad(t *testing.T) {
 					t.Errorf("uploaded blob %x still has a layout section", uploaded)
 				}
 			}
-			fd, err := sys.BtfLoad(uploaded, nil, 0)
+			fd, err := sys.BtfLoad(uploaded, nil, 0, 0)
 			if err != nil {
 				t.Fatalf("load the uploaded blob: %v", err)
 			}
@@ -257,7 +257,7 @@ var sanitizeLoadObjects = []string{
 // or CAP_BPF and skips otherwise.
 func TestSanitizeConversionsLoad(t *testing.T) {
 	requireBTFLoad(t)
-	kern := kernelBTFFeatures()
+	kern := kernelBTFFeatures(nil)
 	logBTFFeatures(t, kern)
 
 	seen := map[string]int{}
@@ -293,7 +293,7 @@ func TestSanitizeConversionsLoad(t *testing.T) {
 				if err != nil {
 					t.Fatalf("%s: sanitize: %v", tt.name, err)
 				}
-				fd, err := sys.BtfLoad(raw, nil, 0)
+				fd, err := sys.BtfLoad(raw, nil, 0, 0)
 				if err != nil {
 					t.Errorf("%s: load the sanitized BTF: %v", tt.name, err)
 					continue

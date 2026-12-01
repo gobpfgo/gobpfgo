@@ -312,7 +312,7 @@ func probeMapCreate(mapType BpfMapType) (int, error) {
 
 	btfFD, innerFD := -1, -1
 	if cfg.storage {
-		btfFD, err = sys.BtfLoad(localStorageBTF(), nil, 0)
+		btfFD, err = sys.BtfLoad(localStorageBTF(), nil, 0, 0)
 		if err != nil {
 			return 0, err
 		}

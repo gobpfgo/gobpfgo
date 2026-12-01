@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: find_attach_btf_id, find_btf_by_prefix_kind, btf_get_kernel_prefix_kind, find_kernel_btf_id, libbpf_find_prog_btf_id, libbpf_find_attach_btf_id, bpf_program__set_attach_target, tracing_multi_mod_fd, find_attach_module, is_tracing_multi, btf_get_from_fd
+// libbpf-symbols: find_attach_btf_id, find_btf_by_prefix_kind, btf_get_kernel_prefix_kind, find_kernel_btf_id, libbpf_find_prog_btf_id, btf_load_from_kernel, libbpf_find_attach_btf_id, bpf_program__set_attach_target, tracing_multi_mod_fd, find_attach_module, is_tracing_multi, btf_get_from_fd
 
 //go:build linux && (amd64 || arm64)
 
@@ -63,7 +63,7 @@ func resolveAttachBTFID(p *BpfProgram) error {
 		if p.attachProgFD == 0 {
 			return fmt.Errorf("%w: prog '%s': attach program FD is not set, use BpfProgramSetAttachTarget", unix.EINVAL, p.name)
 		}
-		id, err := findProgBTFID(p.attachTarget, p.attachProgFD)
+		id, err := findProgBTFID(p.attachTarget, p.attachProgFD, p.obj.token())
 		if err != nil {
 			return fmt.Errorf("prog '%s': failed to find BPF program (FD %d) BTF ID for '%s': %w", p.name, p.attachProgFD, p.attachTarget, err)
 		}
@@ -240,11 +240,13 @@ func attachBTFPrefix(attachType BpfAttachType, target string) (string, btf.Kind)
 }
 
 // findProgBTFID returns the id of the BTF FUNC named name in the BTF of the
-// loaded program attachProgFD, as libbpf_find_prog_btf_id does. It returns
-// the kernel errno when the program's info or BTF cannot be read, such as
-// EBADFD for a descriptor that is not open, EINVAL when the program has no
-// BTF, as libbpf does, and ENOENT when its BTF has no FUNC named name.
-func findProgBTFID(name string, attachProgFD int) (uint32, error) {
+// loaded program attachProgFD, as libbpf_find_prog_btf_id does. The program's
+// BTF is opened with the BPF token tokenFD, with BPF_F_TOKEN_FD, when it is
+// not 0. It returns the kernel errno when the program's info or BTF cannot be
+// read, such as EBADFD for a descriptor that is not open, EINVAL when the
+// program has no BTF, as libbpf does, and ENOENT when its BTF has no FUNC
+// named name.
+func findProgBTFID(name string, attachProgFD, tokenFD int) (uint32, error) {
 	info, err := sys.ProgInfoByFD(attachProgFD)
 	if err != nil {
 		return 0, fmt.Errorf("failed bpf_prog_get_info_by_fd for FD %d: %w", attachProgFD, err)
@@ -253,7 +255,11 @@ func findProgBTFID(name string, attachProgFD int) (uint32, error) {
 		return 0, fmt.Errorf("%w: the target program doesn't have BTF", unix.EINVAL)
 	}
 
-	fd, err := sys.BtfGetFDByID(info.BtfID)
+	var openFlags uint32
+	if tokenFD != 0 {
+		openFlags = BPF_F_TOKEN_FD
+	}
+	fd, err := sys.BtfGetFDByIDOpts(info.BtfID, openFlags, tokenFD)
 	if err != nil {
 		return 0, fmt.Errorf("failed to get BTF %d of the program: %w", info.BtfID, err)
 	}
@@ -347,7 +353,7 @@ func BpfProgramSetAttachTarget(prog *BpfProgram, attachProgFD int, attachFuncNam
 	var err error
 	switch {
 	case attachProgFD != 0:
-		id, err = findProgBTFID(attachFuncName, attachProgFD)
+		id, err = findProgBTFID(attachFuncName, attachProgFD, prog.obj.token())
 	case attachFuncName == "":
 		return &Error{Op: op, Errno: unix.EINVAL}
 	default:

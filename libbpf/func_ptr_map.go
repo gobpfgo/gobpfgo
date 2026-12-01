@@ -183,8 +183,9 @@ func warnFuncOffsetValues(code *progCode, m *BpfMap, value []byte) {
 
 // createFuncPtrMap creates a program's copy of the read-only data map m: a
 // single-element array named like m and read-only for programs, with value as
-// its element. The copy is frozen, so neither user space nor a program can
-// change it. On failure the map is closed.
+// its element, created with the BPF token of m's object, if it has one. The
+// copy is frozen, so neither user space nor a program can change it. On
+// failure the map is closed.
 func createFuncPtrMap(m *BpfMap, value []byte) (int, error) {
 	attr := &sys.MapCreateAttr{
 		MapType:    uint32(BPF_MAP_TYPE_ARRAY),
@@ -194,6 +195,7 @@ func createFuncPtrMap(m *BpfMap, value []byte) (int, error) {
 		MapFlags:   unix.BPF_F_RDONLY_PROG,
 	}
 	attr.SetMapName(m.name)
+	setMapToken(attr, m.obj.token())
 
 	fd, err := sys.MapCreate(attr, nil)
 	if err != nil {

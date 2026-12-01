@@ -79,6 +79,16 @@ type BpfObject struct {
 	// as the CO-RE relocation target instead of the running kernel's BTF.
 	btfCustomPath *string
 
+	// tokenPath is the BPF filesystem the prepare derives a BPF token
+	// from, as openTokenPath gives it at open: nil for the default attempt
+	// at /sys/fs/bpf, empty for none. tokenFD is the token, 0 without
+	// one, which every map, program and BTF load of the object sends, and
+	// featCache the feature results probed with it, nil without one, as
+	// kernelSupports describes. BpfObjectClose closes the token.
+	tokenPath *string
+	tokenFD   int
+	featCache *featureCache
+
 	// btfVmlinux and btfModules are the kernel BTFs the typed .ksyms
 	// externs resolve against, and fdArray the module BTF descriptors that
 	// kfunc calls name by index, slot 0 standing for vmlinux. They live
@@ -203,9 +213,30 @@ type BpfObjectOpenOpts struct {
 	// the load's own starts at 16 MiB and doubles until the log fits.
 	KernelLogLevel uint32
 
-	// BpfTokenPath is not read. The load creates no BPF token, from this
-	// BPF filesystem path or any other, and sends none with its probes,
-	// BTF, maps and programs.
+	// BpfTokenPath is the BPF filesystem mount BpfObjectPrepare derives a
+	// BPF token from, which lets the loads of an unprivileged process in a
+	// user namespace do what the mount delegates to it. When it is nil,
+	// the LIBBPF_BPF_TOKEN_PATH environment variable, read at open, is used
+	// if it is set; an empty value of either turns the token off. The open
+	// copies the path and fails with ENAMETOOLONG for one of PATH_MAX bytes
+	// or more.
+	//
+	// The prepare opens the path as a directory and asks the kernel for a
+	// token, before any other bpf() call of the object. A path the caller
+	// set fails the prepare when either step fails, with the errno and
+	// libbpf's message in the error's Log. Without a path, from the option
+	// or the environment, the prepare tries /sys/fs/bpf and goes on without
+	// a token when that fails, as it does on a kernel before Linux 6.9,
+	// which does not know the command, and in the initial user namespace,
+	// where the kernel refuses tokens.
+	//
+	// With a token, every map, program and BTF load of the object, the
+	// object's feature probes included, sends it with BPF_F_TOKEN_FD, and
+	// the probes run again with it rather than reuse the process's answers;
+	// the prepare then also skips its RLIMIT_MEMLOCK step, though each load
+	// still raises the limit where the kernel needs it. BpfObjectTokenFD
+	// returns the token, which lives until BpfObjectClose, also after a
+	// failed prepare or load.
 	BpfTokenPath *string
 
 	// BtfModuleAllowlist names the kernel modules whose BTF the load may
@@ -302,7 +333,8 @@ func BpfObjectOpenFile(path string, opts *BpfObjectOpenOpts) (*BpfObject, error)
 	if path == "" {
 		return nil, &Error{Op: "bpf_object__open_file", Errno: unix.EINVAL}
 	}
-	if err := validateOpenOpts(opts); err != nil {
+	tokenPath, err := validateOpenOpts(opts)
+	if err != nil {
 		return nil, err
 	}
 
@@ -320,7 +352,7 @@ func BpfObjectOpenFile(path string, opts *BpfObjectOpenOpts) (*BpfObject, error)
 	if opts != nil && opts.ObjectName != nil {
 		name = *opts.ObjectName
 	}
-	return openBytes(path, data, name, opts)
+	return openBytes(path, data, name, opts, tokenPath)
 }
 
 // BpfObjectOpenMem parses a BPF ELF object from data. The object name is
@@ -334,7 +366,8 @@ func BpfObjectOpenMem(data []byte, opts *BpfObjectOpenOpts) (*BpfObject, error) 
 	if len(data) == 0 {
 		return nil, &Error{Op: "bpf_object__open_mem", Errno: unix.EINVAL}
 	}
-	if err := validateOpenOpts(opts); err != nil {
+	tokenPath, err := validateOpenOpts(opts)
+	if err != nil {
 		return nil, err
 	}
 
@@ -342,39 +375,44 @@ func BpfObjectOpenMem(data []byte, opts *BpfObjectOpenOpts) (*BpfObject, error) 
 	if opts != nil && opts.ObjectName != nil {
 		name = *opts.ObjectName
 	}
-	return openBytes("", data, name, opts)
+	return openBytes("", data, name, opts, tokenPath)
 }
 
-// validateOpenOpts rejects an options value whose Sz does not match the
-// current layout, a KernelLogSize without a KernelLogBuf, above
-// math.MaxUint32 or past the buffer, with EINVAL, and a BtfCustomPath of
-// PATH_MAX bytes or more with ENAMETOOLONG, before the object is read. A
-// nil or zero-Sz value is accepted.
-func validateOpenOpts(opts *BpfObjectOpenOpts) error {
-	if opts == nil {
-		return nil
+// validateOpenOpts rejects, before the object is read and in libbpf's
+// order, an options value whose Sz does not match the current layout and a
+// KernelLogSize without a KernelLogBuf, above math.MaxUint32 or past the
+// buffer, with EINVAL, and then a token path, as openTokenPath gives it,
+// and a BtfCustomPath of PATH_MAX bytes or more with ENAMETOOLONG. A nil or
+// zero-Sz value is accepted; nil options still take the token path from
+// the environment. It returns the token path, which the open keeps.
+func validateOpenOpts(opts *BpfObjectOpenOpts) (*string, error) {
+	if opts != nil {
+		if opts.Sz != 0 && opts.Sz != bpfObjectOpenOptsSize {
+			return nil, &Error{Op: "bpf_object__open", Errno: unix.EINVAL}
+		}
+		if opts.KernelLogSize > math.MaxUint32 || (opts.KernelLogSize != 0 && opts.KernelLogBuf == nil) ||
+			opts.KernelLogSize > uintptr(len(opts.KernelLogBuf)) {
+			return nil, &Error{Op: "bpf_object__open", Errno: unix.EINVAL, Log: "invalid kernel log buffer or size"}
+		}
 	}
-	if opts.Sz != 0 && opts.Sz != bpfObjectOpenOptsSize {
-		return &Error{Op: "bpf_object__open", Errno: unix.EINVAL}
+	tokenPath := openTokenPath(opts)
+	if tokenPath != nil && len(*tokenPath) >= unix.PathMax {
+		return nil, &Error{Op: "bpf_object__open", Errno: unix.ENAMETOOLONG}
 	}
-	if opts.KernelLogSize > math.MaxUint32 || (opts.KernelLogSize != 0 && opts.KernelLogBuf == nil) ||
-		opts.KernelLogSize > uintptr(len(opts.KernelLogBuf)) {
-		return &Error{Op: "bpf_object__open", Errno: unix.EINVAL, Log: "invalid kernel log buffer or size"}
+	if opts != nil && opts.BtfCustomPath != nil && len(*opts.BtfCustomPath) >= unix.PathMax {
+		return nil, &Error{Op: "bpf_object__open", Errno: unix.ENAMETOOLONG}
 	}
-	if opts.BtfCustomPath != nil && len(*opts.BtfCustomPath) >= unix.PathMax {
-		return &Error{Op: "bpf_object__open", Errno: unix.ENAMETOOLONG}
-	}
-	return nil
+	return tokenPath, nil
 }
 
 // openBytes parses data and builds the object for the file and memory paths.
-// opts may be nil.
+// opts may be nil; tokenPath is the token path validateOpenOpts returned.
 //
 // The object BTF is optional unless the object needs it, as initObjectBTF
 // describes. Without it the object has no BTF fixups and no .maps maps, an
 // extern symbol fails the open with ESRCH, and the global data maps have no
 // BTF value type and are not mmapable.
-func openBytes(path string, data []byte, name string, opts *BpfObjectOpenOpts) (*BpfObject, error) {
+func openBytes(path string, data []byte, name string, opts *BpfObjectOpenOpts, tokenPath *string) (*BpfObject, error) {
 	e, err := elf.OpenBytes(data)
 	if err != nil {
 		return nil, openError(path, err)
@@ -436,6 +474,7 @@ func openBytes(path string, data []byte, name string, opts *BpfObjectOpenOpts) (
 	for _, m := range maps {
 		m.obj = obj
 	}
+	obj.tokenPath = tokenPath
 	setOpenOpts(obj, opts)
 	if err := initObjectPrograms(obj, stOpsMaps); err != nil {
 		BpfObjectClose(obj)
@@ -879,12 +918,15 @@ func errnoFromError(err error) syscall.Errno {
 // are destroyed, their placeholders closed. The memory the load mapped, an
 // ARENA map's arena and the internal maps' values, is unmapped, so slices
 // BpfMapInitialValue returned after the load must not be used afterwards.
-// It is safe to call more than once and on a nil object.
+// The BPF token the prepare created is closed, so a descriptor
+// BpfObjectTokenFD returned must not be used afterwards either. It is safe
+// to call more than once and on a nil object.
 func BpfObjectClose(obj *BpfObject) {
 	if obj == nil {
 		return
 	}
 	obj.closeLoadFDs()
+	obj.closeToken()
 	destroyInnerMaps(obj.maps)
 	unmapMaps(obj.maps)
 	for _, m := range obj.maps {

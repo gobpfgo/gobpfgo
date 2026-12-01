@@ -131,7 +131,7 @@ func BpfProgramAttachUprobeOpts(prog *BpfProgram, pid int, binaryPath string, of
 		return nil, attachErr(op, err)
 	}
 	_, pmuErr := determineUprobePerfType()
-	legacy, forceIoctl, err := probeAttachMode(opts.AttachMode, pmuErr != nil, perfLinkSupported)
+	legacy, forceIoctl, err := probeAttachMode(opts.AttachMode, pmuErr != nil, featureFn(prog.obj, &featPerfLink))
 	if err != nil {
 		return nil, attachErr(op, err)
 	}

@@ -85,7 +85,7 @@ func BpfProgramAttachKprobeOpts(prog *BpfProgram, funcName string, opts *BpfKpro
 	}
 
 	_, pmuErr := determineKprobePerfType()
-	legacy, forceIoctl, err := probeAttachMode(opts.AttachMode, pmuErr != nil, perfLinkSupported)
+	legacy, forceIoctl, err := probeAttachMode(opts.AttachMode, pmuErr != nil, featureFn(prog.obj, &featPerfLink))
 	if err != nil {
 		return nil, attachErr(op, err)
 	}
@@ -153,7 +153,7 @@ func BpfProgramAttachKsyscall(prog *BpfProgram, syscallName string, opts *BpfKsy
 		opts = &BpfKsyscallOpts{}
 	}
 
-	funcName := ksyscallFuncName(syscallName, featSyscallWrapper.supported())
+	funcName := ksyscallFuncName(syscallName, kernelSupports(prog.obj, &featSyscallWrapper))
 	link, err := BpfProgramAttachKprobeOpts(prog, funcName, &BpfKprobeOpts{
 		Retprobe:  opts.Retprobe,
 		BpfCookie: opts.BpfCookie,

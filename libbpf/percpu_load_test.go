@@ -279,11 +279,11 @@ func checkMapPin(t *testing.T, m *BpfMap, dir string, want bool) {
 // with EPERM or EACCES.
 func TestCreateMapRetryWithoutBTF(t *testing.T) {
 	obj := openPercpu(t, percpuObject)
-	raw, err := sanitizeBTF(obj.btf, kernelBTFFeatures())
+	raw, err := sanitizeBTF(obj.btf, kernelBTFFeatures(nil))
 	if err != nil {
 		t.Fatalf("sanitize the object BTF: %v", err)
 	}
-	btfFD, err := sys.BtfLoad(raw, nil, 0)
+	btfFD, err := sys.BtfLoad(raw, nil, 0, 0)
 	if err != nil {
 		skipIfNotPermitted(t, err)
 		t.Fatalf("load the object BTF: %v", err)

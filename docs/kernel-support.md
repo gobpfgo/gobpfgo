@@ -31,6 +31,7 @@ it on amd64 and on arm64, and the kernels the test suites run on.
 | Static linker, BTF dedup, BTF type and typed-data dumps | any | any | |
 | Function pointers in read-only data (callx) | 7.4 | 7.4 | Needs the BPF JIT. |
 | Exceptions (`bpf_throw`) | 6.7 | 6.7 | The arm64 6.17 tier skips one test because that kernel hangs in `bpf_throw` under fentry; the feature is present, but no arm64 tier exercises it. |
+| BPF token | 6.9 | 6.9 | For a process in a user namespace, from a BPF filesystem mount that delegates commands, maps, programs and attach types. The default attempt at `/sys/fs/bpf` is made on every kernel and goes on without a token where the kernel refuses it, as 5.10 does with `EINVAL`; a path set in `BpfTokenPath` or `LIBBPF_BPF_TOKEN_PATH` fails the load instead. Tested on 6.18 and, for the refusal, 5.10; no arm64 tier runs it. |
 
 ## Maps and buffers
 
@@ -133,7 +134,7 @@ pull request.
   port; both are rejected explicitly.
 - Arena placement at a caller-chosen `map_extra` address, which needs
   `unsafe`; arena globals use the kernel-chosen mapping.
-- Not ported yet: BPF tokens, the search for a vmlinux image on disk when
+- Not ported yet: the search for a vmlinux image on disk when
   `/sys/kernel/btf/vmlinux` is missing, and BTF files in 32-bit ELF.
 
 Other differences from libbpf, intentional or gaps being closed, are listed in

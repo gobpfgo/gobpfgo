@@ -239,9 +239,9 @@ func newUsdtManager(obj *BpfObject) (*usdtManager, error) {
 	return &usdtManager{
 		specsMap:       specs,
 		ipMap:          ips,
-		hasBpfCookie:   featBpfCookie.supported(),
+		hasBpfCookie:   kernelSupports(obj, &featBpfCookie),
 		hasSemaRefcnt:  unix.Faccessat(unix.AT_FDCWD, usdtRefCtrPath, unix.F_OK, unix.AT_EACCESS) == nil,
-		hasUprobeMulti: featUprobeMultiLink.supported(),
+		hasUprobeMulti: kernelSupports(obj, &featUprobeMultiLink),
 	}, nil
 }
 

@@ -44,6 +44,7 @@ const (
 	progLoadOffAttachProgFD       = 112
 	progLoadOffAttachBtfObjFD     = 112
 	progLoadOffFdArray            = 120
+	progLoadOffProgTokenFD        = 144
 	progLoadOffFdArrayCnt         = 148
 )
 
@@ -55,6 +56,10 @@ const (
 // sends it as a continuous array: the kernel then binds every map in it to
 // the program, whether an instruction refers to the map or not. Zero sends
 // the array without a count, as kfunc calls name their module BTF slots.
+//
+// ProgTokenFD is the BPF token the load is checked against, in place of
+// the caller's own capabilities; the kernel reads it only when ProgFlags
+// has BPF_F_TOKEN_FD, so a caller sets both or neither.
 //
 // AttachProgFD and AttachBtfObjFD share one field of the attribute: the
 // descriptor of the BPF program whose function AttachBtfID names, for a
@@ -86,6 +91,7 @@ type ProgLoadAttr struct {
 	AttachProgFD       uint32
 	AttachBtfObjFD     int32
 	FdArray            uint64
+	ProgTokenFD        int32
 	FdArrayCnt         uint32
 }
 
@@ -129,6 +135,7 @@ func (a *ProgLoadAttr) Marshal() []byte {
 		binary.NativeEndian.PutUint32(buf[progLoadOffAttachBtfObjFD:], uint32(a.AttachBtfObjFD))
 	}
 	binary.NativeEndian.PutUint64(buf[progLoadOffFdArray:], a.FdArray)
+	binary.NativeEndian.PutUint32(buf[progLoadOffProgTokenFD:], uint32(a.ProgTokenFD))
 	binary.NativeEndian.PutUint32(buf[progLoadOffFdArrayCnt:], a.FdArrayCnt)
 
 	return buf
@@ -159,6 +166,7 @@ func progLoadFieldLayout() []fieldLayout {
 		{"attach_prog_fd", progLoadOffAttachProgFD, 4},
 		{"attach_btf_obj_fd", progLoadOffAttachBtfObjFD, 4},
 		{"fd_array", progLoadOffFdArray, 8},
+		{"prog_token_fd", progLoadOffProgTokenFD, 4},
 		{"fd_array_cnt", progLoadOffFdArrayCnt, 4},
 	}
 }

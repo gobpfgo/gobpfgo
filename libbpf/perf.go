@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.c
+// libbpf-source: src/features.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: perf_event_open_tracepoint, perf_event_kprobe_open_legacy, perf_event_uprobe_open_legacy, determine_tracepoint_id, gen_probe_legacy_event_name, remove_kprobe_event_legacy, remove_uprobe_event_legacy, append_to_file, use_debugfs, tracefs_path, perf_event_open_probe, determine_kprobe_perf_type, determine_uprobe_perf_type, determine_kprobe_retprobe_bit, determine_uprobe_retprobe_bit, parse_uint_from_file
+// libbpf-symbols: probe_perf_link, perf_event_open_tracepoint, perf_event_kprobe_open_legacy, perf_event_uprobe_open_legacy, determine_tracepoint_id, gen_probe_legacy_event_name, remove_kprobe_event_legacy, remove_uprobe_event_legacy, append_to_file, use_debugfs, tracefs_path, perf_event_open_probe, determine_kprobe_perf_type, determine_uprobe_perf_type, determine_kprobe_retprobe_bit, determine_uprobe_retprobe_bit, parse_uint_from_file
 
 //go:build linux && (amd64 || arm64)
 
@@ -14,7 +15,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 
 	"github.com/gobpfgo/gobpfgo/internal/sys"
@@ -58,11 +58,6 @@ var (
 	// bit that selects a return probe.
 	kprobePMUDir = "/sys/bus/event_source/devices/kprobe"
 	uprobePMUDir = "/sys/bus/event_source/devices/uprobe"
-
-	perfLinkProbe struct {
-		once sync.Once
-		ok   bool
-	}
 )
 
 // legacyProbeKind selects the tracefs probe file and event group.
@@ -362,38 +357,42 @@ func parseUintFromFile(file, prefix string) (uint32, error) {
 	return uint32(v), nil
 }
 
-// perfLinkSupported reports whether BPF_LINK_CREATE accepts BPF_PERF_EVENT.
-// It probes once with a two-instruction tracepoint program and an invalid
-// perf event descriptor: EBADF means the link type is supported, EINVAL means
-// the kernel predates it and the ioctl path must be used.
+// perfLinkSupported reports whether BPF_LINK_CREATE accepts BPF_PERF_EVENT
+// for a load without a BPF token, probing once per process, as
+// probePerfLink describes. The attach paths ask kernelSupports for the
+// program's object instead, which takes the object's token into account.
 func perfLinkSupported() bool {
-	perfLinkProbe.once.Do(func() {
-		const progType = uint32(BPF_PROG_TYPE_TRACEPOINT)
-		insns := []byte{
-			0xb7, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // r0 = 0
-			0x95, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // exit
-		}
-		license := []byte("GPL\x00")
-		attr := &sys.ProgLoadAttr{ProgType: progType, InsnCnt: 2}
+	return featPerfLink.supported()
+}
 
-		progFD, err := sys.ProgLoad(attr, insns, license, nil, nil, nil, nil)
-		if err != nil {
-			return
-		}
-		defer unix.Close(progFD)
+// probePerfLink reports whether BPF_LINK_CREATE accepts BPF_PERF_EVENT: it
+// loads a two-instruction tracepoint program, with the BPF token tokenFD if
+// it is not 0, and links it to an invalid perf event descriptor. EBADF
+// means the link type is supported, EINVAL means the kernel predates it and
+// the ioctl path must be used. A program the kernel does not load reports
+// the link missing.
+func probePerfLink(tokenFD int) bool {
+	insns := []byte{
+		0xb7, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // r0 = 0
+		0x95, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // exit
+	}
+	attr := &sys.ProgLoadAttr{ProgType: uint32(BPF_PROG_TYPE_TRACEPOINT), InsnCnt: 2}
+	setProgToken(attr, tokenFD)
+	progFD, err := sys.ProgLoad(attr, insns, []byte("GPL\x00"), nil, nil, nil, nil)
+	if err != nil {
+		return false
+	}
+	defer unix.Close(progFD)
 
-		linkAttr := &sys.LinkCreateAttr{
-			ProgFD:     uint32(progFD),
-			TargetFD:   ^uint32(0),
-			AttachType: uint32(BPF_PERF_EVENT),
-		}
-		linkFD, err := sys.LinkCreate(linkAttr, nil)
-		if err == nil {
-			unix.Close(linkFD)
-			perfLinkProbe.ok = true
-			return
-		}
-		perfLinkProbe.ok = errors.Is(err, unix.EBADF)
-	})
-	return perfLinkProbe.ok
+	linkAttr := &sys.LinkCreateAttr{
+		ProgFD:     uint32(progFD),
+		TargetFD:   ^uint32(0),
+		AttachType: uint32(BPF_PERF_EVENT),
+	}
+	linkFD, err := sys.LinkCreate(linkAttr, nil)
+	if err == nil {
+		unix.Close(linkFD)
+		return true
+	}
+	return errors.Is(err, unix.EBADF)
 }

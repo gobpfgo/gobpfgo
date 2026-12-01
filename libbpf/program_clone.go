@@ -9,6 +9,7 @@
 package libbpf
 
 import (
+	"cmp"
 	"fmt"
 
 	"github.com/gobpfgo/gobpfgo/internal/sys"
@@ -43,8 +44,9 @@ type BpfProgramCloneOpts = BpfProgLoadOpts
 // program's flags, KernVersion the object's kernel version, and
 // ExpectedAttachType, AttachBtfID and AttachBtfObjFD what the program has
 // once its section prepared the load, so they win over what that step
-// found. A program has no interface by default, so ProgIfindex has no
-// default to replace.
+// found, and TokenFD the object's BPF token; the load sends a token with
+// BPF_F_TOKEN_FD added to its flags. A program has no interface by default,
+// so ProgIfindex has no default to replace.
 //
 // FdArray replaces the object's fd array and FdArrayCnt is sent as it is;
 // the count may come without an array, and then applies to the object's.
@@ -210,8 +212,9 @@ func cloneCode(p *BpfProgram) *progCode {
 // which read the program after its section prepared the load, the
 // object's BTF and the records only on a kernel with BTF function info,
 // the object's fd array with its arena bound unless opts gives an array,
-// a count or an interface, and the nonzero attach program, flags and
-// kernel version of opts in place of their defaults. The records it drops
+// a count or an interface, the nonzero attach program, flags and kernel
+// version of opts in place of their defaults, and the BPF token of opts, or
+// else the object's, with BPF_F_TOKEN_FD. The records it drops
 // are dropped from code too. The log and the expected attach type, attach
 // BTF id and attach BTF object of opts are left to the caller, which
 // applies the last three after a custom handler's ProgPrepareLoadFn with
@@ -228,16 +231,17 @@ func cloneLoadAttr(obj *BpfObject, code *progCode, opts *BpfProgLoadOpts) (*sys.
 	if opts.KernVersion != 0 {
 		attr.KernVersion = opts.KernVersion
 	}
-	if !featBtfFunc.supported() || obj.btfFD <= 0 {
+	if !kernelSupports(obj, &featBtfFunc) || obj.btfFD <= 0 {
 		dropProgBTF(attr, code)
 	}
 
 	attr.FdArrayCnt = opts.FdArrayCnt
+	if len(opts.FdArray) == 0 && opts.FdArrayCnt == 0 {
+		bindArena(obj, attr, featureFn(obj, &featFdArrayCnt))
+	}
+	setProgToken(attr, cmp.Or(opts.TokenFD, obj.tokenFD))
 	if len(opts.FdArray) != 0 {
 		return attr, fdsBytes(opts.FdArray)
-	}
-	if opts.FdArrayCnt == 0 {
-		bindArena(obj, attr, featFdArrayCnt.supported)
 	}
 	return attr, fdArrayBytes(obj)
 }

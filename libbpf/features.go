@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/features.c
 // libbpf-source: src/libbpf_probes.c
+// libbpf-source: src/libbpf.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: probe_kern_bpf_cookie, probe_uprobe_multi_link, probe_kern_btf_decl_tag, probe_kern_btf_type_tag, probe_kern_btf_enum64, probe_kern_btf_qmark_datasec, probe_kern_btf_float, probe_kern_btf_func, probe_kern_btf_func_global, probe_kern_btf_datasec, probe_kern_btf_layout, probe_kern_arg_ctx_tag, probe_kern_percpu_data, probe_ldimm64_full_range_off, probe_kern_fd_array_cnt, feat_supported, probe_fd, libbpf__load_raw_btf, libbpf__load_raw_btf_hdr
+// libbpf-symbols: kernel_supports, struct kern_feature_cache, probe_kern_bpf_cookie, probe_uprobe_multi_link, probe_kern_btf_decl_tag, probe_kern_btf_type_tag, probe_kern_btf_enum64, probe_kern_btf_qmark_datasec, probe_kern_btf_float, probe_kern_btf_func, probe_kern_btf_func_global, probe_kern_btf_datasec, probe_kern_btf_layout, probe_kern_arg_ctx_tag, probe_kern_percpu_data, probe_ldimm64_full_range_off, probe_kern_fd_array_cnt, feat_supported, probe_fd, libbpf__load_raw_btf, libbpf__load_raw_btf_hdr
 
 //go:build linux && (amd64 || arm64)
 
@@ -19,37 +20,122 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// kernelFeature is one kernel capability the loader probes on first use. The
-// result is kept for the life of the process, like libbpf's global feature
-// cache. desc is libbpf's description of the feature. The probe reports
-// whether the kernel has the feature, or an error where libbpf's probe fails
+// kernelFeature is one kernel capability the loader probes on first use.
+// desc is libbpf's description of the feature. The probe reports whether
+// the kernel has the feature, or an error where libbpf's probe fails
 // instead of deciding, for example when it cannot create its map without
-// privileges; such a feature is missing.
+// privileges; such a feature is missing. The probe sends the BPF token
+// tokenFD with each map, program and BTF it loads, or none when it is 0.
+//
+// The result of a probe without a token is kept for the life of the
+// process in the feature itself, like libbpf's global feature cache. An
+// object with a token keeps its own results instead, as featureCache
+// describes, and kernelSupports picks the cache.
 type kernelFeature struct {
 	desc  string
-	once  sync.Once
-	ok    bool
-	probe func() (bool, error)
+	probe func(tokenFD int) (bool, error)
+	res   featureResult
 }
 
-// supported probes the feature on the first call and reports whether the
-// kernel has it. A probe that fails prints libbpf's warning.
-func (f *kernelFeature) supported() bool {
-	f.once.Do(func() {
-		ok, err := f.probe()
+// featureResult is the outcome of one feature's probe, run once.
+type featureResult struct {
+	once sync.Once
+	ok   bool
+}
+
+// get runs probe on the first call and returns whether the feature is
+// supported. A probe that fails prints libbpf's warning.
+func (r *featureResult) get(f *kernelFeature, tokenFD int) bool {
+	r.once.Do(func() {
+		ok, err := f.probe(tokenFD)
 		if err != nil {
 			prWarn("Detection of kernel %s support failed: %s\n", f.desc, libbpfErrstr(errnoFromError(err)))
 		}
-		f.ok = ok && err == nil
+		r.ok = ok && err == nil
 	})
-	return f.ok
+	return r.ok
+}
+
+// supported probes the feature without a token on the first call, for the
+// whole process, and reports whether the kernel has it.
+func (f *kernelFeature) supported() bool {
+	return f.res.get(f, 0)
+}
+
+// featureCache holds the feature results of an object that has a BPF
+// token. Each feature is probed on its first use with the token, whatever
+// the process-wide results say, because the token may allow what the
+// process may not; the results last as long as the object.
+type featureCache struct {
+	tokenFD int
+
+	mu  sync.Mutex
+	res map[*kernelFeature]*featureResult
+}
+
+// newFeatureCache returns an empty cache whose probes send tokenFD.
+func newFeatureCache(tokenFD int) *featureCache {
+	return &featureCache{tokenFD: tokenFD, res: make(map[*kernelFeature]*featureResult)}
+}
+
+// supported probes f with the cache's token on its first use and reports
+// whether the kernel has it. The lock covers the lookup only, so the probe
+// of one feature does not hold up another's, and a probe could ask the
+// cache for another feature.
+func (c *featureCache) supported(f *kernelFeature) bool {
+	c.mu.Lock()
+	r := c.res[f]
+	if r == nil {
+		r = &featureResult{}
+		c.res[f] = r
+	}
+	c.mu.Unlock()
+	return r.get(f, c.tokenFD)
+}
+
+// kernelSupports reports whether the kernel has f for the loads of obj:
+// from obj's own cache when the prepare gave it a BPF token, and from the
+// process-wide results otherwise, or when obj is nil.
+func kernelSupports(obj *BpfObject, f *kernelFeature) bool {
+	if obj != nil && obj.featCache != nil {
+		return obj.featCache.supported(f)
+	}
+	return f.supported()
+}
+
+// featureFn returns kernelSupports for obj and f as a function, for the
+// steps that take the answer as one and ask only when they need it.
+func featureFn(obj *BpfObject, f *kernelFeature) func() bool {
+	return func() bool {
+		return kernelSupports(obj, f)
+	}
 }
 
 // infallible adapts a probe that only learns whether the kernel took what it
 // was given, as libbpf's probes that end in probe_fd do, and so never fails.
-func infallible(probe func() bool) func() (bool, error) {
-	return func() (bool, error) {
-		return probe(), nil
+func infallible(probe func(tokenFD int) bool) func(int) (bool, error) {
+	return func(tokenFD int) (bool, error) {
+		return probe(tokenFD), nil
+	}
+}
+
+// setProgToken gives a BPF_PROG_LOAD the BPF token tokenFD, with
+// BPF_F_TOKEN_FD in its flags, as libbpf does for every load that has one;
+// 0 leaves attr as it is.
+func setProgToken(attr *sys.ProgLoadAttr, tokenFD int) {
+	if tokenFD != 0 {
+		attr.ProgTokenFD = int32(tokenFD)
+		attr.ProgFlags |= BPF_F_TOKEN_FD
+	}
+}
+
+// setMapToken gives a BPF_MAP_CREATE the BPF token tokenFD, with
+// BPF_F_TOKEN_FD in its flags, as libbpf does for every map it creates
+// with one; 0 leaves attr as it is.
+func setMapToken(attr *sys.MapCreateAttr, tokenFD int) {
+	if tokenFD != 0 {
+		attr.MapTokenFD = int32(tokenFD)
+		attr.MapFlags |= BPF_F_TOKEN_FD
 	}
 }
 
@@ -109,26 +195,35 @@ var (
 	featFdArrayCnt = kernelFeature{desc: "continuous fd_array (fd_array_cnt)", probe: probeFdArrayCnt}
 	// featSyscallWrapper is a kernel whose syscalls enter through
 	// arch-specific wrappers, CONFIG_ARCH_HAS_SYSCALL_WRAPPER, behind
-	// LINUX_HAS_SYSCALL_WRAPPER. The probe needs root or CAP_PERFMON.
-	featSyscallWrapper = kernelFeature{desc: "Kernel using syscall wrapper", probe: infallible(probeSyscallWrapper)}
+	// LINUX_HAS_SYSCALL_WRAPPER. The probe needs root or CAP_PERFMON and
+	// makes no bpf() call, so a token changes nothing.
+	featSyscallWrapper = kernelFeature{desc: "Kernel using syscall wrapper", probe: infallible(func(int) bool { return probeSyscallWrapper() })}
+	// featPerfLink is BPF_LINK_CREATE with BPF_PERF_EVENT, which attaches
+	// a program to a perf event as a link.
+	featPerfLink = kernelFeature{desc: "BPF perf link support", probe: infallible(probePerfLink)}
 )
 
 // probeBpfCookie reports whether a program can read a BPF cookie: the kernel
 // loads a tracepoint program that calls bpf_get_attach_cookie, and accepts a
 // BPF perf link, the path that carries the cookie to a single probe. libbpf
 // probes the helper alone; both arrived in Linux 5.15, so the result is the
-// same on upstream kernels.
-func probeBpfCookie() bool {
+// same on upstream kernels. Without a token the perf link answer is the
+// process-wide one; with a token the perf link is probed with it.
+func probeBpfCookie(tokenFD int) bool {
 	attr := &sys.ProgLoadAttr{
 		ProgType: uint32(BPF_PROG_TYPE_TRACEPOINT),
 		InsnCnt:  2,
 	}
+	setProgToken(attr, tokenFD)
 	fd, err := sys.ProgLoad(attr, probeHelperInsns(BPF_FUNC_get_attach_cookie), []byte("GPL\x00"), nil, nil, nil, nil)
 	if err != nil {
 		return false
 	}
 	unix.Close(fd)
-	return perfLinkSupported()
+	if tokenFD == 0 {
+		return featPerfLink.supported()
+	}
+	return probePerfLink(tokenFD)
 }
 
 // probeUprobeMultiLink reports whether the kernel creates uprobe multi links
@@ -139,12 +234,13 @@ func probeBpfCookie() bool {
 // the fix the feature is reported missing, as USDT attachment picks the link
 // at load time and only learns the PID at attach time. A program the kernel
 // does not load fails the probe with the load's error.
-func probeUprobeMultiLink() (bool, error) {
+func probeUprobeMultiLink(tokenFD int) (bool, error) {
 	attr := &sys.ProgLoadAttr{
 		ProgType:           uint32(BPF_PROG_TYPE_KPROBE),
 		InsnCnt:            2,
 		ExpectedAttachType: uint32(BPF_TRACE_UPROBE_MULTI),
 	}
+	setProgToken(attr, tokenFD)
 	progFD, err := sys.ProgLoad(attr, probeProgInsns(), []byte("GPL\x00"), nil, nil, nil, nil)
 	if err != nil {
 		return false, err
@@ -161,7 +257,7 @@ func probeUprobeMultiLink() (bool, error) {
 // array directly. It creates a one-entry per-CPU array without BTF and loads
 // the socket filter of percpuDataProbeInsns on it. A map the kernel does not
 // create fails the probe with the creation's error and libbpf's warning.
-func probePercpuData() (bool, error) {
+func probePercpuData(tokenFD int) (bool, error) {
 	attr := &sys.MapCreateAttr{
 		MapType:    uint32(BPF_MAP_TYPE_PERCPU_ARRAY),
 		KeySize:    4,
@@ -169,6 +265,7 @@ func probePercpuData() (bool, error) {
 		MaxEntries: 1,
 	}
 	attr.SetMapName("libbpf_percpu")
+	setMapToken(attr, tokenFD)
 	mapFD, err := sys.MapCreate(attr, nil)
 	if err != nil {
 		prWarn("Error in probe_kern_percpu_data(): %s. Couldn't create simple percpu_array map.\n", libbpfErrstr(errnoFromError(err)))
@@ -180,6 +277,7 @@ func probePercpuData() (bool, error) {
 		ProgType: uint32(BPF_PROG_TYPE_SOCKET_FILTER),
 		InsnCnt:  4,
 	}
+	setProgToken(progAttr, tokenFD)
 	fd, err := sys.ProgLoad(progAttr, percpuDataProbeInsns(mapFD), []byte("GPL\x00"), nil, nil, nil, nil)
 	if err != nil {
 		return false, nil
@@ -211,7 +309,7 @@ func percpuDataProbeInsns(mapFD int) []byte {
 // of the value. Any other outcome, a load that succeeds included, reports
 // the feature missing. A map the kernel does not create fails the probe with
 // the creation's error and libbpf's warning.
-func probeLdimm64FullRangeOff() (bool, error) {
+func probeLdimm64FullRangeOff(tokenFD int) (bool, error) {
 	attr := &sys.MapCreateAttr{
 		MapType:    uint32(BPF_MAP_TYPE_ARRAY),
 		KeySize:    4,
@@ -219,6 +317,7 @@ func probeLdimm64FullRangeOff() (bool, error) {
 		MaxEntries: 1,
 	}
 	attr.SetMapName("arr")
+	setMapToken(attr, tokenFD)
 	mapFD, err := sys.MapCreate(attr, nil)
 	if err != nil {
 		prWarn("Error in probe_ldimm64_full_range_off(): %s. Couldn't create simple array map.\n", libbpfErrstr(errnoFromError(err)))
@@ -226,23 +325,25 @@ func probeLdimm64FullRangeOff() (bool, error) {
 	}
 	defer unix.Close(mapFD)
 
-	log, loaded := probeLoadLog(ldimm64FullRangeProbeInsns(mapFD), "global_reloc")
+	log, loaded := probeLoadLog(ldimm64FullRangeProbeInsns(mapFD), "global_reloc", tokenFD)
 	if loaded || bytes.Contains(log, []byte("direct value offset of")) {
 		return false, nil
 	}
 	return bytes.Contains(log, []byte("invalid access to map value pointer")), nil
 }
 
-// probeLoadLog loads insns as a socket filter named name and returns
-// whether the kernel accepted it, closing the program, or the verifier log
-// of the refusal. As libbpf does, the first load sends no log buffer, and
-// only a refused one is retried with a 1 KiB log at level 1.
-func probeLoadLog(insns []byte, name string) ([]byte, bool) {
+// probeLoadLog loads insns as a socket filter named name, with the BPF
+// token tokenFD if it is not 0, and returns whether the kernel accepted it,
+// closing the program, or the verifier log of the refusal. As libbpf does,
+// the first load sends no log buffer, and only a refused one is retried
+// with a 1 KiB log at level 1.
+func probeLoadLog(insns []byte, name string, tokenFD int) ([]byte, bool) {
 	attr := &sys.ProgLoadAttr{
 		ProgType: uint32(BPF_PROG_TYPE_SOCKET_FILTER),
 		InsnCnt:  uint32(len(insns) / bpfInsnLength),
 	}
 	attr.SetProgName(name)
+	setProgToken(attr, tokenFD)
 	license := []byte("GPL\x00")
 	fd, err := sys.ProgLoad(attr, insns, license, nil, nil, nil, nil)
 	if err != nil {
@@ -276,7 +377,7 @@ func ldimm64FullRangeProbeInsns(mapFD int) []byte {
 // array of one array map and a count of 1, which a kernel without the
 // attribute refuses. A map the kernel does not create fails the probe with
 // the creation's error and libbpf's warning.
-func probeFdArrayCnt() (bool, error) {
+func probeFdArrayCnt(tokenFD int) (bool, error) {
 	attr := &sys.MapCreateAttr{
 		MapType:    uint32(BPF_MAP_TYPE_ARRAY),
 		KeySize:    4,
@@ -284,6 +385,7 @@ func probeFdArrayCnt() (bool, error) {
 		MaxEntries: 1,
 	}
 	attr.SetMapName("libbpf_det_bind")
+	setMapToken(attr, tokenFD)
 	mapFD, err := sys.MapCreate(attr, nil)
 	if err != nil {
 		prWarn("Error in probe_kern_fd_array_cnt(): %s. Couldn't create simple array map.\n", libbpfErrstr(errnoFromError(err)))
@@ -297,6 +399,7 @@ func probeFdArrayCnt() (bool, error) {
 		InsnCnt:    2,
 		FdArrayCnt: 1,
 	}
+	setProgToken(progAttr, tokenFD)
 	fd, err := sys.ProgLoad(progAttr, probeProgInsns(), []byte("GPL\x00"), nil, nil, nil, fdArray)
 	if err != nil {
 		return false, nil
@@ -323,28 +426,30 @@ func uprobeMultiProbeFails(progFD int, pid uint32, want unix.Errno) bool {
 }
 
 // kernelBTFFeatures returns the BTF features of the running kernel that
-// the load's BTF sanitizer depends on, probing each on first use. The
-// elements are evaluated in order, so the features are asked for, and the
-// missing ones probed, in libbpf's order, which the load transcript test
-// compares.
-func kernelBTFFeatures() btf.KernelFeatures {
+// the BTF sanitizer of obj's load depends on, probing each on first use,
+// as kernelSupports describes; obj may be nil for the process-wide
+// results. The elements are evaluated in order, so the features are asked
+// for, and the missing ones probed, in libbpf's order, which the load
+// transcript test compares.
+func kernelBTFFeatures(obj *BpfObject) btf.KernelFeatures {
 	return btf.KernelFeatures{
-		GlobalFunc:   featBtfGlobalFunc.supported(),
-		Datasec:      featBtfDatasec.supported(),
-		Float:        featBtfFloat.supported(),
-		Func:         featBtfFunc.supported(),
-		DeclTag:      featBtfDeclTag.supported(),
-		TypeTag:      featBtfTypeTag.supported(),
-		Enum64:       featBtfEnum64.supported(),
-		QmarkDatasec: featBtfQmarkDatasec.supported(),
-		Layout:       featBtfLayout.supported(),
+		GlobalFunc:   kernelSupports(obj, &featBtfGlobalFunc),
+		Datasec:      kernelSupports(obj, &featBtfDatasec),
+		Float:        kernelSupports(obj, &featBtfFloat),
+		Func:         kernelSupports(obj, &featBtfFunc),
+		DeclTag:      kernelSupports(obj, &featBtfDeclTag),
+		TypeTag:      kernelSupports(obj, &featBtfTypeTag),
+		Enum64:       kernelSupports(obj, &featBtfEnum64),
+		QmarkDatasec: kernelSupports(obj, &featBtfQmarkDatasec),
+		Layout:       kernelSupports(obj, &featBtfLayout),
 	}
 }
 
-// probeBTFLoad reports whether BPF_BTF_LOAD accepts the BTF blob raw. The
-// descriptor of an accepted blob is closed.
-func probeBTFLoad(raw []byte) bool {
-	fd, err := sys.BtfLoad(raw, nil, 0)
+// probeBTFLoad reports whether BPF_BTF_LOAD accepts the BTF blob raw, sent
+// with the BPF token tokenFD if it is not 0. The descriptor of an accepted
+// blob is closed.
+func probeBTFLoad(raw []byte, tokenFD int) bool {
+	fd, err := sys.BtfLoad(raw, nil, 0, tokenFD)
 	if err != nil {
 		return false
 	}
@@ -353,8 +458,8 @@ func probeBTFLoad(raw []byte) bool {
 }
 
 // probeBtfDeclTag reports whether BPF_BTF_LOAD accepts BTF_KIND_DECL_TAG.
-func probeBtfDeclTag() bool {
-	return probeBTFLoad(declTagBTF())
+func probeBtfDeclTag(tokenFD int) bool {
+	return probeBTFLoad(declTagBTF(), tokenFD)
 }
 
 // declTagBTF returns the BTF of the decl tag probe: an int, a static
@@ -374,8 +479,8 @@ func declTagBTF() []byte {
 }
 
 // probeBtfTypeTag reports whether BPF_BTF_LOAD accepts BTF_KIND_TYPE_TAG.
-func probeBtfTypeTag() bool {
-	return probeBTFLoad(typeTagBTF())
+func probeBtfTypeTag(tokenFD int) bool {
+	return probeBTFLoad(typeTagBTF(), tokenFD)
 }
 
 // typeTagBTF returns the BTF of the type tag probe: an int, a type tag
@@ -394,8 +499,8 @@ func typeTagBTF() []byte {
 }
 
 // probeBtfEnum64 reports whether BPF_BTF_LOAD accepts BTF_KIND_ENUM64.
-func probeBtfEnum64() bool {
-	return probeBTFLoad(enum64BTF())
+func probeBtfEnum64(tokenFD int) bool {
+	return probeBTFLoad(enum64BTF(), tokenFD)
 }
 
 // enum64BTF returns the BTF of the enum64 probe: one ENUM64 named enum64,
@@ -411,8 +516,8 @@ func enum64BTF() []byte {
 
 // probeBtfQmarkDatasec reports whether BPF_BTF_LOAD accepts a DATASEC
 // whose name starts with '?'.
-func probeBtfQmarkDatasec() bool {
-	return probeBTFLoad(qmarkDatasecBTF())
+func probeBtfQmarkDatasec(tokenFD int) bool {
+	return probeBTFLoad(qmarkDatasecBTF(), tokenFD)
 }
 
 // qmarkDatasecBTF returns the BTF of the '?' DATASEC probe: an int, a
@@ -423,8 +528,8 @@ func qmarkDatasecBTF() []byte {
 
 // probeBtfDatasec reports whether BPF_BTF_LOAD accepts BTF_KIND_VAR and
 // BTF_KIND_DATASEC.
-func probeBtfDatasec() bool {
-	return probeBTFLoad(datasecBTF())
+func probeBtfDatasec(tokenFD int) bool {
+	return probeBTFLoad(datasecBTF(), tokenFD)
 }
 
 // datasecBTF returns the BTF of the DATASEC probe: an int, a static
@@ -452,14 +557,14 @@ func varDatasecBTF(name string) []byte {
 
 // probeBtfFunc reports whether BPF_BTF_LOAD accepts BTF_KIND_FUNC and
 // BTF_KIND_FUNC_PROTO.
-func probeBtfFunc() bool {
-	return probeBTFLoad(funcBTF(btf.FuncStatic))
+func probeBtfFunc(tokenFD int) bool {
+	return probeBTFLoad(funcBTF(btf.FuncStatic), tokenFD)
 }
 
 // probeBtfGlobalFunc reports whether BPF_BTF_LOAD accepts a FUNC with
 // global linkage.
-func probeBtfGlobalFunc() bool {
-	return probeBTFLoad(funcBTF(btf.FuncGlobal))
+func probeBtfGlobalFunc(tokenFD int) bool {
+	return probeBTFLoad(funcBTF(btf.FuncGlobal), tokenFD)
 }
 
 // funcBTF returns the BTF of the function probes: an int, the prototype
@@ -483,8 +588,8 @@ func funcBTF(linkage uint32) []byte {
 // probeBtfLayout reports whether BPF_BTF_LOAD accepts a header with a
 // layout section. A kernel without it rejects the nonzero header bytes past
 // the fields it knows.
-func probeBtfLayout() bool {
-	return probeBTFLoad(layoutBTF())
+func probeBtfLayout(tokenFD int) bool {
+	return probeBTFLoad(layoutBTF(), tokenFD)
 }
 
 // layoutBTF returns the BTF of the layout probe: a signed int named int,
@@ -503,8 +608,8 @@ func layoutBTF() []byte {
 }
 
 // probeBtfFloat reports whether BPF_BTF_LOAD accepts BTF_KIND_FLOAT.
-func probeBtfFloat() bool {
-	return probeBTFLoad(floatBTF())
+func probeBtfFloat(tokenFD int) bool {
+	return probeBTFLoad(floatBTF(), tokenFD)
 }
 
 // floatBTF returns the BTF of the float probe: one FLOAT named float, of 4
@@ -523,8 +628,8 @@ func floatBTF() []byte {
 // that calls a global subprogram, which passes its tagged void * argument to
 // bpf_get_func_ip, a helper that needs the context. A kernel without the tag
 // rejects the program; one without BTF decl tags rejects the BTF.
-func probeArgCtxTag() bool {
-	btfFD, err := sys.BtfLoad(argCtxTagBTF(), nil, 0)
+func probeArgCtxTag(tokenFD int) bool {
+	btfFD, err := sys.BtfLoad(argCtxTagBTF(), nil, 0, tokenFD)
 	if err != nil {
 		return false
 	}
@@ -557,6 +662,7 @@ func probeArgCtxTag() bool {
 		FuncInfoCnt:     2,
 	}
 	attr.SetProgName("det_arg_ctx")
+	setProgToken(attr, tokenFD)
 	fd, err := sys.ProgLoad(attr, insns, []byte("GPL\x00"), nil, funcInfo, nil, nil)
 	if err != nil {
 		return false

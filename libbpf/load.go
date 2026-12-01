@@ -82,7 +82,8 @@ func mapTakesBTF(mapType BpfMapType) bool {
 // BpfProgramSetInsns left without instructions. A program with a section
 // definition is then prepared as prepareProgLoad describes, and one a custom
 // handler matched goes through the handler's ProgPrepareLoadFn, as
-// prepareLoadAttr describes, once its attributes are built. The load asks
+// prepareLoadAttr describes, once its attributes are built, the object's
+// BPF token, if any, among them. The load asks
 // for the verifier log as BpfProgramSetLogLevel describes, as progLoadRetry
 // sends it. A program the kernel takes gets the object's .rodata maps bound,
 // as bindRodataMaps describes.
@@ -114,7 +115,8 @@ func loadProgram(obj *BpfObject, code *progCode, license []byte) error {
 	}
 
 	attr := progLoadAttr(obj, code, 0)
-	bindArena(obj, attr, featFdArrayCnt.supported)
+	bindArena(obj, attr, featureFn(obj, &featFdArrayCnt))
+	setProgToken(attr, obj.tokenFD)
 	fdArray, err := prepareLoadAttr(p, code, attr, fdArrayBytes(obj))
 	if err != nil {
 		return err
@@ -302,7 +304,7 @@ func createMap(m *BpfMap, btfFD int) error {
 	if m.reused {
 		return nil
 	}
-	if err := createKernelMap(m, btfFD); err != nil {
+	if err := createKernelMap(m, btfFD, m.obj.token()); err != nil {
 		return err
 	}
 	if m.libbpfType != libbpfMapUnspec {
@@ -320,22 +322,23 @@ func createMap(m *BpfMap, btfFD int) error {
 	return nil
 }
 
-// createKernelMap creates m in the kernel with the object BTF. The new map
-// takes the number of m's placeholder descriptor, which the open created,
-// and the descriptor the kernel returned is closed, so the number does not
-// change. When the kernel rejects a map created with BTF type ids, the map
-// is created once more without BTF and its ids are cleared.
+// createKernelMap creates m in the kernel with the object BTF and the
+// object's BPF token tokenFD, 0 for none. The new map takes the number of
+// m's placeholder descriptor, which the open created, and the descriptor the
+// kernel returned is closed, so the number does not change. When the kernel
+// rejects a map created with BTF type ids, the map is created once more
+// without BTF and its ids are cleared.
 //
 // A map-in-map is created with its inner map descriptor, as
 // innerMapCreateFD describes; once the kernel has answered, whether it
 // created the map or not, the inner map is destroyed.
-func createKernelMap(m *BpfMap, btfFD int) error {
-	attr := newMapCreateAttr(m, btfFD)
+func createKernelMap(m *BpfMap, btfFD, tokenFD int) error {
+	attr := newMapCreateAttr(m, btfFD, tokenFD)
 	if bpfMapIsStructOps(m) {
 		setStructOpsCreateAttr(attr, m)
 	}
 	if bpfMapTypeIsMapInMap(m.mapType) {
-		innerFD, err := innerMapCreateFD(m, btfFD)
+		innerFD, err := innerMapCreateFD(m, btfFD, tokenFD)
 		if err != nil {
 			return err
 		}
@@ -366,8 +369,9 @@ func createKernelMap(m *BpfMap, btfFD int) error {
 
 // newMapCreateAttr returns the BPF_MAP_CREATE attributes of m's definition
 // with the object BTF btfFD: the type, sizes, flags, NUMA node, the
-// map_extra mapCreateExtra gives and the BTF key and value types.
-func newMapCreateAttr(m *BpfMap, btfFD int) *sys.MapCreateAttr {
+// map_extra mapCreateExtra gives, the BTF key and value types and the BPF
+// token tokenFD with BPF_F_TOKEN_FD, unless it is 0.
+func newMapCreateAttr(m *BpfMap, btfFD, tokenFD int) *sys.MapCreateAttr {
 	attr := &sys.MapCreateAttr{
 		MapType:    uint32(m.mapType),
 		KeySize:    m.keySize,
@@ -385,22 +389,25 @@ func newMapCreateAttr(m *BpfMap, btfFD int) *sys.MapCreateAttr {
 		attr.BtfKeyTypeID = m.btfKeyTypeID
 		attr.BtfValueTypeID = m.btfValueTypeID
 	}
+	setMapToken(attr, tokenFD)
 	return attr
 }
 
 // innerMapCreateFD returns the inner map descriptor BPF_MAP_CREATE takes
 // for the map-in-map m. When m has an inner map from its definition, it
-// creates that map first, on the inner map's placeholder number, which
-// becomes m's inner map descriptor; a failed creation leaves the inner map
-// with its placeholder and fails with libbpf's message. The descriptor
+// creates that map first, with the outer map's object BTF btfFD and token
+// tokenFD, since the inner map has no object of its own, on the inner map's
+// placeholder number, which becomes m's inner map descriptor; a failed
+// creation leaves the inner map with its placeholder and fails with
+// libbpf's message. The descriptor
 // BpfMapSetInnerMapFD set is used as it is. Without either, or with a
 // negative descriptor, the field stays 0 and the kernel refuses m.
-func innerMapCreateFD(m *BpfMap, btfFD int) (uint32, error) {
+func innerMapCreateFD(m *BpfMap, btfFD, tokenFD int) (uint32, error) {
 	if inner := m.innerMap; inner != nil {
 		if err := mapSetDefMaxEntries(inner); err != nil {
 			return 0, err
 		}
-		if err := createKernelMap(inner, btfFD); err != nil {
+		if err := createKernelMap(inner, btfFD, tokenFD); err != nil {
 			errno := errnoFromError(err)
 			return 0, &Error{
 				Op:    "bpf_map_create",

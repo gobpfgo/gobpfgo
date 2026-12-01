@@ -14,6 +14,7 @@
 #define FU(name) {#name, offsetof(union bpf_attr, link_update.name), sizeof(((union bpf_attr *)0)->link_update.name)}
 #define FB(name) {#name, offsetof(union bpf_attr, prog_bind_map.name), sizeof(((union bpf_attr *)0)->prog_bind_map.name)}
 #define FR(name) {#name, offsetof(union bpf_attr, raw_tracepoint.name), sizeof(((union bpf_attr *)0)->raw_tracepoint.name)}
+#define FT(name) {#name, offsetof(union bpf_attr, token_create.name), sizeof(((union bpf_attr *)0)->token_create.name)}
 #define FMAP(name) {#name, offsetof(struct bpf_map_info, name), sizeof(((struct bpf_map_info *)0)->name)}
 #define FPROG(name) {#name, offsetof(struct bpf_prog_info, name), sizeof(((struct bpf_prog_info *)0)->name)}
 #define FBTF(name) {#name, offsetof(struct bpf_btf_info, name), sizeof(((struct bpf_btf_info *)0)->name)}
@@ -89,6 +90,7 @@ int oracle_layout(void) {
 		F(attach_prog_fd),
 		F(attach_btf_obj_fd),
 		F(fd_array),
+		F(prog_token_fd),
 		F(fd_array_cnt),
 	};
 	static const struct oracle_field link_create_fields[] = {
@@ -145,6 +147,10 @@ int oracle_layout(void) {
 		FB(prog_fd),
 		FB(map_fd),
 		FB(flags),
+	};
+	static const struct oracle_field token_create_fields[] = {
+		FT(flags),
+		FT(bpffs_fd),
 	};
 	static const struct oracle_field raw_tracepoint_fields[] = {
 		FR(name),
@@ -268,6 +274,7 @@ int oracle_layout(void) {
 	oracle_field_block(&j, "obj_pin", obj_pin_fields, ORACLE_ARRAY_SIZE(obj_pin_fields), ORACLE_OFFSETOFEND(union bpf_attr, path_fd));
 	oracle_field_block(&j, "get_next_id", get_next_id_fields, ORACLE_ARRAY_SIZE(get_next_id_fields), ORACLE_OFFSETOFEND(union bpf_attr, open_flags));
 	oracle_field_block(&j, "btf_get_fd_by_id", btf_get_fd_by_id_fields, ORACLE_ARRAY_SIZE(btf_get_fd_by_id_fields), ORACLE_OFFSETOFEND(union bpf_attr, fd_by_id_token_fd));
+	oracle_field_block(&j, "token_create", token_create_fields, ORACLE_ARRAY_SIZE(token_create_fields), ORACLE_OFFSETOFEND(union bpf_attr, token_create));
 	oracle_field_block(&j, "obj_info", obj_info_fields, ORACLE_ARRAY_SIZE(obj_info_fields), ORACLE_OFFSETOFEND(union bpf_attr, info));
 	oracle_field_block(&j, "map_info", map_info_fields, ORACLE_ARRAY_SIZE(map_info_fields), sizeof(struct bpf_map_info));
 	oracle_field_block(&j, "prog_info", prog_info_fields, ORACLE_ARRAY_SIZE(prog_info_fields), sizeof(struct bpf_prog_info));

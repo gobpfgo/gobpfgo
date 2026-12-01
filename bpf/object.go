@@ -98,6 +98,14 @@ func (o *Object) BTF() *libbpf.Btf {
 	return libbpf.BpfObjectBTF(o.live())
 }
 
+// TokenFD returns the descriptor of the BPF token Prepare or Load derived
+// for the Object, as libbpf.BpfObjectOpenOpts.BpfTokenPath describes, or -1
+// when it has none and after Close. The Object owns the token and Close
+// closes it. See libbpf.BpfObjectTokenFD.
+func (o *Object) TokenFD() int {
+	return libbpf.BpfObjectTokenFD(o.live())
+}
+
 // Load creates the object's maps and loads its programs into the kernel. It
 // returns ErrClosed after Close; a load failure returns the core
 // *libbpf.Error, which carries the verifier log when the kernel produced one.

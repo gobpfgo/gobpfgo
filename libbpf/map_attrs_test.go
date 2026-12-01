@@ -391,7 +391,7 @@ func TestMapCreateAttrNumaExtra(t *testing.T) {
 		{"bloom_ulong", 0, 0, 5},
 		{"far_arena", unix.BPF_F_MMAPABLE, 0, 0},
 	} {
-		attr := newMapCreateAttr(BpfObjectFindMapByName(obj, tc.name), 0)
+		attr := newMapCreateAttr(BpfObjectFindMapByName(obj, tc.name), 0, 0)
 		if attr.MapFlags != tc.flags || attr.NumaNode != tc.numaNode || attr.MapExtra != tc.mapExtra {
 			t.Errorf("%s: flags %#x, numa_node %d, map_extra %d, want %#x, %d, %d", tc.name,
 				attr.MapFlags, attr.NumaNode, attr.MapExtra, tc.flags, tc.numaNode, tc.mapExtra)

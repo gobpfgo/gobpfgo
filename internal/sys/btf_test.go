@@ -34,7 +34,7 @@ func TestBtfLoad(t *testing.T) {
 	}
 
 	logBuf := make([]byte, 64*1024)
-	fd, err := BtfLoad(spec.Raw(), logBuf, 1)
+	fd, err := BtfLoad(spec.Raw(), logBuf, 1, 0)
 	if err != nil {
 		if errors.Is(err, unix.EPERM) || errors.Is(err, unix.EACCES) {
 			t.Skipf("bpf() not permitted: %v", err)
