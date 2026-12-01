@@ -195,6 +195,11 @@ func (d *BtfDump) resize() error {
 // struct field. refs are in the order btf.Type.VisitTypeIDs gives them, and
 // the kinds without references give none.
 //
+// A function prototype marks its parameter types but not its return type,
+// so an anonymous enum that only a prototype returns is also emitted as a
+// top-level definition. The return type is still checked against the
+// table, as the dumper follows it later.
+//
 // It tests the few kinds whose references are not marked instead of
 // switching over every kind, and leaves a reference past the table to
 // markPastTable: one record's kind does not predict the next one's, and on
@@ -207,6 +212,11 @@ func (d *BtfDump) markReferenced(id uint32, kind btf.Kind, refs []uint32) error 
 		// A forward declaration refers to no type, and the C library
 		// does not mark what the LOC kinds refer to.
 		return nil
+	case kind == btf.KindFuncProto:
+		if int(refs[0]) >= len(d.states) {
+			return d.markPastTable(id, kind, refs)
+		}
+		refs = refs[1:]
 	}
 
 	states := d.states

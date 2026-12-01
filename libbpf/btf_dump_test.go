@@ -85,6 +85,43 @@ func TestBtfDumpDuplicateNames(t *testing.T) {
 	}
 }
 
+// TestBtfDumpPrototypeReturnEnum dumps anonymous enums that only a function
+// prototype returns. A prototype does not count its return type as
+// referenced, so each such enum is also a top-level definition, and the
+// copy printed inline in the declarator gets ___2 enumerators; the enum a
+// parameter uses is referenced and printed inline only. The text is what a
+// scratch C program printed when it built these types with btf__add_* and
+// called btf_dump__dump_type on every id, linked against the pinned libbpf.
+func TestBtfDumpPrototypeReturnEnum(t *testing.T) {
+	strs, off := btfStrTab("int", "RET_OK", "RET_ERR", "MODE_A", "MODE_B", "mode", "x", "handler_t", "BIG", "ops", "big")
+	types := []btf.Type{
+		{Kind: btf.KindVoid},
+		{ID: 1, NameOff: off["int"], Kind: btf.KindInt, SizeOrType: 4, Int: &btf.Int{Encoding: 0x01000020}},
+		{ID: 2, Kind: btf.KindEnum, SizeOrType: 4, Enums: []btf.Enum{{NameOff: off["RET_OK"]}, {NameOff: off["RET_ERR"], Value: 1}}},
+		{ID: 3, Kind: btf.KindEnum, SizeOrType: 4, Enums: []btf.Enum{{NameOff: off["MODE_A"]}, {NameOff: off["MODE_B"], Value: 1}}},
+		{ID: 4, Kind: btf.KindFuncProto, SizeOrType: 2, Params: []btf.Param{{NameOff: off["mode"], Type: 3}, {NameOff: off["x"], Type: 1}}},
+		{ID: 5, Kind: btf.KindPtr, SizeOrType: 4},
+		{ID: 6, NameOff: off["handler_t"], Kind: btf.KindTypedef, SizeOrType: 5},
+		{ID: 7, Kind: btf.KindEnum64, SizeOrType: 8, Enum64s: []btf.Enum64{{NameOff: off["BIG"], Value: 1 << 32}}},
+		{ID: 8, Kind: btf.KindFuncProto, SizeOrType: 7},
+		{ID: 9, Kind: btf.KindPtr, SizeOrType: 8},
+		{ID: 10, NameOff: off["ops"], Kind: btf.KindStruct, SizeOrType: 8, Members: []btf.Member{{NameOff: off["big"], Type: 9}}},
+	}
+	table, err := BtfNew(newTestSpec(t, types, strs).Raw())
+	if err != nil {
+		t.Fatalf("BtfNew: %v", err)
+	}
+	defer BtfFree(table)
+
+	want := "enum {\n\tRET_OK = 0,\n\tRET_ERR = 1,\n};\n\n" +
+		"typedef enum {\n\tRET_OK___2 = 0,\n\tRET_ERR___2 = 1,\n} (*handler_t)(enum {\n\tMODE_A = 0,\n\tMODE_B = 1,\n} mode, int x);\n\n" +
+		"enum {\n\tBIG = 4294967296ULL,\n};\n\n" +
+		"struct ops {\n\tenum {\n\t\tBIG___2 = 4294967296ULL,\n\t} (*big)(void);\n};\n\n"
+	if got := dumpAllTypes(t, table); got != want {
+		reportFirstDiff(t, "prototype return enum", want, got)
+	}
+}
+
 func dumpAllTypes(t *testing.T, table *Btf) string {
 	t.Helper()
 
