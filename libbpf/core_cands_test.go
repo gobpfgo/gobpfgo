@@ -23,7 +23,7 @@ func coreCandsObject(t *testing.T, object string, targets ...string) (*BpfObject
 	t.Helper()
 
 	obj := openProg(t, object)
-	ext, err := btf.ParseExt(obj.elf.BTFExt, obj.btf, obj.elf.ByteOrder)
+	ext, err := btf.ParseExt(obj.elf.BTFExt, obj.btf)
 	if err != nil {
 		t.Fatalf("%s: ParseExt: %v", object, err)
 	}

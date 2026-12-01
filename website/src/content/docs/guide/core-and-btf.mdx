@@ -336,7 +336,8 @@ the subject of the next section. `bpf_core_type_exists` and
 
 By default the loader reads the target BTF from the running kernel. On a
 kernel built without BTF there is no `/sys/kernel/btf/vmlinux`, and a program
-with CO-RE relocations fails to load. `BpfObjectOpenOpts.BtfCustomPath`
+with CO-RE relocations fails to load with `ESRCH`, as an fentry program does.
+`BpfObjectOpenOpts.BtfCustomPath`
 names a BTF file to use instead, raw BTF or an ELF file with a `.BTF`
 section, such as one generated from the kernel's debug information:
 

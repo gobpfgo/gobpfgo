@@ -150,11 +150,11 @@ func equalIDs(a, b []uint32) bool {
 func TestParseExtRaw(t *testing.T) {
 	spec, o := parseObjectBTF(t, "link_text_b.bpf.o")
 
-	raw, err := ParseExtRaw(o.BTFExt, spec, o.ByteOrder)
+	raw, err := ParseExtRaw(o.BTFExt, spec)
 	if err != nil {
 		t.Fatalf("ParseExtRaw: %v", err)
 	}
-	ext, err := ParseExt(o.BTFExt, spec, o.ByteOrder)
+	ext, err := ParseExt(o.BTFExt, spec)
 	if err != nil {
 		t.Fatalf("ParseExt: %v", err)
 	}

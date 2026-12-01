@@ -264,13 +264,24 @@ func programStrategies(obj *BpfObject) []BpfProgLoadStrategy {
 
 // TestObjNeedsVmlinuxBTF checks when the load reads the kernel BTF: for a
 // struct_ops map, for a program of a kernel BTF type that is not DISABLED,
-// and not for an object with neither.
+// for CO-RE relocations unless BtfCustomPath names their target, and not for
+// an object with none of them.
 func TestObjNeedsVmlinuxBTF(t *testing.T) {
 	if !objNeedsVmlinuxBTF(openProg(t, "struct_ops.bpf.o")) {
 		t.Error("an object with struct_ops maps does not need the kernel BTF")
 	}
 	if objNeedsVmlinuxBTF(openProg(t, "kprobe.bpf.o")) {
 		t.Error("a kprobe object needs the kernel BTF")
+	}
+
+	core := openProg(t, "core.bpf.o")
+	if !objNeedsVmlinuxBTF(core) {
+		t.Error("an object with CO-RE relocations does not need the kernel BTF")
+	}
+	custom := "/nonexistent/target.btf"
+	core.btfCustomPath = &custom
+	if objNeedsVmlinuxBTF(core) {
+		t.Error("an object with CO-RE relocations and a BtfCustomPath needs the kernel BTF")
 	}
 
 	fentry := openProg(t, "fentry.bpf.o")

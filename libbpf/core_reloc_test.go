@@ -65,7 +65,7 @@ func TestCoreReloc(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse local BTF: %v", err)
 	}
-	ext, err := btf.ParseExt(localO.BTFExt, local, localO.ByteOrder)
+	ext, err := btf.ParseExt(localO.BTFExt, local)
 	if err != nil {
 		t.Fatalf("parse local BTF.ext: %v", err)
 	}

@@ -330,7 +330,7 @@ func (in *linkerInput) parseBTF() error {
 		return linkerErrorf(unix.EINVAL, ".BTF.ext without .BTF in %s", in.name)
 	}
 
-	ext, err := btf.ParseExtRaw(in.elf.Sections[in.btfExtIdx].Data, in.btf, in.elf.ByteOrder)
+	ext, err := btf.ParseExtRaw(in.elf.Sections[in.btfExtIdx].Data, in.btf)
 	if err != nil {
 		return linkerErrorf(unix.EINVAL, "failed to parse .BTF.ext from '%s': %v", in.name, err)
 	}

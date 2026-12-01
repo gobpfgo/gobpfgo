@@ -73,7 +73,7 @@ func parseCoreSpecs(t *testing.T, path string) []coreFixtureRelo {
 	if err != nil {
 		t.Fatalf("parse BTF: %v", err)
 	}
-	ext, err := ParseExt(o.BTFExt, spec, o.ByteOrder)
+	ext, err := ParseExt(o.BTFExt, spec)
 	if err != nil {
 		t.Fatalf("parse BTF.ext: %v", err)
 	}
@@ -119,7 +119,7 @@ func TestCalcCoreRelo(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse local BTF: %v", err)
 	}
-	ext, err := ParseExt(localO.BTFExt, local, localO.ByteOrder)
+	ext, err := ParseExt(localO.BTFExt, local)
 	if err != nil {
 		t.Fatalf("parse local BTF.ext: %v", err)
 	}
@@ -198,7 +198,7 @@ func openCoreObject(t *testing.T, name string) (*Spec, []CoreRelo) {
 	if len(o.BTFExt) == 0 {
 		return spec, nil
 	}
-	ext, err := ParseExt(o.BTFExt, spec, o.ByteOrder)
+	ext, err := ParseExt(o.BTFExt, spec)
 	if err != nil {
 		t.Fatalf("parse %s BTF.ext: %v", name, err)
 	}

@@ -74,10 +74,16 @@ func loadVmlinuxBTF(obj *BpfObject) error {
 }
 
 // objNeedsVmlinuxBTF reports whether the load of obj needs the running
-// kernel's BTF: for a typed .ksyms extern, for a program that is not
-// DISABLED and attaches to a kernel type, and for a struct_ops map. The
-// CO-RE relocations read the kernel BTF on their own.
+// kernel's BTF: for CO-RE relocations, unless BtfCustomPath names their
+// target, for a typed .ksyms extern, for a program that is not DISABLED and
+// attaches to a kernel type, and for a struct_ops map. A kernel without BTF
+// therefore fails the prepare of an object with CO-RE relocations with
+// forceVmlinuxBTF's ESRCH, before its externs are resolved, as libbpf's
+// does; the relocation then reads its targets on its own.
 func objNeedsVmlinuxBTF(obj *BpfObject) bool {
+	if obj.btfCustomPath == nil && objHasCoreRelos(obj) {
+		return true
+	}
 	if ksymsNeedVmlinuxBTF(obj) {
 		return true
 	}
@@ -87,6 +93,18 @@ func objNeedsVmlinuxBTF(obj *BpfObject) bool {
 		}
 	}
 	return slices.ContainsFunc(obj.maps, bpfMapIsStructOps)
+}
+
+// objHasCoreRelos reports whether obj has CO-RE relocation records: a
+// .BTF.ext the open kept whose CO-RE subsection holds any. Every section
+// of the subsection holds at least one record, so it has records exactly
+// when libbpf's core_relo_info.len is not 0.
+func objHasCoreRelos(obj *BpfObject) bool {
+	if obj.btf == nil || obj.elf == nil || len(obj.elf.BTFExt) == 0 {
+		return false
+	}
+	ext, err := btf.ParseExt(obj.elf.BTFExt, obj.btf)
+	return err == nil && hasCoreRelos(ext)
 }
 
 // progNeedsVmlinuxBTF reports whether p attaches to a kernel BTF type: a

@@ -71,7 +71,7 @@ func parseObjectBTF(e *objelf.Object) (*btf.Spec, syscall.Errno, []string) {
 	if e.BTFExt == nil {
 		return spec, 0, nil
 	}
-	if _, err := btf.ParseExt(e.BTFExt, spec, e.ByteOrder); err != nil {
+	if _, err := btf.ParseExt(e.BTFExt, spec); err != nil {
 		e.BTFExt = nil
 		errno := errnoFromError(err)
 		return spec, errno, []string{fmt.Sprintf("Error loading ELF section %s: %s. Ignored and continue.", ".BTF.ext", libbpfErrstr(errno))}

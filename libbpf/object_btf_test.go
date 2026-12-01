@@ -538,19 +538,14 @@ func withoutKernelBTF(fn func()) error {
 
 // TestPrintVmlinuxBTFMissing prepares fentry.bpf.o, whose programs need the
 // kernel BTF, and core.bpf.o, whose CO-RE relocations do, with the kernel
-// BTF hidden. Each prepare prints libbpf's one warning and fails, the first
-// with ESRCH as libbpf's does, the second with the read's ENOENT, where
-// libbpf returns ESRCH (DEVIATIONS 44). It needs root.
+// BTF hidden. Each prepare prints libbpf's one warning and fails with
+// ESRCH, as libbpf's does once it has not found a vmlinux image on disk
+// either, from the step that reads the kernel BTF, with the warning's text
+// in the error. It needs root.
 func TestPrintVmlinuxBTFMissing(t *testing.T) {
-	for _, tc := range []struct {
-		name  string
-		errno unix.Errno
-	}{
-		{"fentry.bpf.o", unix.ESRCH},
-		{"core.bpf.o", unix.ENOENT},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			obj, err := BpfObjectOpenFile(progsDir+"/"+tc.name, nil)
+	for _, name := range []string{"fentry.bpf.o", "core.bpf.o"} {
+		t.Run(name, func(t *testing.T) {
+			obj, err := BpfObjectOpenFile(progsDir+"/"+name, nil)
 			mustSucceed(t, "open", err)
 			defer BpfObjectClose(obj)
 
@@ -562,8 +557,9 @@ func TestPrintVmlinuxBTFMissing(t *testing.T) {
 				t.Skipf("no mount namespace: %v", setupErr)
 			}
 			mustSucceed(t, "hide the kernel BTF", setupErr)
-			if !errors.Is(prepErr, tc.errno) {
-				t.Errorf("prepare = %v, want errno %d", prepErr, tc.errno)
+			var e *Error
+			if !errors.As(prepErr, &e) || e.Op != "bpf_object__load_vmlinux_btf" || e.Errno != unix.ESRCH || e.Log+"\n" != btfMissingWarning {
+				t.Errorf("prepare = %v, want bpf_object__load_vmlinux_btf with ESRCH and the warning's text", prepErr)
 			}
 			checkPrints(t, msgs, []printedMsg{warnMsg(btfMissingWarning)})
 		})

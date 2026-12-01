@@ -36,7 +36,7 @@ func objectCoreRelocations(obj *BpfObject) (*btf.ExtSpec, []*btf.Spec, error) {
 		return nil, nil, nil
 	}
 
-	ext, err := btf.ParseExt(obj.elf.BTFExt, obj.btf, obj.elf.ByteOrder)
+	ext, err := btf.ParseExt(obj.elf.BTFExt, obj.btf)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -175,7 +175,9 @@ func (c coreCandCache) cands(local *btf.Spec, localID uint32, kernels []*btf.Spe
 // start; a record outside every program, such as one of a weak function that
 // another object overrode, is skipped, and so is every record of a section
 // the object does not have, which no program is in, and every record of a
-// DISABLED program, which will not be loaded. Field, type and enum
+// DISABLED program, which will not be loaded. A section without a name,
+// which ParseExt gives one whose name is empty or past the string table,
+// fails the relocation with EINVAL, as in libbpf. Field, type and enum
 // values are matched against the candidates of the record's local type in
 // the vmlinux and module BTFs, which every record of that type shares and
 // narrows, as coreCandCache describes; a value that cannot be resolved is
@@ -234,9 +236,11 @@ func elfSecIdxByName(obj *BpfObject, name string) int {
 // progInSection reports whether p is in the ELF section that name, the
 // section name of a .BTF.ext record section, resolves to: the first section
 // of p's object with that name. The name keeps a '?' or '!' prefix that the
-// open strips from p's section name.
+// open strips from p's section name. An empty name, which ParseExt gives a
+// section whose name is empty or past the string table, resolves to no
+// section, as libbpf's bpf_object__init_btf leaves its index 0.
 func progInSection(p *BpfProgram, name string) bool {
-	return p.obj != nil && p.obj.elf != nil && elfSecIdxByName(p.obj, name) == p.secIdx
+	return name != "" && p.obj != nil && p.obj.elf != nil && elfSecIdxByName(p.obj, name) == p.secIdx
 }
 
 // coreReloResult computes relo against every candidate of its local type in

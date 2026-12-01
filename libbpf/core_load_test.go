@@ -25,7 +25,7 @@ func TestCoreRelocLoad(t *testing.T) {
 	}
 	defer BpfObjectClose(obj)
 
-	ext, err := btf.ParseExt(obj.elf.BTFExt, obj.btf, obj.elf.ByteOrder)
+	ext, err := btf.ParseExt(obj.elf.BTFExt, obj.btf)
 	if err != nil {
 		t.Fatalf("ParseExt: %v", err)
 	}
@@ -147,7 +147,7 @@ func TestCoreModuleCandidate(t *testing.T) {
 	}
 	defer BpfObjectClose(obj)
 
-	ext, err := btf.ParseExt(obj.elf.BTFExt, obj.btf, obj.elf.ByteOrder)
+	ext, err := btf.ParseExt(obj.elf.BTFExt, obj.btf)
 	if err != nil {
 		t.Fatalf("ParseExt: %v", err)
 	}
