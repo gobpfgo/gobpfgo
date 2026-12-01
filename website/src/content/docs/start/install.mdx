@@ -70,8 +70,16 @@ are only needed where you compile the BPF objects.
 In your own project, add gobpfgo as a dependency instead:
 
 ```sh
-go get github.com/gobpfgo/gobpfgo
+go get github.com/gobpfgo/gobpfgo@latest
 ```
+
+The latest stable release is `v0.1.0`; pin it with `@v0.1.0` or follow
+`@latest`. For a development snapshot of `main`, use
+`go get github.com/gobpfgo/gobpfgo@main`, which resolves to a pseudo-version
+and is not covered by the stable support statement. gobpfgo is pre-1.0, so a
+minor release may change the public API; patch releases are fixes. See the
+[changelog](https://github.com/gobpfgo/gobpfgo/blob/main/CHANGELOG.md) and the
+[release policy](https://github.com/gobpfgo/gobpfgo/blob/main/RELEASING.md).
 
 Application code imports `github.com/gobpfgo/gobpfgo/bpf`; the libbpf core is
 `github.com/gobpfgo/gobpfgo/libbpf`.

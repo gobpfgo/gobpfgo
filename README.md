@@ -8,6 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/gobpfgo/gobpfgo/actions/workflows/ci.yml"><img src="https://github.com/gobpfgo/gobpfgo/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://pkg.go.dev/github.com/gobpfgo/gobpfgo"><img src="https://pkg.go.dev/badge/github.com/gobpfgo/gobpfgo.svg" alt="Go Reference"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-LGPL--2.1--only-blue" alt="License: LGPL-2.1-only"></a>
   <a href="go.mod"><img src="https://img.shields.io/badge/go-1.27-00ADD8?logo=go&logoColor=white" alt="Go 1.27"></a>
 </p>
@@ -26,8 +27,14 @@ gobpfgo is a port of libbpf to pure Go, close to 1:1 in API and behavior. Your B
 ## Quick start
 
 ```
-go get github.com/gobpfgo/gobpfgo
+go get github.com/gobpfgo/gobpfgo@latest
 ```
+
+The latest stable release is `v0.1.0`. `@main` is the development channel:
+it resolves to a pseudo-version of the latest commit and is not covered by
+the stable support statement. gobpfgo is pre-1.0, so a minor release may
+change the API; patch releases are fixes. See [CHANGELOG.md](CHANGELOG.md)
+and [RELEASING.md](RELEASING.md).
 
 Compile the program with clang, for example [`testdata/progs/kprobe.bpf.c`](testdata/progs/kprobe.bpf.c), which counts `do_sys_openat2` calls in a map, then open, load and attach it:
 
@@ -120,6 +127,7 @@ A ratio is Go time divided by C time, so 1.00 is equal and above 1 is slower. Th
 - [The manual](https://gobpfgo.com/): from the concepts and a first tracepoint program to hooks, maps, CO-RE, buffers and production, with runnable examples and diagrams. The site source is in [`website/`](website/); the example programs are in [`examples/`](examples/).
 - [Kernel, feature and architecture support](docs/kernel-support.md)
 - [Differences from libbpf](docs/differences.md)
+- [Changelog](CHANGELOG.md) and [release policy](RELEASING.md)
 - The package reference is in the godocs: `go doc github.com/gobpfgo/gobpfgo/bpf` and `go doc github.com/gobpfgo/gobpfgo/libbpf`.
 
 ## Layout and build
