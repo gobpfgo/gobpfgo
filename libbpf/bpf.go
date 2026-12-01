@@ -47,10 +47,11 @@ func BpfProgBindMap(progFD, mapFD int) error {
 // map_extra the map was created with, and 0 on a kernel older than 5.16,
 // which does not report it.
 //
-// The info has no hash. The kernel writes the SHA-256 hash of a frozen
-// array map only into a buffer the caller passes with the request, and
-// refuses the request for an array that is not frozen and for other map
-// types; BpfMapInfoByFD passes no buffer.
+// Hash is the SHA-256 hash the kernel computes over the values of a frozen
+// array map, all max_entries of them, each padded to 8 bytes as the kernel
+// stores it: 32 bytes, from Linux 6.18. It is nil for any other map type,
+// for an array that is not frozen, on an older kernel and for a descriptor
+// that is not a map. A .rodata map, which the object load freezes, has one.
 type BpfMapInfo struct {
 	Type                  uint32
 	ID                    uint32
@@ -68,6 +69,7 @@ type BpfMapInfo struct {
 	BtfValueTypeID        uint32
 	BtfVmlinuxID          uint32
 	MapExtra              uint64
+	Hash                  []byte
 }
 
 // BpfMapInfoByFD returns the kernel's metadata for the map descriptor fd,
@@ -81,8 +83,14 @@ type BpfMapInfo struct {
 // not check that the object is a map, so the descriptor of a program, BTF
 // object or link returns that object's metadata read as map fields, with
 // no error.
+//
+// The kernel writes a map's hash only into a buffer the request points at,
+// and refuses the whole request for a map without a hash, so the call asks
+// for the hash in a second request, on a kernel whose info has the hash
+// fields; a refused second request leaves Hash nil and is not an error. C
+// callers of bpf_map_get_info_by_fd pass their own buffer in one request.
 func BpfMapInfoByFD(fd int) (*BpfMapInfo, error) {
-	info, err := sys.MapInfoByFD(fd)
+	info, err := sys.MapInfoWithHashByFD(fd)
 	if err != nil {
 		return nil, &Error{Op: "bpf_map_get_info_by_fd", Errno: errnoFromError(err)}
 	}
@@ -103,5 +111,6 @@ func BpfMapInfoByFD(fd int) (*BpfMapInfo, error) {
 		BtfValueTypeID:        info.BtfValueTypeID,
 		BtfVmlinuxID:          info.BtfVmlinuxID,
 		MapExtra:              info.MapExtra,
+		Hash:                  info.Hash,
 	}, nil
 }

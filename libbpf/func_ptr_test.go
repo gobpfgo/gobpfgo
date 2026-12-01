@@ -638,7 +638,7 @@ func TestFuncPtrMapCreate(t *testing.T) {
 		MapFlags:   unix.BPF_F_RDONLY_PROG,
 		Name:       "callx.rodata",
 	}
-	if *info != want {
+	if !reflect.DeepEqual(*info, want) {
 		t.Errorf("map info = %+v, want %+v", *info, want)
 	}
 

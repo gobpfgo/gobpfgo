@@ -140,7 +140,7 @@ oldest kernels are from [Kernel support](/reference/kernel-support/).
 | Use an existing kernel map | `Map.ReuseFD` | `BpfMapReuseFD` | Before the load. The caller keeps the descriptor. |
 | Inner maps | `Map.InnerMap`, `Map.SetInnerMapFD` | `BpfMapInnerMap`, `BpfMapSetInnerMapFD` | The inner map's definition can be changed until the load. |
 | Mark a struct_ops map for attach | `Map.SetAutoattach` | `BpfMapSetAutoattach` | |
-| Read the kernel's information | `Map.Info` | `BpfMapInfoByFD` | Returns a `*libbpf.BpfMapInfo`: the type, id, name, sizes, flags, BTF ids and `map_extra`. The core call takes any map descriptor, such as one from `BpfMapCreate`. |
+| Read the kernel's information | `Map.Info` | `BpfMapInfoByFD` | Returns a `*libbpf.BpfMapInfo`: the type, id, name, sizes, flags, BTF ids and `map_extra`, and from Linux 6.18 the SHA-256 `Hash` of a frozen array, such as a loaded `.rodata` map. The core call takes any map descriptor, such as one from `BpfMapCreate`. |
 | Read the attributes | `Name`, `Type`, `KeySize`, `ValueSize`, `MaxEntries`, `Flags`, `NumaNode`, `MapExtra`, `BtfKeyTypeID`, `BtfValueTypeID`, `IsInternal`, `FD`, `Autocreate`, `Autoattach` | `BpfMapName`, `BpfMapTypeOf`, `BpfMapMapFlags` and the other `BpfMap*` getters | |
 | Create a map outside an object | **core only** | `BpfMapCreate` | Options from `NewBpfMapCreateOpts`. The caller closes the descriptor. |
 

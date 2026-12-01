@@ -481,8 +481,9 @@ func newArrayFD(t *testing.T, name string, valueSize uint32) int {
 // TestMapInfoLoad checks that Info forwards FD to the core: before Load the
 // map has no descriptor and Info returns exactly the core's error for -1,
 // the kernel's EBADFD; after Load it returns what libbpf.BpfMapInfoByFD
-// reports for the descriptor, counts' name and sizes; and a map the Load did
-// not create holds a placeholder, which the kernel refuses with EINVAL.
+// reports for the descriptor, counts' name and sizes, and the .rodata map's
+// hash too; and a map the Load did not create holds a placeholder, which the
+// kernel refuses with EINVAL.
 func TestMapInfoLoad(t *testing.T) {
 	obj := openObject(t, mapCallsObject)
 	counts, events := obj.Map("counts"), obj.Map("events")
@@ -505,6 +506,12 @@ func TestMapInfoLoad(t *testing.T) {
 	}
 	if info != nil && (info.Name != "counts" || info.KeySize != 4 || info.ValueSize != 8 || info.MaxEntries != 4) {
 		t.Errorf("Info = %+v, want counts with 4 entries of 4-byte keys and 8-byte values", info)
+	}
+	rodata := obj.Map(".rodata")
+	info, err = rodata.Info()
+	want, coreErr = libbpf.BpfMapInfoByFD(rodata.FD())
+	if err != nil || coreErr != nil || !reflect.DeepEqual(info, want) {
+		t.Errorf(".rodata Info = %+v, %v, want the core's %+v, %v", info, err, want, coreErr)
 	}
 	_, err = events.Info()
 	checkCoreErrno(t, "Info of a map the Load did not create", err, syscall.EINVAL)

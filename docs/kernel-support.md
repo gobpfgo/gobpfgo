@@ -42,6 +42,7 @@ it on amd64 and on arm64, and the kernels the test suites run on.
 | struct_ops maps | 5.10 | 6.0 | The callbacks need trampolines. On 5.10 the tests register a TCP congestion control without sending traffic through it. |
 | struct_ops links | 6.4 | 6.4 | `BpfLinkUpdateMap` swaps a link's map from 6.4 too. |
 | struct_ops links on cgroups | 7.4 | 7.4 | `BpfMapAttachCgroupOpts` needs a struct_ops type the kernel attaches to cgroups, such as `bpf_tcp_ops`. Tested on 7.4-rc4; 6.18 and 7.3.6 lack it and ignore the cgroup, registering the map for the whole system, as they do for libbpf. No arm64 tier runs 7.4 yet. |
+| Map hash in `BpfMapInfo.Hash` | 6.18 | 6.18 | Frozen array maps only, such as a loaded `.rodata`. Tested on 6.18; no arm64 tier runs 6.18. |
 | Perf buffer | 5.10 | 5.10 | |
 | Ring buffer | 5.10 | 5.10 | In the kernel since 5.8. |
 | User ring buffer | 6.1 | 6.1 | The test fixture also needs 6.4 for the `bpf_dynptr_size` kfunc. |
