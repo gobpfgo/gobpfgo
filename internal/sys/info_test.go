@@ -155,3 +155,87 @@ func TestDecodeProgInfoShorterAnswer(t *testing.T) {
 		t.Fatalf("line info = %d records, %d bytes; want the 2 records the kernel reported", info.NrLineInfo, len(info.LineInfo))
 	}
 }
+
+// The hash pointer and size of struct bpf_map_info, which decodeMapInfo
+// does not read.
+const (
+	mapInfoOffHash     = 88
+	mapInfoOffHashSize = 96
+)
+
+// filledMapInfo returns a struct bpf_map_info as the kernel fills it for
+// want, with a hash pointer and size the decode must ignore.
+func filledMapInfo(want *MapInfo) []byte {
+	info := make([]byte, MapInfoSize)
+	for off, v := range map[int]uint32{
+		mapInfoOffType:                  want.Type,
+		mapInfoOffID:                    want.ID,
+		mapInfoOffKeySize:               want.KeySize,
+		mapInfoOffValueSize:             want.ValueSize,
+		mapInfoOffMaxEntries:            want.MaxEntries,
+		mapInfoOffMapFlags:              want.MapFlags,
+		mapInfoOffIfindex:               want.Ifindex,
+		mapInfoOffBtfVmlinuxValueTypeID: want.BtfVmlinuxValueTypeID,
+		mapInfoOffBtfID:                 want.BtfID,
+		mapInfoOffBtfKeyTypeID:          want.BtfKeyTypeID,
+		mapInfoOffBtfValueTypeID:        want.BtfValueTypeID,
+		mapInfoOffBtfVmlinuxID:          want.BtfVmlinuxID,
+		mapInfoOffHashSize:              32,
+	} {
+		binary.NativeEndian.PutUint32(info[off:], v)
+	}
+	for off, v := range map[int]uint64{
+		mapInfoOffNetnsDev: want.NetnsDev,
+		mapInfoOffNetnsIno: want.NetnsIno,
+		mapInfoOffMapExtra: want.MapExtra,
+		mapInfoOffHash:     0xffff888012345678,
+	} {
+		binary.NativeEndian.PutUint64(info[off:], v)
+	}
+	copy(info[mapInfoOffName:mapInfoOffName+BPF_OBJ_NAME_LEN], want.Name)
+	return info
+}
+
+// TestDecodeMapInfo decodes a synthetic struct bpf_map_info with a distinct
+// value in every scalar field, so a field read from another offset shows,
+// and with a name of 15 bytes and one of the full 16 without a NUL.
+func TestDecodeMapInfo(t *testing.T) {
+	for _, name := range []string{"gobpfgo_15bytes", "gobpfgo_16_bytes"} {
+		want := &MapInfo{
+			Type:                  30,
+			ID:                    0x1001,
+			KeySize:               0x1002,
+			ValueSize:             0x1003,
+			MaxEntries:            0x1004,
+			MapFlags:              0x1005,
+			Name:                  name,
+			Ifindex:               0x1006,
+			BtfVmlinuxValueTypeID: 0x1007,
+			NetnsDev:              0x2000000000000008,
+			NetnsIno:              0x2000000000000009,
+			BtfID:                 0x100a,
+			BtfKeyTypeID:          0x100b,
+			BtfValueTypeID:        0x100c,
+			BtfVmlinuxID:          0x100d,
+			MapExtra:              0x200000000000000e,
+		}
+		if got := decodeMapInfo(filledMapInfo(want)); *got != *want {
+			t.Errorf("decodeMapInfo = %+v, want %+v", got, want)
+		}
+	}
+}
+
+// TestDecodeMapInfoShorterKernel decodes what Linux 5.10 leaves in the
+// zeroed buffer: it fills its 80-byte struct bpf_map_info through
+// btf_value_type_id and a zero pad, so BtfVmlinuxID and MapExtra stay 0.
+func TestDecodeMapInfoShorterKernel(t *testing.T) {
+	full := filledMapInfo(&MapInfo{Type: 1, ID: 7, KeySize: 4, ValueSize: 8, MaxEntries: 16, Name: "old",
+		BtfValueTypeID: 3, BtfVmlinuxID: 9, MapExtra: 5})
+	info := make([]byte, MapInfoSize)
+	copy(info, full[:mapInfoOffBtfVmlinuxID])
+
+	want := MapInfo{Type: 1, ID: 7, KeySize: 4, ValueSize: 8, MaxEntries: 16, Name: "old", BtfValueTypeID: 3}
+	if got := decodeMapInfo(info); *got != want {
+		t.Errorf("decodeMapInfo of a 5.10 answer = %+v, want %+v", got, want)
+	}
+}

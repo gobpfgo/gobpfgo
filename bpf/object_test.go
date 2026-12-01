@@ -12,6 +12,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"syscall"
@@ -440,6 +441,7 @@ func errorMethods(obj *bpf.Object, prog *bpf.Program, counts *bpf.Map) []methodC
 		{"Program.Pin", func() error { return prog.Pin(path) }},
 		{"Program.Unpin", func() error { return prog.Unpin(path) }},
 		{"Program.Info", func() error { _, err := prog.Info(); return err }},
+		{"Program.BindMap", func() error { return prog.BindMap(counts) }},
 		{"Program.SetAttachTarget", func() error { return prog.SetAttachTarget(3, "xdp_pass") }},
 		{"Program.AttachKprobe", func() error { return attach(prog.AttachKprobe(false, "do_sys_openat2")) }},
 		{"Program.AttachKprobeOpts", func() error { return attach(prog.AttachKprobeOpts("do_sys_openat2", nil)) }},
@@ -497,6 +499,7 @@ func errorMethods(obj *bpf.Object, prog *bpf.Program, counts *bpf.Map) []methodC
 			return err
 		}},
 		{"Map.SetInnerMapFD", func() error { return counts.SetInnerMapFD(0) }},
+		{"Map.Info", func() error { _, err := counts.Info(); return err }},
 		{"Link.UpdateProgram", func() error { return (*bpf.Link)(nil).UpdateProgram(prog) }},
 		{"Link.UpdateMap", func() error { return (*bpf.Link)(nil).UpdateMap(counts) }},
 	}
@@ -653,6 +656,25 @@ func TestNilReceivers(t *testing.T) {
 		"Object.UnpinPrograms": obj.UnpinPrograms(path),
 	} {
 		checkCoreErrno(t, name, err, syscall.ENOENT)
+	}
+
+	checkNilDescriptorCalls(t, prog, m)
+}
+
+// checkNilDescriptorCalls checks the methods over a core call that takes
+// descriptors: a nil Program or Map passes -1, which the core hands to the
+// kernel, so each returns exactly the core's error for -1.
+func checkNilDescriptorCalls(t *testing.T, prog *bpf.Program, m *bpf.Map) {
+	t.Helper()
+
+	info, err := m.Info()
+	_, coreErr := libbpf.BpfMapInfoByFD(-1)
+	if info != nil || coreErr == nil || !reflect.DeepEqual(err, coreErr) {
+		t.Errorf("nil Map.Info = %+v, %v, want nil and the core's %v", info, err, coreErr)
+	}
+	err, coreErr = prog.BindMap(m), libbpf.BpfProgBindMap(-1, -1)
+	if coreErr == nil || !reflect.DeepEqual(err, coreErr) {
+		t.Errorf("nil Program.BindMap of a nil Map = %v, want the core's %v", err, coreErr)
 	}
 }
 

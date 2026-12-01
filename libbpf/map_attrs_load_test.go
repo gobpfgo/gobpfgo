@@ -271,19 +271,57 @@ func skipWithoutMapType(t *testing.T, mapType BpfMapType) {
 	}
 }
 
-// maKernelMaps records the kernel's type, flags and map_extra of each map
-// of the loaded obj that the load created.
+// objectBTFID returns the kernel id of the BTF the load of obj loaded, or
+// 0 when it loaded none.
+func objectBTFID(t *testing.T, obj *BpfObject) uint32 {
+	t.Helper()
+
+	if obj.btfFD < 0 {
+		return 0
+	}
+	info, err := sys.BtfInfoByFD(obj.btfFD, nil, nil)
+	mustSucceed(t, "object BTF info", err)
+	return info.ID
+}
+
+// maKernelMapOf records what BpfMapInfoByFD reports for m, with btfID the
+// id of its object's BTF.
+func maKernelMapOf(t *testing.T, m *BpfMap, btfID uint32) maKernelMap {
+	t.Helper()
+
+	info, err := BpfMapInfoByFD(BpfMapFD(m))
+	mustSucceed(t, "info of "+BpfMapName(m), err)
+	return maKernelMap{
+		Name:                  BpfMapName(m),
+		Type:                  info.Type,
+		KeySize:               info.KeySize,
+		ValueSize:             info.ValueSize,
+		MaxEntries:            info.MaxEntries,
+		MapFlags:              info.MapFlags,
+		KernelName:            info.Name,
+		Ifindex:               info.Ifindex,
+		BtfVmlinuxValueTypeID: info.BtfVmlinuxValueTypeID,
+		NetnsDev:              info.NetnsDev,
+		NetnsIno:              info.NetnsIno,
+		ObjectBTF:             info.BtfID != 0 && info.BtfID == btfID,
+		BtfKeyTypeID:          info.BtfKeyTypeID,
+		BtfValueTypeID:        info.BtfValueTypeID,
+		BtfVmlinuxID:          info.BtfVmlinuxID,
+		MapExtra:              info.MapExtra,
+	}
+}
+
+// maKernelMaps records the kernel's info of each map of the loaded obj that
+// the load created.
 func maKernelMaps(t *testing.T, obj *BpfObject) []maKernelMap {
 	t.Helper()
 
+	btfID := objectBTFID(t, obj)
 	var maps []maKernelMap
 	for _, m := range objectMaps(obj) {
-		if !BpfMapAutocreate(m) {
-			continue
+		if BpfMapAutocreate(m) {
+			maps = append(maps, maKernelMapOf(t, m, btfID))
 		}
-		info, err := sys.MapInfoByFD(BpfMapFD(m))
-		mustSucceed(t, "info of "+BpfMapName(m), err)
-		maps = append(maps, maKernelMap{Name: BpfMapName(m), Type: info.Type, MapFlags: info.MapFlags, MapExtra: info.MapExtra})
 	}
 	return maps
 }
@@ -291,8 +329,9 @@ func maKernelMaps(t *testing.T, obj *BpfObject) []maKernelMap {
 // TestMapAttrsLoadOracle loads map_attrs.bpf.o without far_arena and with
 // bloom_ulong's map_extra set to 7, and compares with libbpf: the kernel
 // created numa with BPF_F_NUMA_NODE and each bloom filter with its
-// map_extra, and both setters are EBUSY after the load. Bloom filters need
-// Linux 5.16.
+// map_extra, BpfMapInfoByFD reports each map's sizes, flags, name, object
+// BTF and key and value types as bpf_map_get_info_by_fd does, and both
+// setters are EBUSY after the load. Bloom filters need Linux 5.16.
 func TestMapAttrsLoadOracle(t *testing.T) {
 	skipWithoutMapType(t, BPF_MAP_TYPE_BLOOM_FILTER)
 	f := readMaFixture(t)

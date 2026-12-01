@@ -155,13 +155,26 @@ type maSetPinPath struct {
 	PinMaps   maPinMaps `json:"pin_maps"`
 }
 
-// maKernelMap is a loaded map's type, flags and map_extra as the kernel
-// reports them.
+// maKernelMap is what the kernel reports for a loaded map: every scalar
+// of its info but the ids, which change from run to run, and whether its
+// BTF is the object's instead of the BTF id.
 type maKernelMap struct {
-	Name     string `json:"name"`
-	Type     uint32 `json:"type"`
-	MapFlags uint32 `json:"map_flags"`
-	MapExtra uint64 `json:"map_extra"`
+	Name                  string `json:"name"`
+	Type                  uint32 `json:"type"`
+	KeySize               uint32 `json:"key_size"`
+	ValueSize             uint32 `json:"value_size"`
+	MaxEntries            uint32 `json:"max_entries"`
+	MapFlags              uint32 `json:"map_flags"`
+	KernelName            string `json:"kernel_name"`
+	Ifindex               uint32 `json:"ifindex"`
+	BtfVmlinuxValueTypeID uint32 `json:"btf_vmlinux_value_type_id"`
+	NetnsDev              uint64 `json:"netns_dev"`
+	NetnsIno              uint64 `json:"netns_ino"`
+	ObjectBTF             bool   `json:"object_btf"`
+	BtfKeyTypeID          uint32 `json:"btf_key_type_id"`
+	BtfValueTypeID        uint32 `json:"btf_value_type_id"`
+	BtfVmlinuxID          uint32 `json:"btf_vmlinux_id"`
+	MapExtra              uint64 `json:"map_extra"`
 }
 
 // maAttrs is the load of map_attrs.bpf.o without far_arena.

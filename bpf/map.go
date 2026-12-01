@@ -188,6 +188,20 @@ func (m *Map) FD() int {
 	return libbpf.BpfMapFD(m.live())
 }
 
+// Info returns the metadata the kernel reports for the map behind FD: its
+// type, kernel id and name, sizes, flags, BTF ids and map_extra. It returns
+// ErrClosed after the Object is closed and the core *libbpf.Error
+// otherwise. A nil Map, or one without a descriptor, before Prepare or Load
+// or after a failed Load, goes to the core as -1, which the kernel refuses
+// with EBADFD, and a map the Load did not create, which holds a
+// placeholder, is the kernel's EINVAL. See libbpf.BpfMapInfoByFD.
+func (m *Map) Info() (*libbpf.BpfMapInfo, error) {
+	if m.isClosed() {
+		return nil, ErrClosed
+	}
+	return libbpf.BpfMapInfoByFD(m.FD())
+}
+
 // Lookup copies the value stored for key into value. key must be KeySize
 // bytes; value must be ValueSize bytes, or one 8-byte aligned slot per
 // possible CPU for a per-CPU map without a CPU flag. It returns ErrClosed
