@@ -17,6 +17,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// bpfPointerSize is the size of a pointer in bytes on the BPF target, which
+// the BTF of a BPF object assumes.
+const bpfPointerSize = 8
+
 // btfRequiredMsg is libbpf's message for an object that cannot be opened
 // without its BTF.
 const btfRequiredMsg = "BTF is required, but is missing or corrupted."
@@ -51,7 +55,8 @@ func initObjectBTF(e *objelf.Object) (*btf.Spec, error) {
 }
 
 // parseObjectBTF parses the .BTF and .BTF.ext sections of e in that order,
-// as objectBTFSections finds them, and returns the BTF, or nil, the errno of
+// as objectBTFSections finds them, and returns the BTF, with the BPF
+// target's 8-byte pointers whatever its types say, or nil, the errno of
 // the last section that did not parse, ENOENT without a .BTF section, or 0,
 // and libbpf's warnings for the sections that did not parse, without their
 // newline. e keeps the sections it uses: a .BTF.ext the object does not
@@ -68,6 +73,8 @@ func parseObjectBTF(e *objelf.Object) (*btf.Spec, syscall.Errno, []string) {
 		errno := errnoFromError(err)
 		return nil, errno, []string{fmt.Sprintf("Error loading ELF section %s: %s.", ".BTF", libbpfErrstr(errno))}
 	}
+	// 8 is a valid size, and libbpf ignores the setter's result here too.
+	_ = spec.SetPointerSize(bpfPointerSize)
 	if e.BTFExt == nil {
 		return spec, 0, nil
 	}

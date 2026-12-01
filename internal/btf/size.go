@@ -8,8 +8,9 @@ package btf
 
 import "fmt"
 
-// SizeOf returns the size in bytes of a type. Pointers are 8 bytes, matching
-// the 64-bit BPF objects the loader accepts.
+// SizeOf returns the size in bytes of a type. A pointer is the spec's
+// pointer size, as PointerSizeOrHost gives it: 8 bytes in a BPF object's
+// BTF and in a 64-bit ELF file's, 4 in a 32-bit ELF file's.
 func (s *Spec) SizeOf(id uint32) (uint32, error) {
 	t, err := s.TypeByID(id)
 	if err != nil {
@@ -20,7 +21,7 @@ func (s *Spec) SizeOf(id uint32) (uint32, error) {
 	case KindInt, KindStruct, KindUnion, KindEnum, KindEnum64, KindFloat:
 		return t.SizeOrType, nil
 	case KindPtr:
-		return 8, nil
+		return uint32(s.PointerSizeOrHost()), nil
 	case KindArray:
 		if t.Array == nil {
 			return 0, fmt.Errorf("btf: type %d has no array payload", id)

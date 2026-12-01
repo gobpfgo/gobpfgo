@@ -208,7 +208,8 @@ func (d *BtfDump) emitTypeCast(id uint32, topLevel bool) {
 }
 
 // btfResolveSize returns the size in bytes of type id, following modifiers,
-// typedefs, variables, declaration tags and arrays, or a negative errno:
+// typedefs, variables, declaration tags and arrays, with spec's pointer
+// size, as PointerSizeOrHost gives it, for a pointer, or a negative errno:
 // EINVAL for a type without a size or a chain longer than maxResolveDepth,
 // E2BIG when the array sizes overflow 32 bits.
 func btfResolveSize(spec *btf.Spec, id uint32) int64 {
@@ -220,7 +221,7 @@ func btfResolveSize(spec *btf.Spec, id uint32) int64 {
 			btf.KindDatasec, btf.KindFloat:
 			return scaleResolvedSize(int64(t.SizeOrType), nelems)
 		case btf.KindPtr:
-			return scaleResolvedSize(8, nelems)
+			return scaleResolvedSize(int64(spec.PointerSizeOrHost()), nelems)
 		case btf.KindTypedef, btf.KindVolatile, btf.KindConst, btf.KindRestrict,
 			btf.KindVar, btf.KindDeclTag, btf.KindTypeTag:
 			id = t.SizeOrType

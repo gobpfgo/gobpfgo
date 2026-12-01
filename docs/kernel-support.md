@@ -138,7 +138,6 @@ pull request.
   port; both are rejected explicitly.
 - Arena placement at a caller-chosen `map_extra` address, which needs
   `unsafe`; arena globals use the kernel-chosen mapping.
-- Not ported yet: BTF files in 32-bit ELF.
 
 Other differences from libbpf, intentional or gaps being closed, are listed in
 [Differences from libbpf](differences.md).

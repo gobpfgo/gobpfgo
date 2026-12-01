@@ -13,12 +13,12 @@ import (
 	"io"
 )
 
-// BTFFile is the part of a 64-bit ELF file that a BTF file parse reads: the
-// header's class and byte order, the section count, the null section
-// included, each section's size by name, a later section of a name winning,
-// and the bytes of the .BTF and .BTF.base sections, nil when the file has
-// no such section and empty but not nil for an empty one, the last of each
-// name. BTFSectionErr is set as Object's is.
+// BTFFile is the part of an ELF file, of either class, that a BTF file
+// parse reads: the header's class and byte order, the section count, the
+// null section included, each section's size by name, a later section of a
+// name winning, and the bytes of the .BTF and .BTF.base sections, nil when
+// the file has no such section and empty but not nil for an empty one, the
+// last of each name. BTFSectionErr is set as Object's is.
 type BTFFile struct {
 	Class         elf.Class
 	ByteOrder     binary.ByteOrder
@@ -29,20 +29,18 @@ type BTFFile struct {
 	BTFSectionErr error
 }
 
-// ReadBTF reads the BTF sections of the 64-bit ELF file r, as libbpf's
-// btf_find_elf_sections finds them, from the section headers and the bytes
-// of the .BTF and .BTF.base sections alone: no other section's bytes, no
-// symbol and no relocation are read, so a large image, such as a vmlinux
-// with its debug information, costs its headers and its BTF. A file the
-// header or section headers of which do not parse, a 32-bit file and a BTF
-// section whose bytes cannot be read are errors.
+// ReadBTF reads the BTF sections of the ELF file r, 32-bit or 64-bit, as
+// libbpf's btf_find_elf_sections finds them, from the section headers and
+// the bytes of the .BTF and .BTF.base sections alone: no other section's
+// bytes, no symbol and no relocation are read, so a large image, such as a
+// vmlinux with its debug information, costs its headers and its BTF. A
+// file the header or section headers of which do not parse and a BTF
+// section whose bytes cannot be read are errors. The object open and the
+// linker read 64-bit files only, with OpenBytes.
 func ReadBTF(r io.ReaderAt) (*BTFFile, error) {
 	f, err := elf.NewFile(r)
 	if err != nil {
 		return nil, fmt.Errorf("elf: parse: %w", err)
-	}
-	if f.Class != elf.ELFCLASS64 {
-		return nil, fmt.Errorf("elf: unsupported class %v", f.Class)
 	}
 
 	file := &BTFFile{

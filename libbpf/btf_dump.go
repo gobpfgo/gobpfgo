@@ -64,7 +64,9 @@ type dumpDeclTag struct {
 type BtfDump struct {
 	btf    *btf.Spec
 	printf BtfDumpPrintFunc
-	ptrSz  int
+	// ptrSz is the BTF's pointer size when the dumper was made, or the
+	// host's when it has none.
+	ptrSz int
 
 	stripMods    bool
 	skipAnonDefs bool
@@ -101,7 +103,7 @@ func BtfDumpNew(b *Btf, printf BtfDumpPrintFunc, opts *BtfDumpOpts) (*BtfDump, e
 	return &BtfDump{
 		btf:         spec,
 		printf:      printf,
-		ptrSz:       8,
+		ptrSz:       spec.PointerSizeOrHost(),
 		cachedNames: make(map[uint32]string),
 		typeNames:   make(map[string]int),
 		identNames:  make(map[string]int),

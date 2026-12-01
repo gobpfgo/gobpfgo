@@ -272,10 +272,11 @@ func formatBigFloat(neg bool, m *big.Float) string {
 }
 
 // ptrData prints a pointer as glibc's %p does, (nil) for NULL, when it is
-// aligned, and in hex otherwise.
+// aligned and of the host's size, and otherwise in hex, of 4 or 8 bytes as
+// the BTF's pointer size says.
 func (d *BtfDump) ptrData(id uint32, off int) int {
 	b := d.typed.dataBytes(off, d.ptrSz)
-	if d.ptrIsAligned(id, off) && d.ptrSz == 8 {
+	if d.ptrIsAligned(id, off) && d.ptrSz == btf.HostPointerSize {
 		if v := binary.LittleEndian.Uint64(b[:8]); v != 0 {
 			d.typeValues(fmt.Sprintf("0x%x", v))
 		} else {
