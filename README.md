@@ -89,7 +89,7 @@ The feature-by-feature minimums, the kernel configuration and the tested kernels
 
 ## Performance
 
-The benchmark suite is in `bench/` and `libbpf/bench_test.go`; it runs the same fixtures through C libbpf and the Go port on one host, one pinned CPU, `GOMAXPROCS=1` and `GOGC=100`. Medians of five runs on 6.18.63, Ryzen 9 5900XT, on 2026-11-29:
+The benchmark suite is in `bench/` and `libbpf/bench_test.go`; it runs the same fixtures through C libbpf and the Go port on one host, one pinned CPU, `GOMAXPROCS=1` and `GOGC=100`. Medians of five runs on 6.18.63, Ryzen 9 5900XT, on 2026-11-29, and for the BTF dedup and dump rows on 2026-11-30, after [`#131`](https://github.com/gobpfgo/gobpfgo/pull/131) and [`#128`](https://github.com/gobpfgo/gobpfgo/pull/128) cut their allocations:
 
 | Operation | C | Go | Go/C |
 |---|---:|---:|---:|
@@ -99,11 +99,11 @@ The benchmark suite is in `bench/` and `libbpf/bench_test.go`; it runs the same 
 | map update | 602 ns | 747 ns | 1.24 |
 | BTF parse, vmlinux | 5.11 ms | 4.86 ms | 0.95 |
 | BTF parse and access, vmlinux | 5.39 ms | 7.03 ms | 1.30 |
-| BTF dedup, vmlinux | 75.0 ms | 114.0 ms | 1.52 |
+| BTF dedup, vmlinux | 74.1 ms | 82.8 ms | 1.12 |
 | linker, two objects | 268 µs | 215 µs | 0.80 |
 | kprobe attach (create the link) | 7.47 ms | 7.51 ms | 1.00 |
 | kprobe detach (destroy the link) | 184.1 ms | 178.5 ms | 0.97 |
-| BTF dump, `task_struct` | 1.27 ms | 2.85 ms | 2.24 |
+| BTF dump, `task_struct` | 1.27 ms | 2.52 ms | 1.98 |
 
 A ratio is Go time divided by C time, so 1.00 is equal and above 1 is slower. These are end-to-end ratios, not pure language cost. The parse is lazy, as libbpf's is: the row for parse alone does not decode the types, and the parse-and-access row reads every 16th type with its name and size and looks two names up. Dedup and dump now carry the decoding the parse used to do, so their ratios include it. The map calls pay Go's system call entry and exit, which the port keeps because some map updates can block. The kprobe rows are kernel time on both sides and vary with RCU grace periods. One parsed vmlinux table keeps 8.4 MB of Go heap alive, 13.5 MB after the access, against 7.0 MB for C. Absolute times move between days on the same host, so compare a ratio only with the C run beside it.
 
@@ -112,6 +112,7 @@ A ratio is Go time divided by C time, so 1.00 is equal and above 1 is slower. Th
 - Skeleton generation: the light skeleton and a `bpfgen` generator are not provided. Load objects through the `libbpf` and `bpf` packages.
 - Big-endian linker input and split-BTF dedup. Neither has a consumer in this port; both are rejected explicitly.
 - Arena placement at a caller-chosen `map_extra` address, which needs `unsafe`; arena globals use the kernel-chosen mapping.
+- Not ported yet: BPF tokens, the `RLIMIT_MEMLOCK` raise before a load, the search for a vmlinux image on disk when `/sys/kernel/btf/vmlinux` is missing, and BTF files in 32-bit ELF. [docs/differences.md](docs/differences.md) has the details.
 - C ABI or C consumers, cgo, the `unsafe` package, BPF program authoring (programs stay in C and are compiled by clang), and Windows or non-Linux kernels.
 
 ## Documentation

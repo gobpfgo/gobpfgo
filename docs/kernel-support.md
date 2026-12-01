@@ -101,7 +101,9 @@ pull request.
   arenas.
 - **BTF:** `CONFIG_DEBUG_INFO_BTF=y`, read from `/sys/kernel/btf/vmlinux`. CO-RE,
   typed `.ksyms`, fentry, fexit, LSM, struct_ops, iter and tracing multi
-  targets need it. `BtfCustomPath` can supply the BTF for CO-RE instead.
+  targets need it, and fail with `ESRCH` without it. `BtfCustomPath` can
+  supply the BTF for CO-RE instead. The vmlinux images on disk that libbpf
+  searches next are not read ([differences](differences.md#not-supported)).
 - **Module BTF:** `CONFIG_DEBUG_INFO_BTF_MODULES=y` for `module:function`
   targets, module struct_ops types and module ksyms.
 - **tracefs:** mounted at `/sys/kernel/tracing` or
