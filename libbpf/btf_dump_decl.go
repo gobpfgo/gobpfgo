@@ -282,8 +282,8 @@ func (d *BtfDump) resolveName(id uint32, names map[string]int) string {
 		return ""
 	}
 	if state.nameResolved {
-		if d.cachedNames[id] != "" {
-			return d.cachedNames[id]
+		if name, ok := d.cachedNames[id]; ok {
+			return name
 		}
 		return t.Name
 	}
@@ -293,12 +293,11 @@ func (d *BtfDump) resolveName(id uint32, names map[string]int) string {
 		return t.Name
 	}
 
-	if dups := d.nameDups(names, t.Name); dups > 1 {
-		d.cachedNames[id] = fmt.Sprintf("%s___%d", t.Name, dups)
-	}
 	state.nameResolved = true
-	if d.cachedNames[id] != "" {
-		return d.cachedNames[id]
+	if dups := d.nameDups(names, t.Name); dups > 1 {
+		name := fmt.Sprintf("%s___%d", t.Name, dups)
+		d.cachedNames[id] = name
+		return name
 	}
 	return t.Name
 }

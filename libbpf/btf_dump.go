@@ -71,9 +71,12 @@ type BtfDump struct {
 	lastID       int
 	freed        bool
 
-	states      []dumpTypeState
-	cachedNames []string
-	declTags    []dumpDeclTag
+	states   []dumpTypeState
+	declTags []dumpDeclTag
+	// cachedNames holds, by type ID, the names that resolveName gave a
+	// ___N suffix. Most types keep their own name, so a map is far
+	// smaller than one entry per type of a kernel BTF.
+	cachedNames map[uint32]string
 
 	emitQueue []uint32
 	declStack []uint32
@@ -96,11 +99,12 @@ func BtfDumpNew(b *Btf, printf BtfDumpPrintFunc, opts *BtfDumpOpts) (*BtfDump, e
 	}
 
 	return &BtfDump{
-		btf:        spec,
-		printf:     printf,
-		ptrSz:      8,
-		typeNames:  make(map[string]int),
-		identNames: make(map[string]int),
+		btf:         spec,
+		printf:      printf,
+		ptrSz:       8,
+		cachedNames: make(map[uint32]string),
+		typeNames:   make(map[string]int),
+		identNames:  make(map[string]int),
 	}, nil
 }
 
@@ -153,9 +157,6 @@ func (d *BtfDump) resize() error {
 		states := make([]dumpTypeState, lastID+1)
 		copy(states, d.states)
 		d.states = states
-		cached := make([]string, lastID+1)
-		copy(cached, d.cachedNames)
-		d.cachedNames = cached
 	}
 	if d.lastID == 0 && len(d.states) > 0 {
 		d.states[0].order = dumpOrdered
@@ -191,40 +192,51 @@ func (d *BtfDump) resize() error {
 
 // markReferenced marks the types refs that type id, of kind, refers to, so
 // a top-level anonymous enum can be distinguished from one embedded in a
-// struct field. refs are in the order btf.Type.VisitTypeIDs gives them. A
-// reference past the type table fails with EINVAL, the errno with which the
-// C library refuses such a BTF when it is created, so the dumper never
-// follows it; with several, the last one marked is reported.
+// struct field. refs are in the order btf.Type.VisitTypeIDs gives them, and
+// the kinds without references give none.
+//
+// It tests the few kinds whose references are not marked instead of
+// switching over every kind, and leaves a reference past the table to
+// markPastTable: one record's kind does not predict the next one's, and on
+// a kernel BTF a switch over every kind cost more than the marking.
 func (d *BtfDump) markReferenced(id uint32, kind btf.Kind, refs []uint32) error {
-	var badRef error
-	mark := func(ref uint32) {
-		if int(ref) >= len(d.states) {
-			badRef = &Error{Op: "btf_dump", Errno: unix.EINVAL, Log: fmt.Sprintf("type [%d] refers to type [%d] past the table", id, ref)}
-			return
-		}
-		d.states[ref].referenced = true
+	switch {
+	case kind == btf.KindVoid || kind > btf.KindMax:
+		return fmt.Errorf("btf: dump: unsupported kind %v", kind)
+	case kind == btf.KindFwd || kind == btf.KindLocProto || kind == btf.KindLocSec:
+		// A forward declaration refers to no type, and the C library
+		// does not mark what the LOC kinds refer to.
+		return nil
 	}
 
-	switch kind {
-	case btf.KindInt, btf.KindEnum, btf.KindEnum64, btf.KindFwd, btf.KindFloat,
-		btf.KindLocParam, btf.KindLocProto, btf.KindLocSec:
-	case btf.KindArray:
-		// refs holds the element type, then the index type, which is
-		// marked first.
-		if len(refs) == 2 {
-			mark(refs[1])
-			mark(refs[0])
+	states := d.states
+	for i, ref := range refs {
+		if int(ref) >= len(states) {
+			return d.markPastTable(id, kind, refs[i:])
 		}
-	case btf.KindVolatile, btf.KindConst, btf.KindRestrict, btf.KindPtr,
-		btf.KindTypedef, btf.KindFunc, btf.KindVar, btf.KindDeclTag, btf.KindTypeTag,
-		btf.KindStruct, btf.KindUnion, btf.KindFuncProto, btf.KindDatasec:
-		for _, ref := range refs {
-			mark(ref)
-		}
-	default:
-		return fmt.Errorf("btf: dump: unsupported kind %v", kind)
+		states[ref].referenced = true
 	}
-	return badRef
+	return nil
+}
+
+// markPastTable marks the rest of refs, the types that type id refers to,
+// the first of which is past the type table, and fails with EINVAL, the
+// errno with which the C library refuses such a BTF when it is created, so
+// the dumper never follows it. With several references past the table the
+// last one marked is reported; the C library marks an array's index type
+// before its element type, so for an array that is the element type, first
+// in refs.
+func (d *BtfDump) markPastTable(id uint32, kind btf.Kind, refs []uint32) error {
+	bad := refs[0]
+	for _, ref := range refs[1:] {
+		switch {
+		case int(ref) < len(d.states):
+			d.states[ref].referenced = true
+		case kind != btf.KindArray:
+			bad = ref
+		}
+	}
+	return &Error{Op: "btf_dump", Errno: unix.EINVAL, Log: fmt.Sprintf("type [%d] refers to type [%d] past the table", id, bad)}
 }
 
 // addEmitQueue appends a type to the emission queue.
