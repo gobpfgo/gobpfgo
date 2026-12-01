@@ -104,11 +104,12 @@ per-CPU global data, tracing multi, callx and cgroup struct_ops.
 - **The BPF system call:** `CONFIG_BPF_SYSCALL=y`, and `CONFIG_BPF_JIT=y` for
   callx and arenas.
 - **Kernel BTF:** `CONFIG_DEBUG_INFO_BTF=y`, which the loader reads from
-  `/sys/kernel/btf/vmlinux`. CO-RE, typed `.ksyms`, fentry, fexit, LSM,
-  struct_ops, iter and tracing multi need it, and fail with `ESRCH` without
-  it. `BtfCustomPath` can supply the BTF for CO-RE instead. Unlike libbpf,
-  the loader does not search the vmlinux images on disk
-  ([differences](/reference/differences/)).
+  `/sys/kernel/btf/vmlinux` or, when that is missing, as libbpf does, from
+  the first vmlinux image of the running kernel on disk whose BTF parses,
+  under `/boot`, `/lib/modules/<release>`, `/usr/lib/modules/<release>` or
+  `/usr/lib/debug`. CO-RE, typed `.ksyms`, fentry, fexit, LSM, struct_ops,
+  iter and tracing multi need it, and fail with `ESRCH` when neither has it.
+  `BtfCustomPath` can supply the BTF for CO-RE instead.
 - **Module BTF:** `CONFIG_DEBUG_INFO_BTF_MODULES=y`, for `module:function`
   targets, module struct_ops types and module `.ksyms`.
 - **tracefs**, mounted at `/sys/kernel/tracing` or

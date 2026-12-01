@@ -11,6 +11,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"runtime"
 	"slices"
 	"testing"
@@ -21,7 +23,7 @@ import (
 
 // The tests in this file check the open's object BTF, as
 // bpf_object__init_btf decides it, the sections bpf_object__elf_collect
-// refuses, and btf__load_vmlinux_btf's warning for a kernel without BTF.
+// refuses, and btf__load_vmlinux_btf's messages for a kernel without BTF.
 // Each input's errno, error log and printed messages are the ones a scratch
 // harness linked against the pinned libbpf gave for the same bytes. Like
 // capturePrints, the tests replace the process-wide print function and must
@@ -30,6 +32,15 @@ import (
 // btfMissingWarning is libbpf's warning for a kernel without BTF at its sysfs
 // path.
 const btfMissingWarning = "kernel BTF is missing at '/sys/kernel/btf/vmlinux', was CONFIG_DEBUG_INFO_BTF enabled?\n"
+
+// vmlinuxBTFNotFoundLog is the error log of an object whose kernel BTF is
+// neither in sysfs nor in a vmlinux image on disk: libbpf's two messages
+// after the missing-sysfs warning, which it prints and the port does not.
+const vmlinuxBTFNotFoundLog = "failed to find valid kernel BTF\nError loading vmlinux BTF: -ESRCH"
+
+// vmlinuxImageRoots are the directories that hold every vmlinux image
+// btf__load_vmlinux_btf searches; /lib/modules may be a link into /usr/lib.
+var vmlinuxImageRoots = []string{"/boot", "/lib/modules", "/usr/lib/modules", "/usr/lib/debug"}
 
 // synthLoadableOutput returns the writer input of synthObject, an object
 // without BTF, with a program libbpf opens and the verifier accepts: a
@@ -509,12 +520,21 @@ func TestBtfParseShortRelEntries(t *testing.T) {
 	}
 }
 
-// withoutKernelBTF runs fn on a thread of its own in a new mount namespace
-// where an empty tmpfs hides /sys/kernel/btf, so every file fn opens there is
-// missing, and returns the error of the namespace setup. The mounts are made
-// private first, so the tmpfs never reaches the caller's namespace, and the
-// thread is never unlocked, so it exits with the namespace when fn returns.
+// withoutKernelBTF runs fn as withHiddenDirs does with /sys/kernel/btf and
+// every vmlinux image root hidden, so the kernel has no BTF libbpf finds.
 func withoutKernelBTF(fn func()) error {
+	return withHiddenDirs(append([]string{kernelBTFDir}, vmlinuxImageRoots...), fn)
+}
+
+// withHiddenDirs runs fn on a thread of its own in a new mount namespace
+// where an empty tmpfs hides each of dirs that exists, so every file fn opens
+// under them is missing, and returns the error of the namespace setup. The
+// mounts are made private first, so the tmpfs never reaches the caller's
+// namespace, and the thread is never unlocked, so it exits with the
+// namespace when fn returns. The kernel BTF lookup is cached for the
+// process, so a caller that looks it up in fn forgets it first, as
+// forgetVmlinuxBTF does.
+func withHiddenDirs(dirs []string, fn func()) error {
 	errc := make(chan error, 1)
 	go func() {
 		runtime.LockOSThread()
@@ -526,9 +546,14 @@ func withoutKernelBTF(fn func()) error {
 			errc <- fmt.Errorf("make the mounts private: %w", err)
 			return
 		}
-		if err := unix.Mount("tmpfs", kernelBTFDir, "tmpfs", 0, ""); err != nil {
-			errc <- fmt.Errorf("hide %s: %w", kernelBTFDir, err)
-			return
+		for _, dir := range dirs {
+			if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			if err := unix.Mount("tmpfs", dir, "tmpfs", 0, ""); err != nil {
+				errc <- fmt.Errorf("hide %s: %w", dir, err)
+				return
+			}
 		}
 		fn()
 		errc <- nil
@@ -536,12 +561,31 @@ func withoutKernelBTF(fn func()) error {
 	return <-errc
 }
 
+// forgetVmlinuxBTF makes the next kernel BTF lookup search again, and so the
+// first one after the test, which then no longer sees its mount namespace.
+func forgetVmlinuxBTF(t *testing.T) {
+	vmlinuxBTFCache = new(kernelBTFCache)
+	t.Cleanup(func() { vmlinuxBTFCache = new(kernelBTFCache) })
+}
+
+// skipWithoutMountNamespace skips the test when setupErr says the caller
+// may not make a mount namespace, and fails it on any other setup error.
+func skipWithoutMountNamespace(t *testing.T, setupErr error) {
+	t.Helper()
+
+	if errors.Is(setupErr, unix.EPERM) {
+		t.Skipf("no mount namespace: %v", setupErr)
+	}
+	mustSucceed(t, "make the mount namespace", setupErr)
+}
+
 // TestPrintVmlinuxBTFMissing prepares fentry.bpf.o, whose programs need the
 // kernel BTF, and core.bpf.o, whose CO-RE relocations do, with the kernel
-// BTF hidden. Each prepare prints libbpf's one warning and fails with
-// ESRCH, as libbpf's does once it has not found a vmlinux image on disk
-// either, from the step that reads the kernel BTF, with the warning's text
-// in the error. It needs root.
+// BTF and the vmlinux images on disk hidden. Each prepare prints libbpf's
+// missing-sysfs warning, which libbpf prints before it searches the images,
+// and fails with ESRCH from the step that reads the kernel BTF, as libbpf's
+// does once the search finds no image, with libbpf's two later messages in
+// the error and not printed. It needs root.
 func TestPrintVmlinuxBTFMissing(t *testing.T) {
 	for _, name := range []string{"fentry.bpf.o", "core.bpf.o"} {
 		t.Run(name, func(t *testing.T) {
@@ -549,17 +593,15 @@ func TestPrintVmlinuxBTFMissing(t *testing.T) {
 			mustSucceed(t, "open", err)
 			defer BpfObjectClose(obj)
 
+			forgetVmlinuxBTF(t)
 			var prepErr, setupErr error
 			msgs := capturePrints(t, func() {
 				setupErr = withoutKernelBTF(func() { prepErr = BpfObjectPrepare(obj) })
 			})
-			if errors.Is(setupErr, unix.EPERM) {
-				t.Skipf("no mount namespace: %v", setupErr)
-			}
-			mustSucceed(t, "hide the kernel BTF", setupErr)
+			skipWithoutMountNamespace(t, setupErr)
 			var e *Error
-			if !errors.As(prepErr, &e) || e.Op != "bpf_object__load_vmlinux_btf" || e.Errno != unix.ESRCH || e.Log+"\n" != btfMissingWarning {
-				t.Errorf("prepare = %v, want bpf_object__load_vmlinux_btf with ESRCH and the warning's text", prepErr)
+			if !errors.As(prepErr, &e) || e.Op != "bpf_object__load_vmlinux_btf" || e.Errno != unix.ESRCH || e.Log != vmlinuxBTFNotFoundLog {
+				t.Errorf("prepare = %v, want bpf_object__load_vmlinux_btf with ESRCH and log %q", prepErr, vmlinuxBTFNotFoundLog)
 			}
 			checkPrints(t, msgs, []printedMsg{warnMsg(btfMissingWarning)})
 		})

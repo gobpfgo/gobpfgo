@@ -188,7 +188,9 @@ to the kernel, as libbpf does:
 
 1. It reads the program's relocation records from `.BTF.ext`.
 2. It reads the **target BTF**, the running kernel's types, from
-   `/sys/kernel/btf/vmlinux`.
+   `/sys/kernel/btf/vmlinux` or, when that is missing, from the first
+   vmlinux image of the running kernel on disk whose BTF parses, such as
+   `/lib/modules/<release>/build/vmlinux`.
 3. For each record, it collects the **candidates**: the types in the target
    BTF with the same kind and name as the local type, here every struct named
    `task_struct`. It looks in the module BTFs only when vmlinux has no
@@ -335,8 +337,9 @@ the subject of the next section. `bpf_core_type_exists` and
 ## A target kernel's BTF as a file
 
 By default the loader reads the target BTF from the running kernel. On a
-kernel built without BTF there is no `/sys/kernel/btf/vmlinux`, and a program
-with CO-RE relocations fails to load with `ESRCH`, as an fentry program does.
+kernel built without BTF there is no `/sys/kernel/btf/vmlinux` and no vmlinux
+image on disk with BTF, and a program with CO-RE relocations fails to load
+with `ESRCH`, as an fentry program does.
 `BpfObjectOpenOpts.BtfCustomPath`
 names a BTF file to use instead, raw BTF or an ELF file with a `.BTF`
 section, such as one generated from the kernel's debug information:

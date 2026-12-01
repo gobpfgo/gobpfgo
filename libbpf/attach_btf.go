@@ -12,29 +12,11 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 
 	"github.com/gobpfgo/gobpfgo/internal/btf"
 	"github.com/gobpfgo/gobpfgo/internal/sys"
 	"golang.org/x/sys/unix"
 )
-
-// vmlinuxBTFCache holds the parsed vmlinux BTF that the objects' loads and
-// attach target lookups share through forceVmlinuxBTF. The spec is
-// read-only, so sharing it across objects is safe.
-var vmlinuxBTFCache struct {
-	once sync.Once
-	spec *btf.Spec
-	err  error
-}
-
-// vmlinuxBTF returns the parsed vmlinux BTF, reading it once per process.
-func vmlinuxBTF() (*btf.Spec, error) {
-	vmlinuxBTFCache.once.Do(func() {
-		vmlinuxBTFCache.spec, vmlinuxBTFCache.err = loadKernelBTF()
-	})
-	return vmlinuxBTFCache.spec, vmlinuxBTFCache.err
-}
 
 // resolveAttachBTFID finds the BTF function id a tracing, LSM, tp_btf,
 // iterator or freplace program is loaded against, from the section target

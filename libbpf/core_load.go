@@ -10,9 +10,7 @@ package libbpf
 
 import (
 	"encoding/binary"
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -20,17 +18,16 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// vmlinuxBTFPath is the kernel BTF blob used for CO-RE target matching.
-const vmlinuxBTFPath = "/sys/kernel/btf/vmlinux"
-
 // kernelBTFDir holds the module BTF blobs next to vmlinux.
 const kernelBTFDir = "/sys/kernel/btf"
 
 // objectCoreRelocations parses the object's .BTF.ext and, when it carries
-// CO-RE records, loads their targets: the vmlinux BTF and the module BTFs
-// the object's module allowlist allows, or only the object's custom BTF
-// when BpfObjectOpenOpts.BtfCustomPath named one. The targets are nil when
-// there is nothing to relocate, and the custom BTF is then not read.
+// CO-RE records, loads their targets: the object's custom BTF alone when
+// BpfObjectOpenOpts.BtfCustomPath named one, or else the object's kernel
+// BTF, as forceVmlinuxBTF gives it, sysfs or a vmlinux image, and the
+// module BTFs the object's module allowlist allows, split on top of it.
+// The targets are nil when there is nothing to relocate, and no BTF is then
+// read.
 func objectCoreRelocations(obj *BpfObject) (*btf.ExtSpec, []*btf.Spec, error) {
 	if obj == nil || obj.btf == nil || obj.elf == nil || len(obj.elf.BTFExt) == 0 {
 		return nil, nil, nil
@@ -51,11 +48,10 @@ func objectCoreRelocations(obj *BpfObject) (*btf.ExtSpec, []*btf.Spec, error) {
 		}
 		return ext, []*btf.Spec{custom}, nil
 	}
-	kernels, err := loadAllowedKernelBTFs(obj.btfModuleAllowlist)
-	if err != nil {
+	if err := forceVmlinuxBTF(obj); err != nil {
 		return nil, nil, err
 	}
-	return ext, kernels, nil
+	return ext, loadAllowedKernelBTFs(obj.btfVmlinux, obj.btfModuleAllowlist), nil
 }
 
 func hasCoreRelos(ext *btf.ExtSpec) bool {
@@ -70,48 +66,21 @@ func hasCoreRelos(ext *btf.ExtSpec) bool {
 	return false
 }
 
-// loadKernelBTF reads and parses the running kernel's vmlinux BTF. A kernel
-// without the file prints libbpf's warning, as warnVmlinuxBTFMissing
-// describes, and returns the read's error.
-func loadKernelBTF() (*btf.Spec, error) {
-	data, err := os.ReadFile(vmlinuxBTFPath)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			warnVmlinuxBTFMissing()
-		}
-		return nil, fmt.Errorf("read kernel BTF: %w", err)
-	}
-	kernel, err := btf.Parse(data, binary.NativeEndian)
-	if err != nil {
-		return nil, fmt.Errorf("parse kernel BTF: %w", err)
-	}
-	return kernel, nil
-}
-
-// loadKernelBTFs loads vmlinux BTF and every module BTF the kernel exposes,
-// as loadAllowedKernelBTFs does without an allowlist.
-func loadKernelBTFs() ([]*btf.Spec, error) {
-	return loadAllowedKernelBTFs(nil)
-}
-
-// loadAllowedKernelBTFs loads vmlinux BTF and the module BTFs the kernel
-// exposes in /sys/kernel/btf that allow allows, as btfModAllowed describes:
+// loadAllowedKernelBTFs returns vmlinux, the kernel's BTF, followed by the
+// module BTFs the kernel exposes in /sys/kernel/btf that allow allows, as
+// btfModAllowed describes, each parsed as split BTF on top of vmlinux:
 // every module for a nil list and none for an empty one, which reads no
 // module file. A module BTF that cannot be read or parsed is skipped; the
 // matching type may still be in vmlinux or another module.
-func loadAllowedKernelBTFs(allow []string) ([]*btf.Spec, error) {
-	vmlinux, err := loadKernelBTF()
-	if err != nil {
-		return nil, err
-	}
+func loadAllowedKernelBTFs(vmlinux *btf.Spec, allow []string) []*btf.Spec {
 	kernels := []*btf.Spec{vmlinux}
 	if allow != nil && len(allow) == 0 {
-		return kernels, nil
+		return kernels
 	}
 
 	entries, err := os.ReadDir(kernelBTFDir)
 	if err != nil {
-		return kernels, nil
+		return kernels
 	}
 	for _, entry := range entries {
 		if entry.IsDir() || entry.Name() == "vmlinux" || !btfModAllowed(allow, entry.Name()) {
@@ -124,7 +93,7 @@ func loadAllowedKernelBTFs(allow []string) ([]*btf.Spec, error) {
 		kernels = append(kernels, module)
 	}
 
-	return kernels, nil
+	return kernels
 }
 
 // loadModuleBTFFile reads the BTF of the kernel module name from

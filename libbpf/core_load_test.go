@@ -8,7 +8,6 @@ package libbpf
 import (
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -33,13 +32,7 @@ func TestCoreRelocLoad(t *testing.T) {
 		t.Fatal("object has no core relocations")
 	}
 
-	kernel, err := loadKernelBTF()
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			t.Skipf("kernel BTF unavailable: %v", err)
-		}
-		t.Fatalf("loadKernelBTF: %v", err)
-	}
+	kernel := requireKernelBTF(t)
 
 	p := BpfObjectFindProgramByName(obj, "handle_regs")
 	if p == nil {
@@ -205,13 +198,7 @@ func coreRelocatedInsns(obj *BpfObject, ext *btf.ExtSpec, kernels []*btf.Spec) (
 }
 
 func TestLoadKernelBTFs(t *testing.T) {
-	kernels, err := loadKernelBTFs()
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			t.Skipf("kernel BTF unavailable: %v", err)
-		}
-		t.Fatalf("loadKernelBTFs: %v", err)
-	}
+	kernels := loadAllowedKernelBTFs(requireKernelBTF(t), nil)
 	if len(kernels) == 0 {
 		t.Fatal("no kernel BTF loaded")
 	}

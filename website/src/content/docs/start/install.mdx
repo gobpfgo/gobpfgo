@@ -183,8 +183,10 @@ to let root find your `go` command.
 **BTF-aware hooks need a kernel built with BTF.** fentry, fexit, LSM,
 struct_ops, iterator and tracing multi programs read the kernel's types from
 `/sys/kernel/btf/vmlinux`, which exists only when the kernel was built with
-`CONFIG_DEBUG_INFO_BTF=y`. CO-RE relocations need it too, unless the open
-options point at a BTF file for the target kernel. Tracepoints, kprobes,
+`CONFIG_DEBUG_INFO_BTF=y`, or, without it, from a vmlinux image of the
+running kernel on disk that carries BTF, as libbpf does. CO-RE relocations
+need it too, unless the open options point at a BTF file for the target
+kernel. Tracepoints, kprobes,
 uprobes, XDP and tc programs without CO-RE work without kernel BTF, so the
 first program runs either way. Most current distribution kernels enable BTF.
 
@@ -192,8 +194,7 @@ first program runs either way. Most current distribution kernels enable BTF.
 
 gobpfgo does not provide skeleton generation, big-endian linker input,
 split-BTF dedup, fixed-address arenas or `perf_buffer__new_raw`, and has not
-ported the search for a vmlinux image on disk or BTF files in 32-bit ELF
-yet. Of libbpf's low-level `bpf.h` calls it exports five,
+ported BTF files in 32-bit ELF yet. Of libbpf's low-level `bpf.h` calls it exports five,
 `BpfMapCreate`, `BpfMapInfoByFD`, `BpfProgBindMap`, `BpfIterCreate` and
 `LibbpfSetMemlockRlim`; programs and BTF load through an object. The reasons,
 and every intentional difference from libbpf, are in [Differences from
