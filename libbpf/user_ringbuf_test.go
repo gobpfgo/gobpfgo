@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -353,7 +354,12 @@ func reserveBlockingWithin(t *testing.T, limit time.Duration, rb *UserRingBuffer
 
 // wakeupFake registers an eventfd with the stand-in ring's epoll instance
 // and returns a function that, after delay, runs free and then signals the
-// eventfd, as the kernel's drain frees space and then wakes the producer.
+// eventfd in a goroutine, as the kernel's drain frees space and then wakes
+// the producer. The test's cleanup waits for every such goroutine before it
+// closes the eventfd and newFakeUserRing's cleanup frees rb: the wakeup
+// reaches the reservation only through the eventfd and epoll, which the
+// race detector cannot see, and a reservation that returns before the
+// wakeup would otherwise leave the goroutine writing to a freed ring.
 func wakeupFake(t *testing.T, rb *UserRingBuffer) func(delay time.Duration, free func()) {
 	t.Helper()
 
@@ -363,12 +369,16 @@ func wakeupFake(t *testing.T, rb *UserRingBuffer) func(delay time.Duration, free
 	event := unix.EpollEvent{Events: unix.EPOLLIN, Fd: int32(efd)}
 	mustSucceed(t, "epoll add", unix.EpollCtl(rb.epollFD, unix.EPOLL_CTL_ADD, efd, &event))
 
+	// Cleanups run last registered first, so the wait comes before both.
+	var wg sync.WaitGroup
+	t.Cleanup(wg.Wait)
+
 	return func(delay time.Duration, free func()) {
-		go func() {
+		wg.Go(func() {
 			time.Sleep(delay)
 			free()
 			_, _ = unix.Write(efd, binary.NativeEndian.AppendUint64(nil, 1))
-		}()
+		})
 	}
 }
 
