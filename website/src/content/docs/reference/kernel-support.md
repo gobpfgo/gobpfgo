@@ -30,7 +30,7 @@ Read the versions below with four rules in mind:
 
 The root suite, which loads and attaches, and the unprivileged suite run on
 six kernels. On 2026-12-01 both passed on all six at
-[`d6cd71f`](https://github.com/gobpfgo/gobpfgo/commit/d6cd71f1998522f763fbaf6d044a025893bdd83f).
+[`60d777d`](https://github.com/gobpfgo/gobpfgo/commit/60d777d387b717da5cdf3b6750b281c1124c5357).
 
 | Arch | Kernel | Distribution | Role |
 |---|---|---|---|
