@@ -10,11 +10,14 @@ import (
 	"encoding/binary"
 	"errors"
 	"os"
+	"reflect"
+	"slices"
 	"strconv"
 	"syscall"
 	"testing"
 
 	"github.com/gobpfgo/gobpfgo/bpf"
+	"github.com/gobpfgo/gobpfgo/internal/sys"
 	"github.com/gobpfgo/gobpfgo/libbpf"
 	"golang.org/x/sys/unix"
 )
@@ -567,4 +570,83 @@ func receivedLen(t *testing.T, prog *bpf.Program) int {
 		t.Fatalf("receive: %v", err)
 	}
 	return n
+}
+
+// progMapIDs returns the ids of the maps the kernel lists for p.
+func progMapIDs(t *testing.T, p *bpf.Program) []uint32 {
+	t.Helper()
+
+	info, err := sys.ProgInfoByFD(p.FD())
+	if err != nil {
+		t.Fatalf("%s info: %v", p.Name(), err)
+	}
+	return info.MapIDs
+}
+
+// mapID returns the kernel id of the loaded m.
+func mapID(t *testing.T, m *bpf.Map) uint32 {
+	t.Helper()
+
+	info, err := m.Info()
+	if err != nil {
+		t.Fatalf("%s info: %v", m.Name(), err)
+	}
+	return info.ID
+}
+
+// TestProgramBindMapLoad checks that BindMap forwards both descriptors to
+// the core. Before Load neither has one, and BindMap returns exactly the
+// core's error for -1 and -1, the kernel's EBADF, as a nil Program does
+// with a loaded Map. After Load, xdp_plain of map_calls.bpf.o, which the
+// Load bound to the two read-only data maps, takes counts, which no program
+// uses, and the counts map of kprobe.bpf.o, another Object, since the kernel
+// binds any map to any program: it lists both after the read-only data
+// maps. A map the Load did not create holds a placeholder, which the kernel
+// refuses with EINVAL.
+func TestProgramBindMapLoad(t *testing.T) {
+	obj := openObject(t, mapCallsObject)
+	plain, counts, events := obj.Program("xdp_plain"), obj.Map("counts"), obj.Map("events")
+	if err, coreErr := plain.BindMap(counts), libbpf.BpfProgBindMap(-1, -1); coreErr == nil || !reflect.DeepEqual(err, coreErr) {
+		t.Errorf("BindMap before Load = %v, want the core's %v", err, coreErr)
+	}
+	if err := events.SetAutocreate(false); err != nil {
+		t.Fatalf("SetAutocreate: %v", err)
+	}
+	if err := obj.Load(); err != nil {
+		skipIfNotPermitted(t, "bpf()", err)
+		t.Fatalf("Load: %v", err)
+	}
+	other := loadObject(t, kprobeObject)
+
+	err, coreErr := (*bpf.Program)(nil).BindMap(counts), libbpf.BpfProgBindMap(-1, counts.FD())
+	if coreErr == nil || !reflect.DeepEqual(err, coreErr) {
+		t.Errorf("nil Program BindMap = %v, want the core's %v", err, coreErr)
+	}
+	want := progMapIDs(t, plain)
+	for _, m := range []*bpf.Map{counts, other.Map("counts")} {
+		if err := plain.BindMap(m); err != nil {
+			t.Fatalf("BindMap: %v", err)
+		}
+		want = append(want, mapID(t, m))
+	}
+	if got := progMapIDs(t, plain); len(want) != 4 || !slices.Equal(got, want) {
+		t.Errorf("xdp_plain map ids %v, want the two read-only data maps and both counts maps, %v", got, want)
+	}
+	checkCoreErrno(t, "BindMap of a map the Load did not create", plain.BindMap(events), syscall.EINVAL)
+}
+
+// TestProgramBindMapClosedMap checks that BindMap returns ErrClosed for a
+// Map whose Object is closed, while the Program's Object is open.
+func TestProgramBindMapClosedMap(t *testing.T) {
+	t.Parallel()
+
+	obj := openObject(t, mapCallsObject)
+	other := openObject(t, kprobeObject)
+	counts := other.Map("counts")
+	if err := other.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if err := obj.Program("xdp_plain").BindMap(counts); !errors.Is(err, bpf.ErrClosed) {
+		t.Errorf("BindMap of a closed Object's Map = %v, want ErrClosed", err)
+	}
 }

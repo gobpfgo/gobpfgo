@@ -6,6 +6,7 @@
 #include "oracle.h"
 
 #include "bpf.h"
+#include "btf.h"
 #include "libbpf.h"
 
 #include <linux/bpf.h>
@@ -452,11 +453,50 @@ static int keep_only(struct bpf_object *obj, const char *keep) {
 	return err;
 }
 
+/* object_btf_id returns the kernel id of obj's loaded BTF, or 0. */
+static __u32 object_btf_id(const struct bpf_object *obj) {
+	struct bpf_btf_info info = {};
+	__u32 len                = sizeof(info);
+	struct btf *btf          = bpf_object__btf(obj);
+
+	if (!btf || btf__fd(btf) < 0 || bpf_btf_get_info_by_fd(btf__fd(btf), &info, &len))
+		return 0;
+	return info.id;
+}
+
 /*
- * kernel_maps_json prints the kernel's type, flags and map_extra of each
- * map of the loaded obj that the load created.
+ * kernel_map_json prints what bpf_map_get_info_by_fd reported in info for
+ * map: every scalar field of struct bpf_map_info but the ids, which change
+ * from run to run, and, instead of the map's BTF id, whether it is btf_id,
+ * the id of the object's BTF.
+ */
+static void kernel_map_json(struct json *j, const struct bpf_map *map, const struct bpf_map_info *info, __u32 btf_id) {
+	json_obj_begin_compact(j, NULL);
+	json_str(j, "name", bpf_map__name(map));
+	json_u32(j, "type", info->type);
+	json_u32(j, "key_size", info->key_size);
+	json_u32(j, "value_size", info->value_size);
+	json_u32(j, "max_entries", info->max_entries);
+	json_u32(j, "map_flags", info->map_flags);
+	json_str(j, "kernel_name", info->name);
+	json_u32(j, "ifindex", info->ifindex);
+	json_u32(j, "btf_vmlinux_value_type_id", info->btf_vmlinux_value_type_id);
+	json_u64(j, "netns_dev", info->netns_dev);
+	json_u64(j, "netns_ino", info->netns_ino);
+	json_bool(j, "object_btf", info->btf_id != 0 && info->btf_id == btf_id);
+	json_u32(j, "btf_key_type_id", info->btf_key_type_id);
+	json_u32(j, "btf_value_type_id", info->btf_value_type_id);
+	json_u32(j, "btf_vmlinux_id", info->btf_vmlinux_id);
+	json_u64(j, "map_extra", info->map_extra);
+	json_obj_end(j);
+}
+
+/*
+ * kernel_maps_json prints the kernel's info of each map of the loaded obj
+ * that the load created.
  */
 static int kernel_maps_json(struct json *j, struct bpf_object *obj) {
+	__u32 btf_id = object_btf_id(obj);
 	struct bpf_map_info info;
 	struct bpf_map *map;
 	__u32 len;
@@ -471,12 +511,7 @@ static int kernel_maps_json(struct json *j, struct bpf_object *obj) {
 		if (bpf_map_get_info_by_fd(bpf_map__fd(map), &info, &len))
 			return -errno;
 
-		json_obj_begin_compact(j, NULL);
-		json_str(j, "name", bpf_map__name(map));
-		json_u32(j, "type", info.type);
-		json_u32(j, "map_flags", info.map_flags);
-		json_u64(j, "map_extra", info.map_extra);
-		json_obj_end(j);
+		kernel_map_json(j, map, &info, btf_id);
 	}
 	json_arr_end(j);
 	return 0;

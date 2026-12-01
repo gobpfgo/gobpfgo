@@ -298,6 +298,26 @@ func (p *Program) Info() (*libbpf.BpfProgInfo, error) {
 	return libbpf.BpfProgramInfo(p.live())
 }
 
+// BindMap makes the loaded program hold a reference to m, as if its code
+// used it: the kernel lists m among the program's maps and keeps m as long
+// as the program lives, also after m's Object is closed. Binding a map the
+// program already holds changes nothing. m may belong to another Object,
+// since the kernel binds any loaded map to any loaded program. To bind a
+// map to a descriptor from Clone, call libbpf.BpfProgBindMap with it and
+// m.FD().
+//
+// It returns ErrClosed when the program's or m's Object is closed and the
+// core *libbpf.Error otherwise. A nil Program or Map, or one without a
+// descriptor, goes to the core as -1, which the kernel refuses with EBADF,
+// and a map the Load did not create, which holds a placeholder, is the
+// kernel's EINVAL. See libbpf.BpfProgBindMap.
+func (p *Program) BindMap(m *Map) error {
+	if p.isClosed() || m.isClosed() {
+		return ErrClosed
+	}
+	return libbpf.BpfProgBindMap(p.FD(), m.FD())
+}
+
 // SetAttachTarget sets what the program is loaded against, before Load: the
 // function attachFuncName of the loaded program attachProgFD, such as the
 // function a freplace program replaces, or of the kernel when attachProgFD

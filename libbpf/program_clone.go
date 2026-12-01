@@ -55,8 +55,11 @@ type BpfProgramCloneOpts = BpfProgLoadOpts
 // it fails and LogBuf is set it is tried again at level 1 to write the log
 // there; a nonzero level writes the log from the first attempt on, and a
 // log that does not fit fails the load with the kernel's ENOSPC. The log
-// buffer is not kept after the call. The clone binds no .rodata map and
-// neither fixes up nor keeps the verifier log.
+// buffer is not kept after the call. The clone neither fixes up nor keeps
+// the verifier log, and it binds no map beyond those its code uses, not
+// even the object's .rodata maps, which BpfObjectLoad binds to each program
+// it loads; bind those the caller needs to the returned descriptor with
+// BpfProgBindMap.
 //
 // A program a custom section handler matched has no section step; when the
 // handler has a ProgPrepareLoadFn, it runs on the clone's settings, as

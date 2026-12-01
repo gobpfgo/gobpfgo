@@ -52,7 +52,8 @@ func objInfoFieldLayout() []fieldLayout {
 // MapInfoSize is sizeof(struct bpf_map_info).
 const MapInfoSize = 104
 
-// Offsets in struct bpf_map_info for the fields this port reads.
+// Offsets in struct bpf_map_info for the fields this port reads. The hash
+// pointer at 88 and hash_size at 96 are not read; see MapInfo.
 const (
 	mapInfoOffType                  = 0
 	mapInfoOffID                    = 4
@@ -61,16 +62,34 @@ const (
 	mapInfoOffMaxEntries            = 16
 	mapInfoOffMapFlags              = 20
 	mapInfoOffName                  = 24
+	mapInfoOffIfindex               = 40
 	mapInfoOffBtfVmlinuxValueTypeID = 44
+	mapInfoOffNetnsDev              = 48
+	mapInfoOffNetnsIno              = 56
+	mapInfoOffBtfID                 = 64
 	mapInfoOffBtfKeyTypeID          = 68
 	mapInfoOffBtfValueTypeID        = 72
+	mapInfoOffBtfVmlinuxID          = 76
 	mapInfoOffMapExtra              = 80
 )
 
-// MapInfo is the map metadata returned by BPF_OBJ_GET_INFO_BY_FD.
-// BtfVmlinuxValueTypeID is the kernel BTF type of a struct_ops map's value,
-// and 0 for other maps. MapExtra is the map_extra the map was created with,
-// and 0 on a kernel older than 5.16, which does not report it.
+// MapInfo is the map metadata returned by BPF_OBJ_GET_INFO_BY_FD, every
+// scalar field of struct bpf_map_info.
+//
+// Ifindex, NetnsDev and NetnsIno name the device and network namespace of
+// a map offloaded to a device, and are 0 for other maps. BtfID is the id of
+// the BTF object the map was created with, and BtfKeyTypeID and
+// BtfValueTypeID its key and value types there; all three are 0 for a map
+// created without BTF. BtfVmlinuxValueTypeID is the kernel BTF type of a
+// struct_ops map's value and BtfVmlinuxID the id of the kernel BTF object
+// that holds it, vmlinux or a module; both are 0 for other maps, and
+// BtfVmlinuxID is 0 on a kernel older than 6.9, which does not report it.
+// MapExtra is the map_extra the map was created with, and 0 on a kernel
+// older than 5.16, which does not report it.
+//
+// The hash and hash_size fields are not read. MapInfoByFD passes a zeroed
+// struct, without a hash buffer, so the kernel computes no hash and leaves
+// both zero.
 type MapInfo struct {
 	Type                  uint32
 	ID                    uint32
@@ -79,9 +98,14 @@ type MapInfo struct {
 	MaxEntries            uint32
 	MapFlags              uint32
 	Name                  string
+	Ifindex               uint32
 	BtfVmlinuxValueTypeID uint32
+	NetnsDev              uint64
+	NetnsIno              uint64
+	BtfID                 uint32
 	BtfKeyTypeID          uint32
 	BtfValueTypeID        uint32
+	BtfVmlinuxID          uint32
 	MapExtra              uint64
 }
 
@@ -94,10 +118,37 @@ func mapInfoFieldLayout() []fieldLayout {
 		{"max_entries", mapInfoOffMaxEntries, 4},
 		{"map_flags", mapInfoOffMapFlags, 4},
 		{"name", mapInfoOffName, BPF_OBJ_NAME_LEN},
+		{"ifindex", mapInfoOffIfindex, 4},
 		{"btf_vmlinux_value_type_id", mapInfoOffBtfVmlinuxValueTypeID, 4},
+		{"netns_dev", mapInfoOffNetnsDev, 8},
+		{"netns_ino", mapInfoOffNetnsIno, 8},
+		{"btf_id", mapInfoOffBtfID, 4},
 		{"btf_key_type_id", mapInfoOffBtfKeyTypeID, 4},
 		{"btf_value_type_id", mapInfoOffBtfValueTypeID, 4},
+		{"btf_vmlinux_id", mapInfoOffBtfVmlinuxID, 4},
 		{"map_extra", mapInfoOffMapExtra, 8},
+	}
+}
+
+// decodeMapInfo decodes a filled struct bpf_map_info of MapInfoSize bytes.
+func decodeMapInfo(info []byte) *MapInfo {
+	return &MapInfo{
+		Type:                  binary.NativeEndian.Uint32(info[mapInfoOffType:]),
+		ID:                    binary.NativeEndian.Uint32(info[mapInfoOffID:]),
+		KeySize:               binary.NativeEndian.Uint32(info[mapInfoOffKeySize:]),
+		ValueSize:             binary.NativeEndian.Uint32(info[mapInfoOffValueSize:]),
+		MaxEntries:            binary.NativeEndian.Uint32(info[mapInfoOffMaxEntries:]),
+		MapFlags:              binary.NativeEndian.Uint32(info[mapInfoOffMapFlags:]),
+		Name:                  cString(info, mapInfoOffName, BPF_OBJ_NAME_LEN),
+		Ifindex:               binary.NativeEndian.Uint32(info[mapInfoOffIfindex:]),
+		BtfVmlinuxValueTypeID: binary.NativeEndian.Uint32(info[mapInfoOffBtfVmlinuxValueTypeID:]),
+		NetnsDev:              binary.NativeEndian.Uint64(info[mapInfoOffNetnsDev:]),
+		NetnsIno:              binary.NativeEndian.Uint64(info[mapInfoOffNetnsIno:]),
+		BtfID:                 binary.NativeEndian.Uint32(info[mapInfoOffBtfID:]),
+		BtfKeyTypeID:          binary.NativeEndian.Uint32(info[mapInfoOffBtfKeyTypeID:]),
+		BtfValueTypeID:        binary.NativeEndian.Uint32(info[mapInfoOffBtfValueTypeID:]),
+		BtfVmlinuxID:          binary.NativeEndian.Uint32(info[mapInfoOffBtfVmlinuxID:]),
+		MapExtra:              binary.NativeEndian.Uint64(info[mapInfoOffMapExtra:]),
 	}
 }
 
@@ -303,26 +354,21 @@ func decodeProgInfo(info []byte, bufs *progInfoBufs) *ProgInfo {
 	}
 }
 
-// MapInfoByFD returns the kernel metadata for a map descriptor.
+// MapInfoByFD returns the kernel metadata for a map descriptor. It passes
+// a zeroed struct bpf_map_info of MapInfoSize bytes; a kernel with a
+// shorter struct fills its own part and leaves the fields past it zero.
+//
+// The descriptor is passed to the kernel unchecked: a closed or negative
+// one is the kernel's EBADFD and one that is no BPF object its EINVAL. The
+// kernel does not check the kind of a BPF object, so the descriptor of a
+// program, BTF or link fills the buffer with that object's info, which
+// the result then holds as map fields.
 func MapInfoByFD(fd int) (*MapInfo, error) {
 	buf := make([]byte, MapInfoSize)
 	if err := objInfoByFD(fd, buf); err != nil {
 		return nil, err
 	}
-
-	return &MapInfo{
-		Type:                  binary.NativeEndian.Uint32(buf[mapInfoOffType:]),
-		ID:                    binary.NativeEndian.Uint32(buf[mapInfoOffID:]),
-		KeySize:               binary.NativeEndian.Uint32(buf[mapInfoOffKeySize:]),
-		ValueSize:             binary.NativeEndian.Uint32(buf[mapInfoOffValueSize:]),
-		MaxEntries:            binary.NativeEndian.Uint32(buf[mapInfoOffMaxEntries:]),
-		MapFlags:              binary.NativeEndian.Uint32(buf[mapInfoOffMapFlags:]),
-		Name:                  cString(buf, mapInfoOffName, BPF_OBJ_NAME_LEN),
-		BtfVmlinuxValueTypeID: binary.NativeEndian.Uint32(buf[mapInfoOffBtfVmlinuxValueTypeID:]),
-		BtfKeyTypeID:          binary.NativeEndian.Uint32(buf[mapInfoOffBtfKeyTypeID:]),
-		BtfValueTypeID:        binary.NativeEndian.Uint32(buf[mapInfoOffBtfValueTypeID:]),
-		MapExtra:              binary.NativeEndian.Uint64(buf[mapInfoOffMapExtra:]),
-	}, nil
+	return decodeMapInfo(buf), nil
 }
 
 // ProgInfoByFD returns the kernel metadata for a program descriptor,

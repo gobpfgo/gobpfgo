@@ -199,9 +199,14 @@
       {"name": "max_entries", "offset": 16, "size": 4},
       {"name": "map_flags", "offset": 20, "size": 4},
       {"name": "name", "offset": 24, "size": 16},
+      {"name": "ifindex", "offset": 40, "size": 4},
       {"name": "btf_vmlinux_value_type_id", "offset": 44, "size": 4},
+      {"name": "netns_dev", "offset": 48, "size": 8},
+      {"name": "netns_ino", "offset": 56, "size": 8},
+      {"name": "btf_id", "offset": 64, "size": 4},
       {"name": "btf_key_type_id", "offset": 68, "size": 4},
       {"name": "btf_value_type_id", "offset": 72, "size": 4},
+      {"name": "btf_vmlinux_id", "offset": 76, "size": 4},
       {"name": "map_extra", "offset": 80, "size": 8}
     ]
   },

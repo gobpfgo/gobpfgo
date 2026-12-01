@@ -107,7 +107,11 @@ them from the core in code that otherwise uses the layer:
 - the print callback, `LibbpfSetPrint`, and custom section handlers,
   `LibbpfRegisterProgHandler`;
 - `BpfMapCreate`, which creates a map outside any object, and
-  `BpfIterCreate`, which takes a link descriptor from `Link.FD`.
+  `BpfIterCreate`, which takes a link descriptor from `Link.FD`;
+- `BpfProgBindMap` and `BpfMapInfoByFD` on descriptors from outside an
+  object, such as the one `Program.Clone` returns or one from
+  `BpfMapCreate`; `Program.BindMap` and `Map.Info` forward them for the
+  layer's own programs and maps.
 
 The layer does not give out the core handle inside an `Object`, `Program` or
 `Map`, so an object opened with one package is used with that package

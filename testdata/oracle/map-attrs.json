@@ -90,10 +90,10 @@
     ],
     "load_errno": 0,
     "kernel_maps": [
-      {"name": "numa", "type": 1, "map_flags": 4, "map_extra": 0},
-      {"name": "numa_far", "type": 1, "map_flags": 0, "map_extra": 0},
-      {"name": "bloom", "type": 30, "map_flags": 0, "map_extra": 3},
-      {"name": "bloom_ulong", "type": 30, "map_flags": 0, "map_extra": 7}
+      {"name": "numa", "type": 1, "key_size": 4, "value_size": 4, "max_entries": 4, "map_flags": 4, "kernel_name": "numa", "ifindex": 0, "btf_vmlinux_value_type_id": 0, "netns_dev": 0, "netns_ino": 0, "object_btf": true, "btf_key_type_id": 8, "btf_value_type_id": 8, "btf_vmlinux_id": 0, "map_extra": 0},
+      {"name": "numa_far", "type": 1, "key_size": 4, "value_size": 4, "max_entries": 4, "map_flags": 0, "kernel_name": "numa_far", "ifindex": 0, "btf_vmlinux_value_type_id": 0, "netns_dev": 0, "netns_ino": 0, "object_btf": true, "btf_key_type_id": 8, "btf_value_type_id": 8, "btf_vmlinux_id": 0, "map_extra": 0},
+      {"name": "bloom", "type": 30, "key_size": 0, "value_size": 4, "max_entries": 16, "map_flags": 0, "kernel_name": "bloom", "ifindex": 0, "btf_vmlinux_value_type_id": 0, "netns_dev": 0, "netns_ino": 0, "object_btf": true, "btf_key_type_id": 0, "btf_value_type_id": 8, "btf_vmlinux_id": 0, "map_extra": 3},
+      {"name": "bloom_ulong", "type": 30, "key_size": 0, "value_size": 4, "max_entries": 16, "map_flags": 0, "kernel_name": "bloom_ulong", "ifindex": 0, "btf_vmlinux_value_type_id": 0, "netns_dev": 0, "netns_ino": 0, "object_btf": true, "btf_key_type_id": 0, "btf_value_type_id": 8, "btf_vmlinux_id": 0, "map_extra": 7}
     ],
     "set_map_extra_after_errno": 16,
     "set_numa_node_after_errno": 16

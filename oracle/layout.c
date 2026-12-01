@@ -191,9 +191,14 @@ int oracle_layout(void) {
 		FMAP(max_entries),
 		FMAP(map_flags),
 		FMAP(name),
+		FMAP(ifindex),
 		FMAP(btf_vmlinux_value_type_id),
+		FMAP(netns_dev),
+		FMAP(netns_ino),
+		FMAP(btf_id),
 		FMAP(btf_key_type_id),
 		FMAP(btf_value_type_id),
+		FMAP(btf_vmlinux_id),
 		FMAP(map_extra),
 	};
 	static const struct oracle_field prog_info_fields[] = {

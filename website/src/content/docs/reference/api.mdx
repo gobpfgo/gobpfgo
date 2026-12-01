@@ -114,7 +114,7 @@ oldest kernels are from [Kernel support](/reference/kernel-support/).
 |---|---|---|---|
 | Skip a program at load | `Program.SetAutoload(false)` | `BpfProgramSetAutoload` | Sets the DISABLED strategy, as a `?` section prefix does. |
 | Load a MANUAL program | `Program.SetLoadStrategy`, then `Program.Load` | `BpfProgramSetLoadStrategy`, `BpfProgramLoad` | `BPF_PROG_LOAD_STRATEGY_MANUAL`, or a `!` section prefix. `Load` works after `Object.Prepare` or `Object.Load`. |
-| Clone | `Program.Clone` | `BpfProgramClone` | Loads another kernel instance and returns its descriptor, which the caller closes with `unix.Close`. |
+| Clone | `Program.Clone` | `BpfProgramClone` | Loads another kernel instance and returns its descriptor, which the caller closes with `unix.Close`. The clone holds only the maps its code uses; bind others, such as `.rodata`, with `BpfProgBindMap`. |
 | Set the type or the attach type | `Program.SetType`, `Program.SetExpectedAttachType` | `BpfProgramSetType`, `BpfProgramSetExpectedAttachType` | Before the load. |
 | Set the load flags | `Program.SetFlags`, `Program.AddFlags`, `Program.ClearFlags` | `BpfProgramSetFlags`, `BpfProgramAddFlags`, `BpfProgramClearFlags` | `BPF_F_*` flags, such as `BPF_F_SLEEPABLE`. |
 | Set the attach target | `Program.SetAttachTarget` | `BpfProgramSetAttachTarget` | A function of a loaded program, or of the kernel with descriptor 0. |
@@ -122,6 +122,7 @@ oldest kernels are from [Kernel support](/reference/kernel-support/).
 | Set the verifier log | `Program.SetLogLevel`, `Program.SetLogBuf` | `BpfProgramSetLogLevel`, `BpfProgramSetLogBuf` | See [Errors](#errors). |
 | Read the attributes | `Name`, `SectionName`, `Type`, `ExpectedAttachType`, `Flags`, `FD`, `Autoload`, `LoadStrategy`, `LogLevel`, `LogBuf`, `Autoattach` | `BpfProgramName`, `BpfProgramTypeOf` and the other `BpfProgram*` getters | `FD` is -1 before the load and after `Object.Close`. |
 | Read the kernel's information | `Program.Info` | `BpfProgramInfo` | Returns a `*libbpf.BpfProgInfo`. |
+| Bind a map the code does not use | `Program.BindMap` | `BpfProgBindMap` | The kernel lists the map among the program's and keeps it as long as the program. The map may belong to another object. The core call takes any program and map descriptors, such as a clone's. |
 | Look up line information | **core only** | `BpfProgLineInfoNew`, `BpfProgLineInfoLfind`, `BpfProgLineInfoLfindAddrFunc`, `BpfProgLineInfoFree` | From the `BpfProgInfo` that `Program.Info` returns. |
 
 ### Maps
@@ -139,6 +140,7 @@ oldest kernels are from [Kernel support](/reference/kernel-support/).
 | Use an existing kernel map | `Map.ReuseFD` | `BpfMapReuseFD` | Before the load. The caller keeps the descriptor. |
 | Inner maps | `Map.InnerMap`, `Map.SetInnerMapFD` | `BpfMapInnerMap`, `BpfMapSetInnerMapFD` | The inner map's definition can be changed until the load. |
 | Mark a struct_ops map for attach | `Map.SetAutoattach` | `BpfMapSetAutoattach` | |
+| Read the kernel's information | `Map.Info` | `BpfMapInfoByFD` | Returns a `*libbpf.BpfMapInfo`: the type, id, name, sizes, flags, BTF ids and `map_extra`. The core call takes any map descriptor, such as one from `BpfMapCreate`. |
 | Read the attributes | `Name`, `Type`, `KeySize`, `ValueSize`, `MaxEntries`, `Flags`, `NumaNode`, `MapExtra`, `BtfKeyTypeID`, `BtfValueTypeID`, `IsInternal`, `FD`, `Autocreate`, `Autoattach` | `BpfMapName`, `BpfMapTypeOf`, `BpfMapMapFlags` and the other `BpfMap*` getters | |
 | Create a map outside an object | **core only** | `BpfMapCreate` | Options from `NewBpfMapCreateOpts`. The caller closes the descriptor. |
 
