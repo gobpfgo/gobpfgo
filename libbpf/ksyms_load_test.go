@@ -172,16 +172,16 @@ func TestKsymsLoadMissingKfunc(t *testing.T) {
 }
 
 // requireKernelBTF returns the running kernel's BTF, or skips the test when
-// the kernel has none.
+// neither sysfs nor a vmlinux image on disk has it.
 func requireKernelBTF(t *testing.T) *btf.Spec {
 	t.Helper()
 
-	kernel, err := loadKernelBTF()
-	if errors.Is(err, os.ErrNotExist) {
+	kernel, err := vmlinuxBTF()
+	if errors.Is(err, unix.ESRCH) {
 		t.Skipf("kernel BTF unavailable: %v", err)
 	}
 	if err != nil {
-		t.Fatalf("loadKernelBTF: %v", err)
+		t.Fatalf("vmlinuxBTF: %v", err)
 	}
 	return kernel
 }

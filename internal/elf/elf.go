@@ -191,9 +191,8 @@ func OpenBytes(data []byte) (*Object, error) {
 		}
 		o.Sections = append(o.Sections, sec)
 
-		btfSection := s.Name == ".BTF" || s.Name == ".BTF.ext" || s.Name == ".BTF.base"
-		if btfSection && s.Type != elf.SHT_PROGBITS && o.BTFSectionErr == nil {
-			o.BTFSectionErr = fmt.Errorf("unexpected section type (%d) of section(%d, %s)", uint32(s.Type), i, s.Name)
+		if err := btfSectionTypeErr(i, s); err != nil && o.BTFSectionErr == nil {
+			o.BTFSectionErr = err
 		}
 		switch s.Name {
 		case ".maps":

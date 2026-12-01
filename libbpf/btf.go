@@ -10,8 +10,11 @@ package libbpf
 
 import (
 	"bytes"
+	stdelf "debug/elf"
 	"encoding/binary"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/gobpfgo/gobpfgo/internal/btf"
@@ -70,77 +73,219 @@ func BtfParse(path string) (*Btf, error) {
 }
 
 // parseBTFFile reads and parses the BTF file at path with the errors
-// BtfParse describes.
+// BtfParse describes, and fills in an ELF object's DATASEC sizes from its
+// sections.
 func parseBTFFile(path string) (*btf.Spec, error) {
-	const op = "btf__parse"
-
-	data, err := readBTFFile(path)
-	if err != nil {
-		return nil, &Error{Op: op, Errno: errnoFromError(err), Path: path, Log: err.Error()}
+	file := parseBTFFileAsIs(path)
+	if file.err != nil {
+		return nil, file.err
 	}
-	if len(data) < 2 {
-		return nil, &Error{Op: op, Errno: unix.EIO, Path: path, Log: "file is shorter than the BTF magic"}
+	if file.sectionSizes == nil {
+		return file.spec, nil
 	}
-	if order, ok := btfByteOrder(data); ok {
-		spec, err := btf.Parse(data, order)
-		if err != nil {
-			return nil, &Error{Op: op, Errno: errnoFromError(err), Path: path, Log: err.Error()}
-		}
-		return spec, nil
+	if err := file.spec.FixupDatasecSizes(file.sectionSizes); err != nil {
+		return nil, &Error{Op: "btf__parse", Errno: unix.EINVAL, Path: path, Log: err.Error()}
 	}
-
-	obj, err := elf.OpenBytes(data)
-	if err != nil {
-		return nil, &Error{Op: op, Errno: libbpfErrnoFormat, Path: path, Log: err.Error()}
-	}
-	if obj.BTFSectionErr != nil {
-		return nil, &Error{Op: op, Errno: libbpfErrnoFormat, Path: path, Log: obj.BTFSectionErr.Error()}
-	}
-	if len(obj.BTF) == 0 {
-		return nil, &Error{Op: op, Errno: unix.ENODATA, Path: path, Log: "no .BTF section"}
-	}
-	spec, err := parseELFBTF(obj)
-	if err != nil {
-		return nil, &Error{Op: op, Errno: errnoFromError(err), Path: path, Log: err.Error()}
-	}
-	if err := spec.FixupDatasecSizes(sectionSizes(obj)); err != nil {
-		return nil, &Error{Op: op, Errno: unix.EINVAL, Path: path, Log: err.Error()}
-	}
-	return spec, nil
+	return file.spec, nil
 }
 
-// parseELFBTF parses the .BTF section of obj in the object's byte order,
-// as split BTF on top of its .BTF.base section when it has one, as libbpf's
-// btf_parse_elf does: the distilled base first, then the .BTF on it. A
-// failure of either is returned as it is.
-func parseELFBTF(obj *elf.Object) (*btf.Spec, error) {
-	if obj.BTFBase == nil {
-		return btf.Parse(obj.BTF, obj.ByteOrder)
-	}
-	base, err := btf.Parse(obj.BTFBase, obj.ByteOrder)
-	if err != nil {
-		return nil, fmt.Errorf(".BTF.base: %w", err)
-	}
-	return btf.ParseSplit(obj.BTF, obj.ByteOrder, base)
+// btfFile is a BTF file parsed as libbpf's btf__parse parses it.
+type btfFile struct {
+	// spec is the file's BTF, with an ELF object's DATASEC sizes as
+	// written; nil when err is set.
+	spec *btf.Spec
+	// sectionSizes are the sizes of an ELF object's sections by name, nil
+	// for raw BTF.
+	sectionSizes map[string]uint32
+	// err is the failure, with the errors BtfParse describes.
+	err *Error
+	// warn is the warning btf__parse prints for err, without its newline;
+	// empty when it prints none or, for an ELF file, when the port cannot
+	// tell which one libelf's refusal leads to, as elfHeaderWarning and
+	// missingBTFFailure describe. The refusals of the BTF itself are
+	// libbpf's debug messages or, for some, btf__new's warnings, which the
+	// port does not print.
+	warn string
 }
 
-// readBTFFile returns the contents of path, read into a buffer of the size
-// the file reports, as sysfs does for the kernel BTF. An open failure keeps
-// its errno; a read failure, such as reading a directory, is EIO, as libbpf
-// reports a short read.
-func readBTFFile(path string) ([]byte, error) {
+// btfFileFailure returns the failed parse of the BTF file at path, with
+// errno, the log BtfParse reports and the warning btf__parse prints.
+func btfFileFailure(path string, errno unix.Errno, log, warn string) btfFile {
+	return btfFile{err: &Error{Op: "btf__parse", Errno: errno, Path: path, Log: log}, warn: warn}
+}
+
+// parseBTFFileAsIs parses the BTF file at path as btf__parse does: raw BTF
+// in either byte order, read whole, or else the .BTF section of an ELF
+// object, on its .BTF.base when it has one, read without the object's other
+// sections, as parseELFBTFFile describes. Unlike BtfParse it keeps an ELF
+// object's DATASEC sizes as written, as btf_parse_elf does.
+func parseBTFFileAsIs(path string) btfFile {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return btfFileFailure(path, errnoFromError(err), err.Error(), "")
 	}
 	defer f.Close()
 
+	head, err := readBTFFileHead(f)
+	if err != nil {
+		return btfFileFailure(path, unix.EIO, err.Error(), "")
+	}
+	order, ok := btfByteOrder(head)
+	if !ok {
+		return parseELFBTFFile(f, path, head)
+	}
+	data, err := readBTFFile(f)
+	if err != nil {
+		return btfFileFailure(path, unix.EIO, err.Error(), "")
+	}
+	spec, err := btf.Parse(data, order)
+	if err != nil {
+		return btfFileFailure(path, errnoFromError(err), err.Error(), "")
+	}
+	return btfFile{spec: spec}
+}
+
+// parseELFBTFFile parses the BTF of f, the file at path, which starts with
+// head and not with the BTF magic, as an ELF object, from its section
+// headers and BTF sections alone, as elf.ReadBTF reads them, so a vmlinux
+// image with its debug information costs its headers and its BTF. A file
+// that is not a 64-bit ELF object, or whose BTF sections cannot be read,
+// is LIBBPF_ERRNO__FORMAT, and so is one with a BTF section that is not
+// SHT_PROGBITS; one without a .BTF section fails as missingBTFFailure
+// describes.
+func parseELFBTFFile(f *os.File, path string, head []byte) btfFile {
+	obj, err := elf.ReadBTF(f)
+	switch {
+	case err != nil:
+		return btfFileFailure(path, libbpfErrnoFormat, err.Error(), elfHeaderWarning(path, head))
+	case obj.BTFSectionErr != nil:
+		return btfFileFailure(path, libbpfErrnoFormat, obj.BTFSectionErr.Error(), fmt.Sprintf("%s from %s", obj.BTFSectionErr, path))
+	case obj.BTF == nil:
+		return missingBTFFailure(path, head, obj)
+	}
+	spec, err := parseELFBTF(obj.BTF, obj.BTFBase, obj.ByteOrder)
+	if err != nil {
+		return btfFileFailure(path, errnoFromError(err), err.Error(), "")
+	}
+	sizes := make(map[string]uint32, len(obj.SectionSizes))
+	for name, size := range obj.SectionSizes {
+		sizes[name] = uint32(size)
+	}
+	return btfFile{spec: spec, sectionSizes: sizes}
+}
+
+// elfHeaderWarning returns the warning btf_parse_elf prints for a file that
+// is not raw BTF and that the port's ELF reader refuses, which starts with
+// head: "failed to get EHDR from <path>" when libelf, which libbpf reads ELF
+// files with, cannot read an ELF header from it either, as
+// libelfReadsHeader decides, and "" otherwise. libelf then refuses the file
+// in a later step, with one of btf_find_elf_sections' other warnings, or
+// reads it, as a 32-bit object, which the port's reader does not tell
+// apart.
+func elfHeaderWarning(path string, head []byte) string {
+	if libelfReadsHeader(head) {
+		return ""
+	}
+	return fmt.Sprintf("failed to get EHDR from %s", path)
+}
+
+// libelfReadsHeader reports whether elfutils' libelf reads an ELF header
+// from a file that starts with head, its first bytes up to a 64-bit header:
+// an identification with the ELF magic, a known class and data encoding and
+// the current version, and the rest of a header of that class. libelf takes
+// any other file, an ar archive among them, as one of no known kind, which
+// has no header.
+func libelfReadsHeader(head []byte) bool {
+	if len(head) < stdelf.EI_NIDENT || string(head[:len(stdelf.ELFMAG)]) != stdelf.ELFMAG {
+		return false
+	}
+	if stdelf.Version(head[stdelf.EI_VERSION]) != stdelf.EV_CURRENT {
+		return false
+	}
+	switch stdelf.Data(head[stdelf.EI_DATA]) {
+	case stdelf.ELFDATA2LSB, stdelf.ELFDATA2MSB:
+	default:
+		return false
+	}
+	switch stdelf.Class(head[stdelf.EI_CLASS]) {
+	case stdelf.ELFCLASS32:
+		return len(head) >= elf32HeaderSize
+	case stdelf.ELFCLASS64:
+		return len(head) >= elf64HeaderSize
+	}
+	return false
+}
+
+// The sizes of the ELF header of each class, and the offset of e_shstrndx
+// in the 64-bit one.
+const (
+	elf32HeaderSize  = 52
+	elf64HeaderSize  = 64
+	elf64ShstrndxOff = 62
+)
+
+// missingBTFFailure returns the failed parse of obj, the 64-bit ELF file at
+// path that starts with head and has no .BTF section, as
+// btf_find_elf_sections and btf_parse_elf fail it: LIBBPF_ERRNO__FORMAT with
+// "failed to get e_shstrndx" when it has no sections, and with "failed to
+// get section(1) name" when it has more than the null section and its
+// section names index is 0, where libelf finds no names, and otherwise
+// ENODATA with "failed to find '.BTF' ELF section", each warning followed by
+// path.
+func missingBTFFailure(path string, head []byte, obj *elf.BTFFile) btfFile {
+	switch {
+	case obj.SectionCount == 0:
+		return btfFileFailure(path, libbpfErrnoFormat, "no section names", fmt.Sprintf("failed to get e_shstrndx from %s", path))
+	case obj.SectionCount > 1 && obj.ByteOrder.Uint16(head[elf64ShstrndxOff:]) == uint16(stdelf.SHN_UNDEF):
+		return btfFileFailure(path, libbpfErrnoFormat, "section names index is 0", fmt.Sprintf("failed to get section(1) name from %s", path))
+	}
+	return btfFileFailure(path, unix.ENODATA, "no .BTF section", fmt.Sprintf("failed to find '%s' ELF section in %s", ".BTF", path))
+}
+
+// parseELFBTF parses the .BTF section data of an ELF object in its byte
+// order, as split BTF on top of its .BTF.base section, base, when it has
+// one, as libbpf's btf_parse_elf does: the distilled base first, then the
+// .BTF on it. A failure of either is returned as it is.
+func parseELFBTF(data, base []byte, order binary.ByteOrder) (*btf.Spec, error) {
+	if base == nil {
+		return btf.Parse(data, order)
+	}
+	baseSpec, err := btf.Parse(base, order)
+	if err != nil {
+		return nil, fmt.Errorf(".BTF.base: %w", err)
+	}
+	return btf.ParseSplit(data, order, baseSpec)
+}
+
+// readBTFFileHead reads the first bytes of f, up to a 64-bit ELF header:
+// enough for the BTF magic and for elfHeaderWarning. A read failure, such
+// as reading a directory, and a file shorter than the magic are errors,
+// which btf__parse returns as EIO.
+func readBTFFileHead(f *os.File) ([]byte, error) {
+	head := make([]byte, elf64HeaderSize)
+	n, err := io.ReadFull(f, head)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return nil, fmt.Errorf("read %s: %v", f.Name(), err)
+	}
+	if n < 2 {
+		return nil, errors.New("file is shorter than the BTF magic")
+	}
+	return head[:n], nil
+}
+
+// readBTFFile returns all of f, read from its start into a buffer of the
+// size the file reports, as sysfs does for the kernel BTF. A read failure
+// is EIO, as libbpf reports a short read.
+func readBTFFile(f *os.File) ([]byte, error) {
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return nil, fmt.Errorf("seek %s: %v: %w", f.Name(), err, unix.EIO)
+	}
 	var buf bytes.Buffer
 	if info, err := f.Stat(); err == nil && info.Size() > 0 {
 		buf.Grow(int(info.Size()) + bytes.MinRead)
 	}
 	if _, err := buf.ReadFrom(f); err != nil {
-		return nil, fmt.Errorf("read %s: %v: %w", path, err, unix.EIO)
+		return nil, fmt.Errorf("read %s: %v: %w", f.Name(), err, unix.EIO)
 	}
 	return buf.Bytes(), nil
 }

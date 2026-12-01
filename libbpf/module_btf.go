@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.c
-// libbpf-source: src/btf.c
 // libbpf-source: src/features.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: load_module_btfs, is_btf_mod_allowed, btf__load_vmlinux_btf, bpf_object__load_vmlinux_btf, bpf_object_cleanup_btf, probe_module_btf, obj_needs_vmlinux_btf, prog_needs_vmlinux_btf, map_needs_vmlinux_btf
+// libbpf-symbols: load_module_btfs, is_btf_mod_allowed, bpf_object__load_vmlinux_btf, bpf_object_cleanup_btf, probe_module_btf, obj_needs_vmlinux_btf, prog_needs_vmlinux_btf, map_needs_vmlinux_btf
 
 //go:build linux && (amd64 || arm64)
 
@@ -13,7 +12,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 
 	"github.com/gobpfgo/gobpfgo/internal/btf"
@@ -80,7 +78,8 @@ func loadVmlinuxBTF(obj *BpfObject) error {
 // attaches to a kernel type, and for a struct_ops map. A kernel without BTF
 // therefore fails the prepare of an object with CO-RE relocations with
 // forceVmlinuxBTF's ESRCH, before its externs are resolved, as libbpf's
-// does; the relocation then reads its targets on its own.
+// does; the relocation then takes that BTF and reads the module BTFs on top
+// of it.
 func objNeedsVmlinuxBTF(obj *BpfObject) bool {
 	if obj.btfCustomPath == nil && objHasCoreRelos(obj) {
 		return true
@@ -121,38 +120,34 @@ func progNeedsVmlinuxBTF(p *BpfProgram) bool {
 	return false
 }
 
-// forceVmlinuxBTF gives obj the running kernel's BTF unless it has it. The
-// BTF is the process-wide parse of vmlinuxBTF, which is read-only. A kernel
-// without /sys/kernel/btf/vmlinux prints libbpf's warning, as
-// warnVmlinuxBTFMissing describes, and returns ESRCH with that text in the
-// log; the vmlinux image fallbacks are not searched.
+// forceVmlinuxBTF gives obj the running kernel's BTF unless it has it, as
+// vmlinuxBTF finds it: from /sys/kernel/btf/vmlinux or, when that is
+// missing, from the first vmlinux image on disk that parses, printing
+// libbpf's warnings each time an object takes it. A failed lookup returns
+// as vmlinuxBTFLoadError describes.
 func forceVmlinuxBTF(obj *BpfObject) error {
 	if obj.btfVmlinux != nil {
 		return nil
 	}
-	if _, err := os.Stat(vmlinuxBTFPath); err != nil {
-		warnVmlinuxBTFMissing()
-		return &Error{
-			Op:    "bpf_object__load_vmlinux_btf",
-			Errno: unix.ESRCH,
-			Log:   fmt.Sprintf("kernel BTF is missing at '%s', was CONFIG_DEBUG_INFO_BTF enabled?", vmlinuxBTFPath),
-		}
-	}
 	spec, err := vmlinuxBTF()
 	if err != nil {
-		return &Error{Op: "bpf_object__load_vmlinux_btf", Errno: errnoFromError(err), Log: err.Error()}
+		return vmlinuxBTFLoadError(err)
 	}
 	obj.btfVmlinux = spec
 	return nil
 }
 
-// warnVmlinuxBTFMissing prints libbpf's warning for a kernel without BTF at
-// its sysfs path, which btf__load_vmlinux_btf prints before it searches the
-// vmlinux images on disk. The port does not search them, so its caller fails
-// next; libbpf's "failed to find valid kernel BTF", which ends that search,
-// is not printed.
-func warnVmlinuxBTFMissing() {
-	prWarn("kernel BTF is missing at '%s', was CONFIG_DEBUG_INFO_BTF enabled?\n", vmlinuxBTFPath)
+// vmlinuxBTFLoadError returns err, a failed kernel BTF lookup, as the
+// object's load fails with it: its errno, ESRCH when no image parses, with
+// the lookup's message and libbpf's "Error loading vmlinux BTF: <errstr>"
+// in the log, neither printed.
+func vmlinuxBTFLoadError(err error) error {
+	var e *Error
+	if errors.As(err, &e) {
+		e.Op = "bpf_object__load_vmlinux_btf"
+		e.Log += fmt.Sprintf("\nError loading vmlinux BTF: %s", libbpfErrstr(e.Errno))
+	}
+	return err
 }
 
 // btfModAllowed reports whether the module name is in allow, the object's

@@ -346,10 +346,7 @@ func TestCoreModuleAllowlist(t *testing.T) {
 		}
 	}
 
-	all, err := loadAllowedKernelBTFs(nil)
-	if err != nil {
-		t.Fatalf("loadAllowedKernelBTFs(nil): %v", err)
-	}
+	all := loadAllowedKernelBTFs(requireKernelBTF(t), nil)
 	if module != "" && len(all) < 2 {
 		t.Errorf("nil allowlist loaded %d BTFs, want vmlinux and the modules", len(all))
 	}

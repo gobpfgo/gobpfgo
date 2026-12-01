@@ -263,7 +263,10 @@ func TestBtfCustomPathLoad(t *testing.T) {
 // TestBtfParseErrors checks BtfParse's errors and byte orders against
 // libbpf's btf__parse: a missing file is ENOENT; a directory and a file
 // shorter than the magic are EIO; a file without the magic that is not ELF
-// is LIBBPF_ERRNO__FORMAT, and an ELF object without .BTF ENODATA; a blob
+// is LIBBPF_ERRNO__FORMAT, and an ELF object without .BTF ENODATA, while
+// one with an empty .BTF is EINVAL, as btf_new refuses no header, and one
+// without sections or section names is LIBBPF_ERRNO__FORMAT, as
+// btf_find_elf_sections refuses it; a blob
 // with the magic and a truncated header is EINVAL. A raw blob in the other
 // byte order parses.
 func TestBtfParseErrors(t *testing.T) {
@@ -287,6 +290,9 @@ func TestBtfParseErrors(t *testing.T) {
 		{"short", write("short", []byte{0x9f}), unix.EIO},
 		{"not ELF", progsDir + "/core_custom_target.c", libbpfErrnoFormat},
 		{"no .BTF", progsDir + "/usdt_target", unix.ENODATA},
+		{"empty .BTF", write("empty_btf.o", synthObjectWith(t, dataSection(".BTF", []byte{}))), unix.EINVAL},
+		{"no sections", write("no_sections.o", withoutSections(synthObjectWith(t))), libbpfErrnoFormat},
+		{"no section names", write("no_names.o", withHeaderShstrndx(synthObjectWith(t), 0)), libbpfErrnoFormat},
 		{"truncated header", write("truncated", append(magic, 1, 0)), unix.EINVAL},
 	} {
 		if _, err := BtfParse(c.path); !errors.Is(err, c.errno) {

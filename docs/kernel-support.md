@@ -100,11 +100,15 @@ pull request.
 
 - **BPF syscall:** `CONFIG_BPF_SYSCALL=y`, and `CONFIG_BPF_JIT=y` for callx and
   arenas.
-- **BTF:** `CONFIG_DEBUG_INFO_BTF=y`, read from `/sys/kernel/btf/vmlinux`. CO-RE,
-  typed `.ksyms`, fentry, fexit, LSM, struct_ops, iter and tracing multi
-  targets need it, and fail with `ESRCH` without it. `BtfCustomPath` can
-  supply the BTF for CO-RE instead. The vmlinux images on disk that libbpf
-  searches next are not read ([differences](differences.md#not-supported)).
+- **BTF:** `CONFIG_DEBUG_INFO_BTF=y`, read from `/sys/kernel/btf/vmlinux` or,
+  when that is missing, as libbpf does, from the first vmlinux image of the
+  running kernel on disk whose BTF parses: `/boot/vmlinux-<release>`,
+  `/lib/modules/<release>/vmlinux-<release>`,
+  `/lib/modules/<release>/build/vmlinux`,
+  `/usr/lib/modules/<release>/kernel/vmlinux` and three `/usr/lib/debug`
+  paths. CO-RE, typed `.ksyms`, fentry, fexit, LSM, struct_ops, iter and
+  tracing multi targets need it, and fail with `ESRCH` when neither has it.
+  `BtfCustomPath` can supply the BTF for CO-RE instead.
 - **Module BTF:** `CONFIG_DEBUG_INFO_BTF_MODULES=y` for `module:function`
   targets, module struct_ops types and module ksyms.
 - **tracefs:** mounted at `/sys/kernel/tracing` or
@@ -134,8 +138,7 @@ pull request.
   port; both are rejected explicitly.
 - Arena placement at a caller-chosen `map_extra` address, which needs
   `unsafe`; arena globals use the kernel-chosen mapping.
-- Not ported yet: the search for a vmlinux image on disk when
-  `/sys/kernel/btf/vmlinux` is missing, and BTF files in 32-bit ELF.
+- Not ported yet: BTF files in 32-bit ELF.
 
 Other differences from libbpf, intentional or gaps being closed, are listed in
 [Differences from libbpf](differences.md).
