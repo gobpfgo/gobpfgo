@@ -177,6 +177,75 @@ next such record overwrites. Either way the slice is valid only during the
 call: copy what you keep, with `bytes.Clone` or by decoding it into a
 struct, which copies.
 
+### The stream package
+
+The readers above leave the loop to the caller. Most tools want the same
+loop: poll, copy each record, hand it to a consumer, and stop on shutdown.
+`github.com/gobpfgo/gobpfgo/bpf/stream`, imported as `bpfstream` here, owns
+that loop. One stream reads one map into a bounded channel:
+
+```go
+ring, err := bpfstream.NewRingBuffer(obj.Map("events"), &bpfstream.RingBufferOpts{
+	Buffer: 4096,
+})
+if err != nil {
+	return err
+}
+defer ring.Close()
+
+for data := range ring.Events() {
+	// data is a copy; decode it or keep it.
+	_ = data
+}
+if err := ring.Err(); err != nil {
+	return err
+}
+```
+
+`NewRingBuffer` creates a `bpf.RingBuffer` over the map and starts a
+goroutine that polls it with `Poll(100)`. Each record is copied before it is
+sent, so the consumer may keep it. `Buffer` is the channel capacity, 1024
+when zero. When the channel is full the stream drops the new record and
+counts it in `DroppedByChannel`; it never blocks the poller. A blocking send
+would stop the poller, fill the ring and turn a visible Go drop into an
+invisible kernel drop. The ring keeps no kernel lost count, so a program
+that needs one counts its failed reservations in a map or a global.
+
+The perf stream is the same shape, with the CPU on each event and the
+kernel's lost count:
+
+```go
+perf, err := bpfstream.NewPerfBuffer(obj.Map("perf_events"), &bpfstream.PerfBufferOpts{
+	Buffer:  4096,
+	PageCnt: 8,
+})
+if err != nil {
+	return err
+}
+defer perf.Close()
+
+for ev := range perf.Events() {
+	// ev.CPU is the CPU that wrote the record; ev.Data is a copy.
+	_, _ = ev.CPU, ev.Data
+}
+if err := perf.Err(); err != nil {
+	return err
+}
+_ = perf.Lost()             // records the kernel reports lost
+_ = perf.DroppedByChannel() // records the stream drops
+```
+
+`PageCnt` is the size of each CPU's ring in pages, 8 when zero. The perf
+reader removes its perf events from the map through the map's descriptor, so
+`perf.Close` must run before `obj.Close`; the deferred calls run in reverse
+order, so a stream deferred after the object's close runs first.
+
+One stream reads one map. A program with several maps creates one stream
+for each, or uses `bpf.RingBuffer` and its `Add` method when it wants one
+epoll set over several ring maps. `Close` stops the goroutine, closes the
+events channel and releases the reader; it is idempotent. `Err` returns the
+poll error that stopped the stream, or nil after `Close`.
+
 ### Wakeups
 
 A **wakeup** is the kernel telling the reader, through epoll, that a ring has
