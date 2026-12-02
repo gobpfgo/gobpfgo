@@ -6,6 +6,8 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html). While the
 major version is 0, a minor release may change the public API; patch releases
 are fixes only.
 
+<!-- anchors-ok: bpf/stream | a package path, not a citation -->
+
 ## [Unreleased]
 
 ### Added
