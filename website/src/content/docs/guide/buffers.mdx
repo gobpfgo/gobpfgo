@@ -184,6 +184,7 @@ loop: poll, copy each record, hand it to a consumer, and stop on shutdown.
 `github.com/gobpfgo/gobpfgo/bpf/stream`, imported as `bpfstream` here, owns
 that loop. One stream reads one map into a bounded channel:
 
+{/* anchors-ok: a sketch written for this page, not quoted from a file */}
 ```go
 ring, err := bpfstream.NewRingBuffer(obj.Map("events"), &bpfstream.RingBufferOpts{
 	Buffer: 4096,
@@ -214,6 +215,7 @@ that needs one counts its failed reservations in a map or a global.
 The perf stream is the same shape, with the CPU on each event and the
 kernel's lost count:
 
+{/* anchors-ok: a sketch written for this page, not quoted from a file */}
 ```go
 perf, err := bpfstream.NewPerfBuffer(obj.Map("perf_events"), &bpfstream.PerfBufferOpts{
 	Buffer:  4096,
