@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -17,8 +18,10 @@ import (
 )
 
 const (
-	progsDir     = "../../testdata/progs"
-	kprobeObject = progsDir + "/kprobe.bpf.o"
+	progsDir      = "../../testdata/progs"
+	kprobeObject  = progsDir + "/kprobe.bpf.o"
+	ringbufObject = progsDir + "/ringbuf.bpf.o"
+	perfbufObject = progsDir + "/perfbuf.bpf.o"
 )
 
 // skipIfNotPermitted skips the test when err is EPERM or EACCES.
@@ -106,5 +109,90 @@ func TestMapKernelCounts(t *testing.T) {
 	obj.Close()
 	if _, err := m.Lookup(0); !errors.Is(err, bpf.ErrClosed) {
 		t.Fatalf("Lookup after Close = %v, want bpf.ErrClosed", err)
+	}
+}
+
+// taskComm is ringbuf.bpf.c's target_comm, a char[TASK_COMM_LEN].
+type taskComm struct {
+	Name string `bpf:"type=string,size=16"`
+}
+
+// processComm returns the name the kernel gives this process's threads.
+func processComm(t *testing.T) string {
+	t.Helper()
+	data, err := os.ReadFile("/proc/self/comm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSuffix(string(data), "\n")
+}
+
+// attachOpenKprobe attaches the object's program to do_sys_openat2 until the
+// end of the test. It skips when the kernel refuses the kprobe with EPERM or
+// EACCES.
+func attachOpenKprobe(t *testing.T, obj *bpf.Object, program string) {
+	t.Helper()
+	link, err := obj.Program(program).AttachKprobe(false, "do_sys_openat2")
+	if err != nil {
+		skipIfNotPermitted(t, "kprobe attach", err)
+		t.Fatalf("AttachKprobe %s: %v", program, err)
+	}
+	t.Cleanup(func() { link.Destroy() })
+}
+
+// TestRingBufferKernel reads ringbuf.bpf.o's events ring through a typed
+// RingBuffer[uint32]: target_comm is set through a typed Map over .data to
+// this process's name, and an open must deliver the program's 0x12345678.
+// It needs root and skips when the kernel refuses bpf() or the kprobe with
+// EPERM or EACCES.
+func TestRingBufferKernel(t *testing.T) {
+	obj := loadObject(t, ringbufObject)
+	data, err := NewMap[uint32, taskComm](obj.Map(".data"))
+	if err != nil {
+		t.Fatalf("NewMap .data: %v", err)
+	}
+	if err := data.Update(0, taskComm{Name: processComm(t)}, libbpf.BPF_ANY); err != nil {
+		t.Fatalf("set target_comm: %v", err)
+	}
+
+	ring, err := NewRingBuffer[uint32](obj.Map("events"), nil, &RingBufferOpts{Buffer: 16})
+	if err != nil {
+		t.Fatalf("NewRingBuffer: %v", err)
+	}
+	defer ring.Close()
+	attachOpenKprobe(t, obj, "handle_ringbuf")
+
+	triggerOpen(t)
+	if got := receive(t, ring.Events()); got != 0x12345678 {
+		t.Fatalf("record = %#x, want 0x12345678", got)
+	}
+	ring.Close()
+	waitClosed(t, ring.Events())
+	if ring.Err() != nil || ring.DecodeErrors() != 0 {
+		t.Fatalf("Err %v, DecodeErrors %d after Close; want nil and 0", ring.Err(), ring.DecodeErrors())
+	}
+}
+
+// TestPerfBufferKernel reads perfbuf.bpf.o's events array through a typed
+// PerfBuffer[uint32]. The program writes 0x12345678 for every open on the
+// system, padded by the kernel to 8 bytes, so the first event carries it
+// and a CPU. It needs root and skips when the kernel refuses bpf() or the
+// kprobe with EPERM or EACCES.
+func TestPerfBufferKernel(t *testing.T) {
+	obj := loadObject(t, perfbufObject)
+	perf, err := NewPerfBuffer[uint32](obj.Map("events"), nil, &PerfBufferOpts{Buffer: 64, PageCnt: 1})
+	if err != nil {
+		t.Fatalf("NewPerfBuffer: %v", err)
+	}
+	defer perf.Close()
+	attachOpenKprobe(t, obj, "handle_perfbuf")
+
+	triggerOpen(t)
+	event := receive(t, perf.Events())
+	if event.Data != 0x12345678 || event.CPU < 0 {
+		t.Fatalf("event = %+v, want 0x12345678 from a CPU", event)
+	}
+	if perf.DecodeErrors() != 0 {
+		t.Fatalf("DecodeErrors = %d, want 0", perf.DecodeErrors())
 	}
 }

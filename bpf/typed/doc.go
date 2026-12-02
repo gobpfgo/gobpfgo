@@ -8,11 +8,11 @@
 //
 // The bpf package passes keys, values and records as []byte, as the C API
 // does. This package adds a codec that turns a Go type into those bytes and
-// back, and typed views over a map: Map for the maps with one value per key
-// and PerCPUMap for the per-CPU maps. Every call still goes straight to the
-// map; nothing is cached. Use the bpf package directly for the raw bytes,
-// for a call this package does not wrap, or for a hot path that decodes
-// only part of a value.
+// back, typed views over a map, Map for the maps with one value per key and
+// PerCPUMap for the per-CPU maps, and typed ring and perf buffer streams.
+// Every map call still goes straight to the map; nothing is cached. Use the
+// bpf package directly for the raw bytes, for a call this package does not
+// wrap, or for a hot path that decodes only part of a value.
 //
 // # Layout
 //
@@ -89,6 +89,24 @@
 // fields count: a nested struct field tagged volatile is copied whole, and
 // volatile tags inside a nested struct are not read.
 //
+// # Typed buffers
+//
+// RingBuffer and PerfBuffer read a ring buffer or a perf event array as a
+// channel of decoded records. Each wraps one bpf/stream stream, which
+// polls the map from its own goroutine and copies each record into a
+// bounded raw channel, and adds one decode goroutine that turns each record
+// into a T with a DecodeFunc, Decoder[T] by default, and sends it on
+// Events. A record that fails to decode is dropped and counted in
+// DecodeErrors. The decoder waits for the consumer, so a slow consumer
+// fills the raw channel and the raw stream drops the newest records,
+// counted in DroppedByChannel at the source; PerfBuffer.Lost is the
+// kernel's own count. Close stops the decoder, closes Events and closes the
+// raw stream, and must run before the Object closes.
+//
+// The raw bpf/stream channels remain the choice for a custom loop, for
+// decoding only part of a record, or for skipping the second goroutine;
+// the bpf readers' callbacks see each record in place, without a copy.
+//
 // # Errors and ownership
 //
 // The map calls return the error of the map unchanged: the core
@@ -98,6 +116,8 @@
 //
 // A Map or PerCPUMap is a view: the bpf.Map and its Object own the kernel
 // map, the view owns nothing and needs no Close, and it stops working when
-// the Object is closed. A Codec is immutable and safe for concurrent use; a
-// view is as safe for concurrent use as the map under it.
+// the Object is closed. A RingBuffer or PerfBuffer owns its streams and
+// goroutines and is released by Close. A Codec is immutable and safe for
+// concurrent use; a view is as safe for concurrent use as the map under it,
+// and a buffer's methods are safe from any goroutine.
 package typed
