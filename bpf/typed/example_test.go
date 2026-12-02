@@ -8,6 +8,7 @@ package typed_test
 import (
 	"fmt"
 	"net"
+	"time"
 
 	"github.com/gobpfgo/gobpfgo/bpf"
 	"github.com/gobpfgo/gobpfgo/bpf/typed"
@@ -80,5 +81,41 @@ func ExampleNewMap() {
 			continue // deleted since Keys read it
 		}
 		fmt.Println(id, flow.SAddr, flow.SPort, flow.Bytes)
+	}
+}
+
+// Per-process metadata cached for a second at a time in front of a hash
+// map keyed by PID.
+func ExampleCached() {
+	obj, err := bpf.OpenFile("procs.bpf.o", nil)
+	if err != nil {
+		panic(err)
+	}
+	defer obj.Close()
+	if err := obj.Load(); err != nil {
+		panic(err)
+	}
+
+	type procInfo struct {
+		Comm  string `bpf:"type=string,size=16"`
+		Opens uint64 `bpf:"volatile"`
+	}
+	procs, err := typed.NewMap[uint32, procInfo](obj.Map("procs"))
+	if err != nil {
+		panic(err)
+	}
+	cached, err := typed.NewCached(procs, &typed.CachedOpts{TTL: time.Second})
+	if err != nil {
+		panic(err)
+	}
+
+	snap, err := cached.Get(1234)
+	switch {
+	case snap == nil:
+		fmt.Println("not in the map:", err) // a cold miss, nothing cached
+	case snap.Stale:
+		fmt.Println("last known", snap.Value.Comm, "from", snap.LoadedAt, "refresh failed:", snap.Err)
+	default:
+		fmt.Println(snap.Value.Comm, snap.Value.Opens)
 	}
 }

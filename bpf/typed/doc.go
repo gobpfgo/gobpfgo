@@ -107,6 +107,21 @@
 // decoding only part of a record, or for skipping the second goroutine;
 // the bpf readers' callbacks see each record in place, without a copy.
 //
+// # The state cache
+//
+// Cached puts a bpf/cache LRU in front of a Map for state that is read
+// far more often than it changes, such as per-process or per-connection
+// metadata. Get returns an immutable *cache.Snapshot with the value, when
+// it was read and attempted, and whether the last refresh failed. With a
+// TTL, the first caller after the TTL refreshes the key, synchronously in
+// Get and in the background in GetAsync, while the others keep the
+// current snapshot; a failed refresh keeps the last value and marks it
+// stale, and ENOENT there means the map no longer has the key. Update and
+// Delete write the map and drop the key from the cache. The cache is
+// best-effort, not a mirror: the map and the cache evict independently, so
+// a hit can be stale. Map.Lookup is the fresh read; Cached.Lookup is the
+// same call.
+//
 // # Errors and ownership
 //
 // The map calls return the error of the map unchanged: the core
@@ -117,7 +132,9 @@
 // A Map or PerCPUMap is a view: the bpf.Map and its Object own the kernel
 // map, the view owns nothing and needs no Close, and it stops working when
 // the Object is closed. A RingBuffer or PerfBuffer owns its streams and
-// goroutines and is released by Close. A Codec is immutable and safe for
+// goroutines and is released by Close. A Cached owns only its LRU and needs
+// no Close; a GetAsync refresh may still run after its last use and then
+// ends on its own. A Codec is immutable and safe for
 // concurrent use; a view is as safe for concurrent use as the map under it,
 // and a buffer's methods are safe from any goroutine.
 package typed
