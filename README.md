@@ -128,11 +128,11 @@ A ratio is Go time divided by C time, so 1.00 is equal and above 1 is slower. Th
 - [Kernel, feature and architecture support](docs/kernel-support.md)
 - [Differences from libbpf](docs/differences.md)
 - [Changelog](CHANGELOG.md) and [release policy](RELEASING.md)
-- The package reference is in the godocs: `go doc github.com/gobpfgo/gobpfgo/bpf` and `go doc github.com/gobpfgo/gobpfgo/libbpf`.
+- The package reference is in the godocs: `go doc github.com/gobpfgo/gobpfgo/bpf`, `go doc github.com/gobpfgo/gobpfgo/bpf/stream` and `go doc github.com/gobpfgo/gobpfgo/libbpf`.
 
 ## Layout and build
 
-`libbpf/` is the core package, 1:1 with libbpf; `bpf/` is the thin object layer; `internal/` holds the UAPI layouts, the ELF and BTF readers, mmap and USDT support; `oracle/` is the C harness for the parity tests, never part of `go build`; `bench/` holds the C and Go benchmarks.
+`libbpf/` is the core package, 1:1 with libbpf; `bpf/` is the thin object layer; `bpf/stream/` reads ring and perf buffers into channels; `internal/` holds the UAPI layouts, the ELF and BTF readers, mmap and USDT support; `oracle/` is the C harness for the parity tests, never part of `go build`; `bench/` holds the C and Go benchmarks.
 
 ```
 CGO_ENABLED=0 go build ./...

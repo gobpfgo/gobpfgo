@@ -8,6 +8,13 @@ are fixes only.
 
 ## [Unreleased]
 
+### Added
+
+- `bpf/stream`: a `RingBuffer` and a `PerfBuffer` that read one map into a
+  bounded channel from a poller goroutine. `DroppedByChannel` counts the
+  records the stream drops, `PerfBuffer.Lost` the records the kernel reports
+  lost, and `Err` the poll error that stops the stream.
+
 ## [0.1.0] - 2026-12-01
 
 The first release. gobpfgo is a pure-Go port of libbpf 1.9, pinned at
