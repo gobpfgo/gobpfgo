@@ -218,8 +218,10 @@ refresh gate:
 - **`TryRefresh`** claims the gate. It returns true for one caller at a
   time, which must then call `Publish` or `EndRefresh`.
 - **`Publish(s)`** stores a new snapshot and opens the gate.
-- **`EndRefresh`** opens the gate without publishing. It is idempotent and
-  safe after `Publish`, so a writer can defer it.
+- **`EndRefresh`** opens the gate without publishing, for a writer that has
+  nothing to publish. It is idempotent and never touches the snapshot. Do
+  not defer it after a `Publish`: by then another writer may hold the gate,
+  and `EndRefresh` would open it under that writer.
 
 This is read-copy-update: readers keep whatever snapshot they loaded,
 the one writer reads the map without holding any lock, builds a new
@@ -282,7 +284,6 @@ func (c *procCache) refresh(k procKey) {
 	if !ok || !e.TryRefresh() {
 		return
 	}
-	defer e.EndRefresh()
 
 	old := e.Load()
 	now := time.Now()
@@ -290,6 +291,7 @@ func (c *procCache) refresh(k procKey) {
 	switch {
 	case errors.Is(err, unix.ENOENT):
 		c.lru.Delete(k)
+		e.EndRefresh() // nothing to publish
 	case err != nil:
 		e.Publish(&cache.Snapshot[procInfo]{Value: old.Value, LoadedAt: old.LoadedAt, AttemptedAt: now, Stale: true, Err: err})
 	default:

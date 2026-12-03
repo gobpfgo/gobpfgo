@@ -6,6 +6,7 @@
 package typed
 
 import (
+	"encoding/binary"
 	"errors"
 	"slices"
 	"sync"
@@ -507,4 +508,56 @@ func TestCachedConcurrent(t *testing.T) {
 	}
 	wg.Wait()
 	c.background.Wait()
+}
+
+// poison decodes like a uint64 and panics on the value 0xdead, a stand-in
+// for a BPFCodec that panics.
+type poison struct{ N uint64 }
+
+func (p *poison) BPFSize() int { return 8 }
+
+func (p *poison) MarshalBPF(dst []byte) error {
+	binary.NativeEndian.PutUint64(dst, p.N)
+	return nil
+}
+
+func (p *poison) UnmarshalBPF(src []byte) error {
+	if p.N = binary.NativeEndian.Uint64(src); p.N == 0xdead {
+		panic("poisoned value")
+	}
+	return nil
+}
+
+// TestCachedRefreshPanicOpensGate panics inside a refresh's decode. The
+// panic reaches the caller, and the key's gate is open again, so the next
+// refresh runs.
+func TestCachedRefreshPanicOpensGate(t *testing.T) {
+	fake := newFakeMap(libbpf.BPF_MAP_TYPE_HASH, 4, 8, 4)
+	m, err := NewMap[uint32, poison](fake)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := NewCached(m, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake.put(native(uint32(1)), native(uint64(1)))
+	if _, err := c.Get(1); err != nil {
+		t.Fatal(err)
+	}
+
+	fake.put(native(uint32(1)), native(uint64(0xdead)))
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("Refresh of a poisoned value did not panic")
+			}
+		}()
+		c.Refresh(1)
+	}()
+
+	fake.put(native(uint32(1)), native(uint64(2)))
+	if s, err := c.Refresh(1); err != nil || s.Value.N != 2 {
+		t.Fatalf("Refresh after the panic = %+v, %v; want 2", s, err)
+	}
 }

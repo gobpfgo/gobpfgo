@@ -42,7 +42,7 @@
 // never blocks. A writer that wins TryRefresh, an atomic compare-and-swap,
 // reads the new state outside any lock, builds a new Snapshot and stores it
 // with Publish, which also clears the gate; readers see the old Snapshot or
-// the new one, never a mix. A writer that fails before it can publish calls
-// EndRefresh. A Snapshot is shared by every reader once published and must
-// not be modified.
+// the new one, never a mix. A writer that ends without publishing calls
+// EndRefresh instead. A Snapshot is shared by every reader once published
+// and must not be modified.
 package cache
