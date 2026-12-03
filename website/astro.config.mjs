@@ -55,7 +55,11 @@ export default defineConfig({
 				},
 				{
 					label: 'Getting started',
-					items: ['start/install', 'start/first-program'],
+					items: [
+						'start/install',
+						'start/first-program',
+						{ label: 'How to write a program', slug: 'start/write-a-program' },
+					],
 				},
 				{
 					label: 'BPF fundamentals',
@@ -78,6 +82,7 @@ export default defineConfig({
 						'guides/choosing-an-api',
 						'guides/two-layers',
 						'guides/stream',
+						{ label: 'Ring buffer example', slug: 'guides/ring-buffer-example' },
 						'guides/typed',
 						'guides/state-cache',
 						'guides/production',
@@ -85,7 +90,12 @@ export default defineConfig({
 				},
 				{
 					label: 'Reference',
-					items: ['reference/api', 'reference/kernel-support', 'reference/differences'],
+					items: [
+						'reference/api',
+						'reference/kernel-support',
+						'reference/differences',
+						{ label: 'Comparison', slug: 'reference/comparison' },
+					],
 				},
 			],
 		}),

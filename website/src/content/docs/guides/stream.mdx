@@ -28,6 +28,10 @@ A third choice decodes the records into Go types: `typed.RingBuffer[T]` and
 `typed.PerfBuffer[T]` wrap a stream, and [Typed maps and
 buffers](/guides/typed/#typed-buffers) covers them.
 
+[A minimal ring buffer example](/guides/ring-buffer-example/) is the smallest
+complete program that uses the stream package: one ring, one record per open,
+and the output of a run.
+
 ## The callback readers
 
 The `bpf` layer has one reader for each kind. `bpf.NewRingBuffer(m, sample)`

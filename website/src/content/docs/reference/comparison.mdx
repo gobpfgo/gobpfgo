@@ -1,0 +1,139 @@
+---
+title: cilium/ebpf vs libbpfgo vs gobpfgo
+description: A factual comparison of the three Go eBPF libraries, what each one is, how each loads a program, what each costs in build and dependencies, their licenses, and when to choose which.
+head:
+  - tag: title
+    content: "cilium/ebpf vs libbpfgo vs gobpfgo | gobpfgo"
+  - tag: meta
+    attrs:
+      property: og:title
+      content: "cilium/ebpf vs libbpfgo vs gobpfgo"
+---
+
+{/*
+<!-- anchors-ok: LGPL-2 cmd/bpf2go | a license identifier and a module path, not citations -->
+*/}
+
+Three Go libraries load and attach eBPF programs. They are not three
+implementations of one thing: two are libraries of their own design, and one
+is a port of libbpf's API. The facts below about the other two come from their
+own documentation, linked at the end, and are worth checking there before you
+decide.
+
+## What each one is
+
+**[cilium/ebpf](https://github.com/cilium/ebpf)** is a pure-Go eBPF library
+with an API of its own. It loads objects, attaches programs through its `link`
+package, reads a `BPF_MAP_TYPE_RINGBUF` through `ringbuf` and a
+`PERF_EVENT_ARRAY` through `perf`, reads BTF through `btf`, probes kernel
+features through `features`, lifts `RLIMIT_MEMLOCK` through `rlimit`, and
+works with objects pinned on bpffs through `pin`. Its `cmd/bpf2go` compiles a
+C program and generates the Go that loads the result, and its `asm` package
+can build a program from BPF instructions in Go with no C at all. It is
+licensed under MIT.
+
+**[libbpfgo](https://github.com/aquasecurity/libbpfgo)** is a thin Go wrapper
+around the C libbpf, which is how it describes itself: "a thin Go wrapper
+around the libbpf project." It was created for
+[Tracee](https://github.com/aquasecurity/tracee). Its API is Go-shaped rather
+than libbpf-shaped: a `Module` around the object, `BPFProg` for programs,
+`BPFMap` for maps, channels for events, and libbpf's return codes turned into
+Go errors. Because it calls into libbpf through cgo, it expects libbpf to be
+linked at run or link time, either as a system shared object or vendored into
+the Go binary. It is licensed under Apache-2.0.
+
+**[gobpfgo](https://github.com/gobpfgo/gobpfgo)**, this project, is a pure-Go
+port of libbpf. Your BPF program is still C, compiled by clang; the code that
+opens the object, relocates it, creates its maps and attaches its programs is
+Go, with libbpf's names and behavior. There is no cgo, no `unsafe` and no C
+library in the build or at run time, so `CGO_ENABLED=0` produces a static
+binary. It is licensed under LGPL-2.1-only.
+
+## The same in all three
+
+The shape of a tool does not change much between them. In all three:
+
+- The BPF program is C, compiled by clang to BPF bytecode in an ELF object,
+  except that cilium/ebpf can also assemble a program from instructions
+  written in Go.
+- The library opens that object, asks the kernel for its maps, loads its
+  programs and attaches them.
+- Maps are read and written from Go, either as byte slices or through a typed
+  helper built on top.
+- Events arrive through a ring buffer or a perf buffer, read either with a
+  callback or on a channel.
+
+So the choice is rarely about what the tool can do. It is about how the tool
+is built and what the API looks like.
+
+## Where they part
+
+**The build.** cilium/ebpf and gobpfgo produce their binary with
+`CGO_ENABLED=0`: no C toolchain, no libbpf, no libelf, and
+`GOARCH=arm64 go build` cross-compiles. libbpfgo needs cgo, so the build needs
+a C toolchain and a libbpf to link, and the result carries that dependency
+unless libbpf was vendored into it. This is the difference that usually
+decides, because it reaches every container image, every CI job and every
+cross-compile.
+
+**The API.** cilium/ebpf and libbpfgo have APIs of their own design, and
+gobpfgo's is libbpf's, ported function for function: `bpf_object__open_file`
+is `BpfObjectOpenFile`. A loader being brought over from C moves to gobpfgo
+call by call; moving it to either of the others is a rewrite.
+
+**Code generation.** cilium/ebpf's `bpf2go` runs clang and writes Go that
+embeds the object and loads it. gobpfgo has no generator, so you compile the C
+separately and load the object by name, which is what the tutorial does. The
+manual's [What gobpfgo does not
+do](/fundamentals/what-is-ebpf/#what-gobpfgo-does-not-do) lists skeleton
+generation among the things it does not do.
+
+**The license.** MIT and Apache-2.0 are permissive; LGPL-2.1-only is not. Go
+links the library into the binary, so an application that uses gobpfgo has to
+satisfy LGPL-2.1 section 6, which in practice means being LGPL-compatible or
+shipping relinkable artifacts. A project that cannot take a copyleft
+dependency cannot use gobpfgo, whatever the other differences.
+
+## Where gobpfgo is behind
+
+For an honest comparison, the same list from the other side:
+
+- No code generator, and no way to build a program without clang.
+- Pre-1.0, so a minor release may change the API.
+- Linux on amd64 and arm64 only, kernel 5.10 and newer. cilium/ebpf
+  documents kernel 4.4 and newer as working, with end-of-life releases
+  unsupported, and adds Windows on amd64 against the latest eBPF for Windows
+  release.
+- No `asm`-style path to write a program in Go.
+- Fewer kernels in CI than a project that has been testing for longer, though
+  the port is checked against libbpf itself on each one, through a C oracle
+  running the same fixtures (see [Kernel support](/reference/kernel-support/)).
+
+## Which to choose
+
+| If you want | Choose |
+|---|---|
+| Code generation built in, the widest kernel and platform range, and a pure-Go API of its own design | cilium/ebpf |
+| The C libbpf itself, with its exact behavior and its whole surface, and you can build with cgo | libbpfgo |
+| libbpf's API and behavior in a pure-Go build, with no cgo, no `unsafe` and no C library | gobpfgo |
+
+Where a tool only needs to load an object, attach it and read a map, all three
+do the job and the build is the deciding factor. Where the tool is a C loader
+being ported, or needs a libbpf behavior that only libbpf has, the API shape
+decides instead.
+
+## Sources
+
+- cilium/ebpf: https://github.com/cilium/ebpf, and its package
+  documentation at https://pkg.go.dev/github.com/cilium/ebpf.
+- libbpfgo: https://github.com/aquasecurity/libbpfgo.
+- gobpfgo: [Differences from libbpf](/reference/differences/) and the [API
+  reference](/reference/api/).
+
+## Where to go next
+
+- [Differences from libbpf](/reference/differences/): where gobpfgo behaves
+  differently from libbpf on purpose, and what its scope rules out.
+- [Kernel support](/reference/kernel-support/): the kernels gobpfgo is
+  tested on, and the oldest kernel for each feature.
+- [API reference](/reference/api/): the calls of both packages, by task.

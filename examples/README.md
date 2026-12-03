@@ -18,6 +18,7 @@ they are built and run before a page shows them.
 | [`step08-buffers`](tutorial/step08-buffers) | One record per open, through a ring buffer and a perf buffer. | [Buffers](https://gobpfgo.com/fundamentals/buffers/), [Streams](https://gobpfgo.com/guides/stream/) |
 | [`step09-production`](tutorial/step09-production) | A pinned map and link that outlive the process that made them. | [Production](https://gobpfgo.com/guides/production/) |
 | [`step10-typed`](tutorial/step10-typed) | Per-name, per-CPU and per-open data read through typed maps, a typed ring buffer and the state cache. | [Typed maps and buffers](https://gobpfgo.com/guides/typed/) |
+| [`step11-ringbuffer`](tutorial/step11-ringbuffer) | The minimal ring buffer tool: one record per open, read with [`bpf/stream`](https://github.com/gobpfgo/gobpfgo/tree/main/bpf/stream). | [A minimal ring buffer example](https://gobpfgo.com/guides/ring-buffer-example/) |
 
 ## What you need
 

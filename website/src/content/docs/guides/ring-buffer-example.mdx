@@ -1,0 +1,218 @@
+---
+title: A minimal ring buffer example
+description: The smallest complete ring buffer tool, a BPF program that reserves and submits one record per openat(2) call and a Go program that reads the records from the ring with bpf/stream, with the output of a real run.
+head:
+  - tag: title
+    content: "A minimal eBPF ring buffer example in Go | gobpfgo"
+  - tag: meta
+    attrs:
+      property: og:title
+      content: "A minimal eBPF ring buffer example in Go"
+---
+
+import { Code } from 'astro-expressive-code/components';
+import { FileTree, LinkCard, Steps } from '@astrojs/starlight/components';
+import bpfSource from '../../../../../examples/tutorial/step11-ringbuffer/open_ring.bpf.c?raw';
+import goSource from '../../../../../examples/tutorial/step11-ringbuffer/main.go?raw';
+
+{/*
+<!-- anchors-ok: bpf/stream | a package path, not a citation -->
+*/}
+
+This is the smallest complete ring buffer tool in the manual: a BPF program
+that sends one record per `openat(2)` call, and a Go program that reads those
+records from the ring. It is two files, about a hundred lines together, and
+it runs while Go reads, so it shows the one thing the state chapters cannot:
+the kernel writing events to Go as they happen.
+
+The kernel side of the ring is in [Buffers](/fundamentals/buffers/): how it
+stores records, its size limit, and how records are lost. The Go side has two
+shapes, and [Streams](/guides/stream/) covers both. This example uses
+`bpf/stream`, the channel-shaped one, because it is the least code.
+
+<FileTree>
+
+- examples/tutorial/step11-ringbuffer/
+  - open_ring.bpf.c the BPF program, a tracepoint on openat(2)
+  - main.go the Go program that reads the ring
+
+</FileTree>
+
+## The BPF program
+
+<Code code={bpfSource} lang="c" title="examples/tutorial/step11-ringbuffer/open_ring.bpf.c" />
+
+### The ring buffer map
+
+{/* anchors-ok: a sketch written for this page, not quoted from a file */}
+```c
+struct {
+	__uint(type, BPF_MAP_TYPE_RINGBUF);
+	__uint(max_entries, 64 * 1024);
+} events SEC(".maps");
+```
+
+A ring buffer is one buffer of `max_entries` bytes shared by every CPU, not
+one per CPU as a perf buffer is. The size must be a power of 2 and a multiple
+of the page size, and the loader rounds a declared size up to the next one.
+Since the loader creates the ring from this definition, `sizeof(struct
+event)` does not appear here: the size of a record is decided by each
+reservation, not by the map.
+
+### Reserve, fill, submit
+
+`bpf_ringbuf_reserve` asks for room for one record and returns a pointer into
+the ring, or NULL when the ring has no room. Room can run out, and the reason
+is always the same: Go is not reading fast enough, so the ring has wrapped
+around to a record the reader has not taken yet. The program drops that event
+and returns, which is what a well-behaved ring program does. There is no
+blocking and no queue to wait in.
+
+Every reservation must end in exactly one of `bpf_ringbuf_submit`, which
+makes the record visible to the reader, or `bpf_ringbuf_discard`, which gives
+the room back without sending anything. This program discards when it cannot
+read the file name, so a reservation never leaks.
+
+The record is filled between the two:
+
+{/* anchors-ok: a sketch written for this page, not quoted from a file */}
+```c
+e->pid = bpf_get_current_pid_tgid() >> 32;
+__builtin_memset(e->filename, 0, sizeof(e->filename));
+if (bpf_probe_read_user_str(e->filename, sizeof(e->filename), ctx->filename) < 0) {
+	bpf_ringbuf_discard(e, 0);
+	return 0;
+}
+```
+
+Two details are easy to miss. The reserved memory holds whatever the previous
+record left there, so the name is cleared before the copy; without that, a
+short name would reach Go with old bytes after its NUL. And the file name is
+a user-space pointer, so it is read with `bpf_probe_read_user_str`, the
+helper that copies strings from the process that made the call, as
+[Tracepoints](/fundamentals/tracepoints/) describes.
+
+### The record
+
+{/* anchors-ok: a sketch written for this page, not quoted from a file */}
+```c
+struct event {
+	__u32 pid;               // offset 0: the process ID, the TGID
+	char filename[NAME_LEN]; // offset 4, NUL-terminated
+};
+```
+
+The payload is 36 bytes with no padding, because both fields sit at a
+multiple of their size, and the `_Static_assert` next to the struct makes the
+compile fail if that stops being true. Go decodes it with `binary.Decode`
+into a struct with the same field order, so the two layouts stay in step.
+Nothing else crosses the boundary: this struct is what the Go side sees, and
+nothing more.
+
+## The Go program
+
+<Code
+	code={goSource}
+	lang="go"
+	title="examples/tutorial/step11-ringbuffer/main.go"
+/>
+
+The open, load and attach steps are the same three calls as in every other
+chapter, so the rest of this section is about the reading.
+
+### One stream over the ring
+
+{/* anchors-ok: a sketch written for this page, not quoted from a file */}
+```go
+events, err := bpfstream.NewRingBuffer(obj.Map("events"), nil)
+if err != nil {
+	return err
+}
+defer events.Close()
+```
+
+`NewRingBuffer` takes the map, starts a goroutine that polls it, and returns
+a stream whose `Events` channel carries a copy of each record. The copy is
+what makes the channel safe to keep: the bytes behind a record belong to the
+ring and are reused for the next one as soon as the poller moves on, which
+[Streams](/guides/stream/#the-callbacks) covers. A ring buffer with no room
+drops the record in the kernel; a stream whose channel is full drops it in Go
+and counts it in `DroppedByChannel`, so neither side can stall the other.
+
+`Close` stops the goroutine and closes the channel, and it must run before
+the object that owns the map. Deferred calls run in reverse order, so
+registering it after `defer obj.Close()` is what puts it first.
+
+### Reading the records
+
+The program waits for the record of the name it opens, and decodes it into a
+Go struct that mirrors the C one:
+
+{/* anchors-ok: a sketch written for this page, not quoted from a file */}
+```go
+var e event
+if _, err := binary.Decode(data, binary.NativeEndian, &e); err != nil {
+	return err
+}
+name, _, _ := bytes.Cut(e.Filename[:], []byte{0})
+```
+
+The ring holds records from every process on the machine, because the
+tracepoint fires for every `openat(2)` call, not only this program's. The
+example filters on the file name to pick out the open it made; a real tool
+would filter on the process, the path or the user, in the program or in Go.
+The name arrives NUL-terminated because `bpf_probe_read_user_str` ends it,
+and `bytes.Cut` at the first NUL turns the fixed array into a string.
+
+## Build and run
+
+<Steps>
+
+1. Build the BPF object from the `examples` directory, after `make deps`
+   once:
+
+   ```sh
+   cd examples
+   make
+   ```
+
+   `make` builds every tutorial program. To build only this one, run
+   `make tutorial/step11-ringbuffer/open_ring.bpf.o`.
+
+2. Run the Go program as root from the example's directory, where it finds
+   the object:
+
+   ```sh
+   cd tutorial/step11-ringbuffer
+   sudo env PATH="$PATH" go run .
+   ```
+
+</Steps>
+
+The output is one line, and the process ID changes from run to run:
+
+```text
+open: pid 1173041 /etc/hostname
+```
+
+## Where to go from here
+
+- **Decode into a Go type instead of at offsets.** [Typed maps and
+  buffers](/guides/typed/) builds a codec from struct tags, and
+  `typed.RingBuffer[T]` wraps this stream and hands out decoded values.
+- **Add a perf buffer.** A perf buffer sends the CPU with each record and
+  reports the records the kernel dropped. [The
+  example](/fundamentals/buffers/#the-perf-buffer) sends the same event
+  through both, side by side.
+- **Run it in production.** Records are dropped when the reader falls behind,
+  so a real tool watches `DroppedByChannel`, sizes the ring for its event
+  rate and closes its streams before its object.
+  [Production](/guides/production/) covers those lifetimes.
+
+## Next
+
+<LinkCard
+	title="Typed maps and buffers"
+	description="The packed codec and its struct tags, typed maps, per-CPU maps and typed ring and perf buffers, with a program that uses them all."
+	href="/guides/typed/"
+/>

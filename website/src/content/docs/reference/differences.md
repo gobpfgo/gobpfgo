@@ -76,3 +76,5 @@ fields of the wrong attach type are refused.
   for each feature, and the kernel configuration.
 - [The two layers](/guides/two-layers/): when to use the `bpf` layer
   and when the `libbpf` core.
+- [cilium/ebpf vs libbpfgo vs gobpfgo](/reference/comparison/): the three Go
+  eBPF libraries side by side, and when to choose each.

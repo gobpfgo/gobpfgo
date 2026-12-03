@@ -142,7 +142,8 @@ package, which runs the loop in a goroutine and sends a copy of each record
 on a channel. The [Streams](/guides/stream/) guide covers both: `Poll`,
 `Consume` and epoll, the callbacks and how long their data is valid, the
 stream package and wakeups. The example at the end of this page uses the
-callback readers.
+callback readers; [A minimal ring buffer example](/guides/ring-buffer-example/)
+is the same tool in its smallest form, read with the stream package.
 
 ## Sizes, limits and lost records
 
