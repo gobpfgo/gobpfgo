@@ -6,6 +6,8 @@
 
 <p align="center"><strong>libbpf, ported to pure Go.</strong><br>Load, attach and manage eBPF programs from Go, with no cgo, no <code>unsafe</code> and no C toolchain.</p>
 
+<p align="center"><a href="https://gobpfgo.com"><strong>The manual:</strong> https://gobpfgo.com</a></p>
+
 <p align="center">
   <a href="https://github.com/gobpfgo/gobpfgo/actions/workflows/ci.yml"><img src="https://github.com/gobpfgo/gobpfgo/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://pkg.go.dev/github.com/gobpfgo/gobpfgo"><img src="https://pkg.go.dev/badge/github.com/gobpfgo/gobpfgo.svg" alt="Go Reference"></a>

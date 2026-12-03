@@ -1,6 +1,13 @@
 ---
 title: Kernel support
 description: The kernels gobpfgo is tested on, the oldest kernel for each feature on amd64 and arm64, and the kernel configuration a tool needs.
+head:
+  - tag: title
+    content: "gobpfgo kernel support | gobpfgo"
+  - tag: meta
+    attrs:
+      property: og:title
+      content: "gobpfgo kernel support"
 ---
 
 gobpfgo supports Linux 5.10 and newer, on amd64 and arm64. This page is the

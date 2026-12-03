@@ -33,6 +33,12 @@ export default defineConfig({
 	},
 	integrations: [
 		starlight({
+			// Social preview: one image for every page, absolute URL.
+			head: [
+				{ tag: 'meta', attrs: { property: 'og:image', content: 'https://gobpfgo.com/og.png' } },
+				{ tag: 'meta', attrs: { property: 'og:image:width', content: '1200' } },
+				{ tag: 'meta', attrs: { property: 'og:image:height', content: '630' } },
+			],
 			title: 'gobpfgo',
 			description:
 				'A manual for writing eBPF tools in Go with gobpfgo, a pure-Go port of libbpf that loads, attaches and manages programs compiled from C.',
