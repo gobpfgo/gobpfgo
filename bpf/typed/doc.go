@@ -10,9 +10,10 @@
 // does. This package adds a codec that turns a Go type into those bytes and
 // back, typed views over a map, Map for the maps with one value per key and
 // PerCPUMap for the per-CPU maps, and typed ring and perf buffer streams.
-// Every map call still goes straight to the map; nothing is cached. Use the
-// bpf package directly for the raw bytes, for a call this package does not
-// wrap, or for a hot path that decodes only part of a value.
+// Every map call still goes straight to the map; the map views cache
+// nothing. Cached, below, is the opt-in state cache; the bpf package
+// remains the raw bytes, the call this package does not wrap, and the hot
+// path that decodes only part of a value.
 //
 // # Layout
 //

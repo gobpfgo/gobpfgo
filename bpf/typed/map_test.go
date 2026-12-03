@@ -7,6 +7,7 @@ package typed
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"net"
 	"reflect"
@@ -146,6 +147,34 @@ func TestMapLookupIntoKeepsValueOnError(t *testing.T) {
 	wantErrno(t, "LookupInto", m.LookupInto(flowKey{Addr: net.IP{1, 2, 3, 4}}, &v), unix.ENOENT)
 	if v != (flowValue{Proto: 17, Packets: 1}) {
 		t.Fatalf("LookupInto changed the value on an error: %+v", v)
+	}
+}
+
+// failingValue has a fixed 8-byte wire form whose decode always fails.
+type failingValue struct{ N uint64 }
+
+func (*failingValue) BPFSize() int { return 8 }
+
+func (v *failingValue) MarshalBPF(dst []byte) error {
+	binary.NativeEndian.PutUint64(dst, v.N)
+	return nil
+}
+
+func (*failingValue) UnmarshalBPF([]byte) error { return errors.New("decode refused") }
+
+func TestMapLookupIntoLeavesValueOnDecodeError(t *testing.T) {
+	fake := newFakeMap(libbpf.BPF_MAP_TYPE_HASH, 4, 8, 4)
+	m, err := NewMap[uint32, failingValue](fake)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake.put(native(uint32(1)), native(uint64(7)))
+	v := failingValue{N: 42}
+	if err := m.LookupInto(1, &v); err == nil {
+		t.Fatal("LookupInto with a failing decode succeeded")
+	}
+	if v.N != 42 {
+		t.Fatalf("LookupInto changed the value on a decode error: %+v", v)
 	}
 }
 

@@ -93,7 +93,11 @@ func NewMap[K, V any](m MapLike) (*Map[K, V], error) {
 // them, a *libbpf.Error or bpf.ErrClosed.
 func (m *Map[K, V]) Lookup(k K) (V, error) {
 	var v V
-	if err := m.LookupInto(k, &v); err != nil {
+	raw, err := m.lookupRaw(k)
+	if err != nil {
+		return v, err
+	}
+	if err := m.value.Unmarshal(raw, &v); err != nil {
 		var zero V
 		return zero, err
 	}
@@ -107,18 +111,35 @@ func (m *Map[K, V]) LookupInto(k K, v *V) error {
 	if err != nil {
 		return err
 	}
-	return m.value.Unmarshal(raw, v)
+	if err := m.value.check(len(raw), v); err != nil {
+		return err
+	}
+	var decoded V
+	if err := m.value.Unmarshal(raw, &decoded); err != nil {
+		return err
+	}
+	*v = decoded
+	return nil
 }
 
 // LookupVolatileInto reads the value stored for k and decodes only its
 // fields tagged volatile into *v, keeping the others. It refreshes the
-// changing part of a value read earlier with Lookup.
+// changing part of a value read earlier with Lookup. On an error *v is left
+// as it was.
 func (m *Map[K, V]) LookupVolatileInto(k K, v *V) error {
 	raw, err := m.lookupRaw(k)
 	if err != nil {
 		return err
 	}
-	return m.value.DecodeVolatile(raw, v)
+	if err := m.value.check(len(raw), v); err != nil {
+		return err
+	}
+	decoded := *v
+	if err := m.value.DecodeVolatile(raw, &decoded); err != nil {
+		return err
+	}
+	*v = decoded
+	return nil
 }
 
 // Update stores v for k. flags is libbpf.BPF_ANY, BPF_NOEXIST or BPF_EXIST,

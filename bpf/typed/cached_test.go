@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -559,5 +560,41 @@ func TestCachedRefreshPanicOpensGate(t *testing.T) {
 	fake.put(native(uint32(1)), native(uint64(2)))
 	if s, err := c.Refresh(1); err != nil || s.Value.N != 2 {
 		t.Fatalf("Refresh after the panic = %+v, %v; want 2", s, err)
+	}
+}
+
+// TestCachedGetAsyncPanicPublishesStale panics inside a background refresh.
+// The panic must not take the process down; the key keeps its last value,
+// marked stale with the panic in Err.
+func TestCachedGetAsyncPanicPublishesStale(t *testing.T) {
+	fake := newFakeMap(libbpf.BPF_MAP_TYPE_HASH, 4, 8, 4)
+	m, err := NewMap[uint32, poison](fake)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := NewCached(m, &CachedOpts{TTL: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock := &fakeClock{now: time.Unix(1000, 0)}
+	c.now = clock.Now
+
+	fake.put(native(uint32(1)), native(uint64(1)))
+	if _, err := c.Get(1); err != nil {
+		t.Fatal(err)
+	}
+	fake.put(native(uint32(1)), native(uint64(0xdead)))
+	clock.advance(time.Second)
+	if _, err := c.GetAsync(1); err != nil {
+		t.Fatalf("GetAsync = %v", err)
+	}
+	c.background.Wait()
+
+	s, err := c.Get(1)
+	if err != nil {
+		t.Fatalf("Get after the background panic = %v", err)
+	}
+	if s.Value.N != 1 || !s.Stale || s.Err == nil || !strings.Contains(s.Err.Error(), "panic") {
+		t.Fatalf("snapshot after the background panic = %+v, want the old value, Stale and a panic error", *s)
 	}
 }

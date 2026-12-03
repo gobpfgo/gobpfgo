@@ -10,7 +10,7 @@ import layers from '../../../assets/diagrams/layers.svg';
 import layerSource from '../../../../../examples/tutorial/step01/main.go?raw';
 import coreSource from '../../../../../examples/tutorial/step01/core/main.go?raw';
 
-gobpfgo has two packages, and every program can be written with either:
+gobpfgo has two base packages, and every program can be written with either:
 
 - **`libbpf`, the core**, is the port of libbpf's C API. Each C function has a
   Go function with the same name in Go form, so `bpf_object__load` is

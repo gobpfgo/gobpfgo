@@ -144,7 +144,9 @@ func (c *Cached[K, V]) Get(k K) (*cache.Snapshot[V], error) {
 // due key's gate starts the read in a new goroutine, which publishes the
 // result later, and every caller returns the current snapshot at once. A
 // cold miss still reads the map synchronously, since there is no snapshot
-// to return.
+// to return. A panic in a codec during the background read is published as
+// a stale snapshot with the panic in Err, so it cannot take the process
+// down.
 func (c *Cached[K, V]) GetAsync(k K) (*cache.Snapshot[V], error) {
 	e, ok := c.lru.Get(k)
 	if !ok {
@@ -152,7 +154,7 @@ func (c *Cached[K, V]) GetAsync(k K) (*cache.Snapshot[V], error) {
 	}
 	s := e.Load()
 	if c.due(s) && e.TryRefresh() {
-		c.background.Go(func() { _, _ = c.refresh(k, e, s) })
+		c.background.Go(func() { c.refreshAsync(k, e, s) })
 	}
 	return s, nil
 }
@@ -235,16 +237,40 @@ func (c *Cached[K, V]) load(k K) (*cache.Snapshot[V], error) {
 
 // refresh reads k from the map for e, whose gate the caller holds, and
 // publishes the result: the new value, or old's value marked stale with
-// the error.
+// the error. A panic in the read reaches the caller and opens the gate.
 func (c *Cached[K, V]) refresh(k K, e *cache.Entry[V], old *cache.Snapshot[V]) (*cache.Snapshot[V], error) {
-	// Every return publishes, which opens the gate. A read that panics,
-	// such as in a BPFCodec, must not leave the key unrefreshable.
 	defer func() {
 		if r := recover(); r != nil {
 			e.EndRefresh()
 			panic(r)
 		}
 	}()
+	return c.readRefresh(k, e, old)
+}
+
+// refreshAsync is refresh for GetAsync's goroutine. A panic in the read is
+// published as a stale snapshot with the panic in Err, so a background
+// refresh cannot take the process down; the gate is opened by Publish.
+func (c *Cached[K, V]) refreshAsync(k K, e *cache.Entry[V], old *cache.Snapshot[V]) {
+	defer func() {
+		if r := recover(); r != nil {
+			now := c.now()
+			e.Publish(&cache.Snapshot[V]{
+				Value:       old.Value,
+				LoadedAt:    old.LoadedAt,
+				AttemptedAt: now,
+				Stale:       true,
+				Err:         fmt.Errorf("typed: refresh panic: %v", r),
+			})
+		}
+	}()
+	_, _ = c.readRefresh(k, e, old)
+}
+
+// readRefresh reads k and publishes the new or stale snapshot. It does not
+// recover: refresh opens the gate and re-panics, refreshAsync publishes the
+// panic as a stale snapshot.
+func (c *Cached[K, V]) readRefresh(k K, e *cache.Entry[V], old *cache.Snapshot[V]) (*cache.Snapshot[V], error) {
 	now := c.now()
 	v, err := c.m.Lookup(k)
 	if err != nil {
