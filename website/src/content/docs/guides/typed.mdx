@@ -143,7 +143,44 @@ A union is the same: a `BPFSize` of the largest member, and a
 which catches a missing field or a wrong type. It does not see two fields in
 the wrong order, or a pad in the wrong place, that keep the total. Print
 `Codec.Fields` next to the C struct's offsets when a value decodes wrongly.
-A check of the offsets against the map's BTF is deferred.
+A BTF layout check is a possible future helper; this version does not do
+one.
+
+## Writing a type from a C struct
+
+The codec does not read BTF; you write the Go type that matches the C
+struct. The steps:
+
+1. Copy the fields in declaration order. Use a sized Go integer for every C
+   integer, a named Go type for an enum, `[N]T` for an array, and a Go
+   struct for a nested struct. Add the C compiler's padding as a blank
+   `_ [N]byte` field.
+2. Tag what is not a plain fixed-size Go type: `net.IP` with `type=ip4` or
+   `type=ip6`, `net.HardwareAddr` with `type=mac` (`size=8` for eight
+   bytes), `string` with `type=string,size=N`, `[]byte` with
+   `type=bytes,size=N`, and `time.Time` with `type=time`. Put
+   `endian=be` on every integer the C side stores in network order, and
+   `volatile` on every field the program changes after creation.
+3. For a union, a bitfield, a float or a family-dependent address, write a
+   `BPFCodec` type (`BPFSize`, `MarshalBPF`, `UnmarshalBPF`) or keep the raw
+   bytes and expose accessors. A field codec cannot see a sibling field.
+4. Build the codec and compare `Codec.Fields()` with the C struct's offsets
+   and sizes. `NewMap` checks the total key and value sizes against the map;
+   it does not check the order or the padding.
+
+The `type=` value is a wire codec, not a BTF type: `net.IP` and
+`net.HardwareAddr` are standard Go types, and anything the built-in codecs
+do not cover is a Go type with `BPFCodec`.
+
+{/* anchors-ok: a sketch written for this page, not quoted from a file */}
+```go
+// struct flow_key { __u8 saddr[4]; __u16 sport; __u16 dport; };
+type FlowKey struct {
+	Saddr net.IP `bpf:"type=ip4"`
+	Sport uint16 `bpf:"endian=be"`
+	Dport uint16 `bpf:"endian=be"`
+}
+```
 
 ## Typed maps
 
