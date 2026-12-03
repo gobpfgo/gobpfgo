@@ -1,0 +1,154 @@
+---
+title: Choosing an API
+description: The five Go packages of gobpfgo, from the libbpf port to typed maps and a state cache, what each adds over the one below it, and which one fits a job.
+---
+
+import { LinkCard } from '@astrojs/starlight/components';
+
+gobpfgo is built in layers. Each package uses the ones below it and hides
+none of them, so a program can use the layer that fits each job and drop to
+a lower one where it needs to:
+
+| Package | What it is | Keys, values and records |
+|---|---|---|
+| [`libbpf`](https://github.com/gobpfgo/gobpfgo/tree/main/libbpf) | The port of libbpf's C API: free functions over opaque handles, with libbpf's names, behavior and errnos. | `[]byte` |
+| [`bpf`](https://github.com/gobpfgo/gobpfgo/tree/main/bpf) | The thin object layer: `Object`, `Program`, `Map`, `Link` and the buffer readers, with methods and explicit lifetimes. Each method forwards one core call. | `[]byte` |
+| [`bpf/stream`](https://github.com/gobpfgo/gobpfgo/tree/main/bpf/stream) | Ring and perf buffers read into a bounded channel by a goroutine. | `[]byte` |
+| [`bpf/typed`](https://github.com/gobpfgo/gobpfgo/tree/main/bpf/typed) | Typed maps, per-CPU maps and typed buffer channels over a packed codec, and `Cached`, a state cache in front of a typed map. | Go types |
+| [`bpf/cache`](https://github.com/gobpfgo/gobpfgo/tree/main/bpf/cache) | A generic LRU and a copy-on-write snapshot cell. It knows nothing about BPF. | any |
+
+`bpf/typed` imports `bpf`, `bpf/stream` and `bpf/cache`; `bpf/cache` imports
+none of them. The `libbpf` and `bpf` packages are the same with or without
+the three above them.
+
+## libbpf: the port
+
+The core is libbpf in Go form. Each C function has a Go function of the same
+name in CamelCase, so `bpf_map__lookup_elem` is `BpfMapLookupElem`, with the
+same arguments, behavior and errnos. Keys and values are byte slices that you
+encode yourself:
+
+{/* anchors-ok: a sketch written for this page, not quoted from a file */}
+```go
+obj, err := libbpf.BpfObjectOpenFile("kprobe.bpf.o", nil)
+if err != nil {
+	return err
+}
+defer libbpf.BpfObjectClose(obj)
+if err := libbpf.BpfObjectLoad(obj); err != nil {
+	return err
+}
+counts := libbpf.BpfObjectFindMapByName(obj, "counts")
+
+key := make([]byte, 4)   // __u32 0
+value := make([]byte, 8) // __u64
+if err := libbpf.BpfMapLookupElem(counts, key, value, 0); err != nil {
+	return err
+}
+fmt.Println(binary.NativeEndian.Uint64(value))
+```
+
+Use it to port a C loader line by line, to compare behavior with libbpf, or
+for a call no layer above forwards. Its godoc is the full contract of each
+call: `go doc github.com/gobpfgo/gobpfgo/libbpf`, or the [API
+reference](/reference/api/).
+
+## bpf: the object layer
+
+The layer wraps the same handles in Go types. The program is the same shape,
+with methods in place of free functions, and the bytes are still yours:
+
+{/* anchors-ok: a sketch written for this page, not quoted from a file */}
+```go
+obj, err := bpf.OpenFile("kprobe.bpf.o", nil)
+if err != nil {
+	return err
+}
+defer obj.Close()
+if err := obj.Load(); err != nil {
+	return err
+}
+counts := obj.Map("counts")
+
+key := make([]byte, counts.KeySize())
+value := make([]byte, counts.ValueSize())
+if err := counts.Lookup(key, value, 0); err != nil {
+	return err
+}
+fmt.Println(binary.NativeEndian.Uint64(value))
+```
+
+The layer adds names, a closed check that returns `bpf.ErrClosed`, and
+nothing else: no locking, no goroutines, no hidden state. [The two
+layers](/guide/two-layers/) shows a whole program on both and lists the
+calls side by side. Every package above takes its maps from here, as a
+`*bpf.Map`.
+
+## bpf/stream: raw event channels
+
+The `bpf` ring and perf readers call a function for each record and leave
+the poll loop to you. `bpf/stream` runs that loop in a goroutine and sends a
+copy of each record on a bounded channel, `[]byte` for a ring and the CPU
+with the bytes for a perf buffer. When the channel is full it drops the new
+record and counts it, rather than stalling the poller. One stream reads one
+map. [The stream package](/guide/buffers/#the-stream-package) section of the
+buffers chapter covers it.
+
+## bpf/typed: Go types
+
+`bpf/typed` turns Go types into the bytes of a key, value or record and
+back, with a packed codec that writes struct fields in declaration order.
+`typed.Map` and `typed.PerCPUMap` are views of a `*bpf.Map` that check the
+type sizes against the map once and then call the map directly on every
+access; nothing is cached. `typed.RingBuffer` and `typed.PerfBuffer` wrap a
+`bpf/stream` stream and decode each record on a second goroutine:
+
+{/* anchors-ok: a sketch written for this page, not quoted from a file */}
+```go
+counts, err := typed.NewMap[uint32, uint64](obj.Map("counts"))
+if err != nil {
+	return err // a *typed.LayoutError when the sizes differ
+}
+n, err := counts.Lookup(0)
+```
+
+[Typed maps and buffers](/guide/typed/) covers the codec, its struct tags and
+each type.
+
+## bpf/cache and typed.Cached: state
+
+Reading a map is a system call. A tool that looks up per-process or
+per-connection state for every event pays one per event, for state that
+changes far less often. `typed.Cached` puts an LRU in front of a typed map:
+`Get` returns a snapshot of a key's value from the cache, reads the map on a
+miss, and with a TTL refreshes the key once per interval. The cache is
+best-effort, not a mirror of the map. `bpf/cache` holds its two parts, which
+know nothing about BPF and can be composed differently. [State
+cache](/guide/state-cache/) covers both.
+
+## Which one to use
+
+| You need | Use | Because |
+|---|---|---|
+| Every event, in order | `typed.RingBuffer`, or `stream.RingBuffer` for raw bytes | One ring for all CPUs, read in reservation order; the channel drops rather than stalls. |
+| Events with the CPU that wrote them | `typed.PerfBuffer`, or `stream.PerfBuffer` | One ring per CPU, the CPU on each event and the kernel's lost count. |
+| Each record in place, without a copy | `bpf.RingBuffer` or `bpf.PerfBuffer` | The callback sees the ring's own bytes; you run the poll loop. |
+| A counter per CPU | `typed.PerCPUMap` | One value per possible CPU, unpacked from the kernel's 8-byte stride. |
+| Current state, read fresh each time | `typed.Map` | One map call per access, typed. |
+| Current state, read often, changing rarely | `typed.Cached` | Served from the cache, refreshed per TTL, stale values marked. |
+| A cache policy of your own | [`bpf/cache`](https://github.com/gobpfgo/gobpfgo/tree/main/bpf/cache) with `typed.Map` or `bpf.Map` | The LRU and the snapshot cell without the policy. |
+| A layout the codec cannot express | `typed.BPFCodec`, or `bpf.Map` and [`encoding/binary`](https://pkg.go.dev/encoding/binary) | Unions, bitfields and floats encode themselves. |
+| libbpf's exact API and behavior | `libbpf` | The 1:1 port, for C loaders and parity work. |
+
+The packages mix: open and load with `bpf`, read events with `typed`, and
+call a `libbpf` function the layer does not forward. Ownership stays where
+it is: the `Object` owns its maps, a stream or typed buffer is closed by its
+caller before the `Object`, and a typed map view or a cache needs no `Close`.
+
+## Next
+
+<LinkCard
+	title="Typed maps and buffers"
+	description="The packed codec and its struct tags, typed maps, per-CPU maps and typed ring and perf buffers, with a program that uses them all."
+	href="/guide/typed/"
+/>

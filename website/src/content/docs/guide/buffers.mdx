@@ -248,6 +248,10 @@ epoll set over several ring maps. `Close` stops the goroutine, closes the
 events channel and releases the reader; it is idempotent. `Err` returns the
 poll error that stopped the stream, or nil after `Close`.
 
+The channels carry bytes. The [typed buffers](/guide/typed/#typed-buffers)
+of [`bpf/typed`](https://github.com/gobpfgo/gobpfgo/tree/main/bpf/typed) wrap a stream and decode each record into a Go struct on a
+second goroutine, with the same drop counts.
+
 ### Wakeups
 
 A **wakeup** is the kernel telling the reader, through epoll, that a ring has
@@ -543,11 +547,11 @@ the CPU change from run to run.
 
 ## Next
 
-The last chapter turns to running a tool: privileges, errors, lifetimes,
-pinning and testing.
+The next chapters move up from bytes: which package fits which job, typed
+maps and buffers, and a cache for map state.
 
 <LinkCard
-	title="Production"
-	description="Run a tool for real: capabilities, verifier logs and errors, destruction order, pinning across processes, feature probes, testing and performance."
-	href="/guide/production/"
+	title="Choosing an API"
+	description="The five Go packages of gobpfgo, from the libbpf port to typed maps and a state cache, and which one fits a job."
+	href="/guide/choosing-an-api/"
 />

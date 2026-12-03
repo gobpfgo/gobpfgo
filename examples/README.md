@@ -17,6 +17,7 @@ they are built and run before a page shows them.
 | [`step07-core`](tutorial/step07-core) | Opens per user ID, read through CO-RE. | [CO-RE and BTF](https://gobpfgo.com/guide/core-and-btf/) |
 | [`step08-buffers`](tutorial/step08-buffers) | One record per open, through a ring buffer and a perf buffer. | [Buffers](https://gobpfgo.com/guide/buffers/) |
 | [`step09-production`](tutorial/step09-production) | A pinned map and link that outlive the process that made them. | [Production](https://gobpfgo.com/guide/production/) |
+| [`step10-typed`](tutorial/step10-typed) | Per-name, per-CPU and per-open data read through typed maps, a typed ring buffer and the state cache. | [Typed maps and buffers](https://gobpfgo.com/guide/typed/) |
 
 ## What you need
 

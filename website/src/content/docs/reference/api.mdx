@@ -25,6 +25,17 @@ them directly; the layer does not give out the core handle inside its types,
 so an object opened with one package stays with that package. [The two
 layers](/guide/two-layers/) shows the same program on both.
 
+**Above the layer.** Three Go-only packages build on the layer and leave it
+unchanged; this page's task index covers the two packages above, and each of
+these has its chapter. [Choosing an API](/guide/choosing-an-api/) compares
+all five.
+
+| Package | What it is | Chapter |
+|---|---|---|
+| [`bpf/stream`](https://github.com/gobpfgo/gobpfgo/tree/main/bpf/stream) | Ring and perf buffers read into a bounded `[]byte` channel by a goroutine. | [Buffers](/guide/buffers/#the-stream-package) |
+| [`bpf/typed`](https://github.com/gobpfgo/gobpfgo/tree/main/bpf/typed) | A packed codec with struct tags, typed maps and per-CPU maps, typed buffer channels, and `Cached`, a state cache in front of a typed map. | [Typed maps and buffers](/guide/typed/), [State cache](/guide/state-cache/) |
+| [`bpf/cache`](https://github.com/gobpfgo/gobpfgo/tree/main/bpf/cache) | A generic LRU and a copy-on-write snapshot cell, with no BPF dependency. | [State cache](/guide/state-cache/#bpfcache-the-parts) |
+
 **The supported surface.** The core exports libbpf's object API, the
 `bpf_object__`, `bpf_program__`, `bpf_map__`, `bpf_link__` and `btf__` calls
 with the buffer, linker, probe and print calls this page lists, plus four of
@@ -49,6 +60,8 @@ go doc github.com/gobpfgo/gobpfgo/bpf
 go doc github.com/gobpfgo/gobpfgo/bpf Program.AttachKprobe
 go doc github.com/gobpfgo/gobpfgo/libbpf BpfObjectOpenOpts
 go doc -all github.com/gobpfgo/gobpfgo/libbpf
+go doc github.com/gobpfgo/gobpfgo/bpf/typed
+go doc github.com/gobpfgo/gobpfgo/bpf/cache
 ```
 
 Most layer methods end their godoc with the core function they forward to,

@@ -1,0 +1,313 @@
+---
+title: State cache
+description: Serve BPF map state from a Go LRU with typed.Cached, with TTL refresh, stale snapshots and ENOENT handling, and build another cache policy from the bpf/cache LRU and snapshot cell.
+---
+
+import { LinkCard } from '@astrojs/starlight/components';
+
+Many tools look up state for every event: the container of a PID, the
+policy of a cgroup, the metadata of a connection. When that state lives in a
+BPF map, each lookup is a `bpf()` system call, 732 ns in the project's
+benchmark on a 6.18 host, for a value that changes far less often than it
+is read. A **state cache**
+keeps the last value read in Go and serves it until it is due for a refresh.
+
+gobpfgo splits this in two. [`bpf/cache`](https://github.com/gobpfgo/gobpfgo/tree/main/bpf/cache) holds the parts, a generic LRU and a
+copy-on-write snapshot cell, and knows nothing about BPF. `typed.Cached`
+composes them with a [typed map](/guide/typed/#typed-maps) into a
+read-through cache with an optional TTL.
+
+## A cache, not a mirror
+
+The cache never learns what happens to the map. A BPF program deletes a
+key, the kernel evicts an element of an LRU hash, another process updates a
+value: the cache keeps what it read. And the cache evicts its own least
+recently used key when it is full, without touching the map. The two evict
+independently, so:
+
+- **A hit can be stale.** The snapshot says when it was read, in
+  `LoadedAt`; how old a value may be is the TTL you choose.
+- **A cached key may be gone from the map.** A refresh then gets `ENOENT`.
+  The cache keeps the last value, marks it stale and hands the decision to
+  you: serve it, delete the key, or log it.
+- **A key in the map may not be cached.** `Keys` walks the map;
+  `CachedKeys` lists the cache.
+
+Use the cache for state you can read a little late. Read the map with
+`Lookup` when you cannot.
+
+## typed.Cached
+
+`typed.NewCached(m, opts)` puts an empty LRU in front of a `*typed.Map`. The
+key type must be comparable, so a key with a `net.IP` or `[]byte` field
+cannot be cached; use an array, such as `[4]byte` or `[16]byte`, there.
+
+{/* anchors-ok: a sketch written for this page, not quoted from a file */}
+```go
+type procKey struct {
+	PID uint32
+}
+
+type procInfo struct {
+	Comm   string `bpf:"type=string,size=16"`
+	Cgroup uint64
+	Opens  uint64 `bpf:"volatile"`
+}
+
+procs, err := typed.NewMap[procKey, procInfo](obj.Map("procs"))
+if err != nil {
+	return err
+}
+cached, err := typed.NewCached(procs, &typed.CachedOpts{
+	MaxEntries: 4096,
+	TTL:        time.Second,
+})
+if err != nil {
+	return err
+}
+```
+
+| Option | Zero value | Meaning |
+|---|---|---|
+| `MaxEntries` | the map's `MaxEntries`, or 1024 | The keys the LRU holds before it evicts the least recently used. Negative fails. |
+| `TTL` | no automatic refresh | How long a snapshot is served before `Get` reads the map again, counted from the last attempt. Negative fails. |
+
+### Get and the snapshot
+
+`Get(k)` returns a `*cache.Snapshot[V]`:
+
+| Field | Meaning |
+|---|---|
+| `Value` | The last value read successfully. |
+| `LoadedAt` | When `Value` was read. |
+| `AttemptedAt` | When the last read, successful or not, started. The TTL counts from it. |
+| `Stale` | The last refresh failed; `Value` is older than `AttemptedAt`. |
+| `Err` | That refresh's error, nil after a good one. |
+
+A snapshot is shared by every caller that gets it and is never modified;
+a refresh publishes a new one. Keep the pointer as long as you like, and do
+not write to it.
+
+What `Get` does depends on the key:
+
+- **Not cached: a cold miss.** It reads the map, caches a new snapshot and
+  returns it. If the read fails it returns the error and a nil snapshot and
+  caches nothing: a missing key is read again on the next `Get`. Two
+  goroutines that miss the same key at once may both read it; the last
+  snapshot stays.
+- **Cached, and TTL zero or not yet passed.** It returns the cached
+  snapshot without a system call.
+- **Cached, and the TTL has passed since `AttemptedAt`.** One caller wins
+  the key's refresh gate, reads the map, publishes the new snapshot and
+  returns it. Callers that arrive during that read get the current
+  snapshot at once.
+
+With a one-second TTL, a key read at t=0 is served from the cache until
+t=1s, read again by the first `Get` at or after t=1s, and served from that
+read for another second.
+
+### Stale values and ENOENT
+
+A refresh that fails keeps the old `Value` and `LoadedAt`, sets
+`AttemptedAt` to the attempt, `Stale` to true and `Err` to the error, and
+publishes that. The `Get` that made the attempt also returns the error;
+later callers get the stale snapshot with no error until the next attempt,
+one TTL later. A key that comes back clears `Stale` on the next good read.
+
+`ENOENT` is the common failure: the program, or the kernel's LRU, removed
+the key. What it means is yours to decide:
+
+{/* anchors-ok: a sketch written for this page, not quoted from a file */}
+```go
+snap, err := cached.Get(procKey{PID: pid})
+switch {
+case snap == nil:
+	// A cold miss that failed: nothing is known about the key.
+	return err
+case snap.Stale && errors.Is(snap.Err, unix.ENOENT):
+	// The process is gone from the map. Use its last-known metadata for
+	// this event, and drop it so the next event reads the map again.
+	_ = cached.Delete(procKey{PID: pid}, 0)
+case snap.Stale:
+	// Another failure, such as EPERM or a closed object: log it and
+	// serve the last value, which is snap.LoadedAt old.
+	log.Printf("pid %d: refresh failed: %v", pid, snap.Err)
+}
+use(snap.Value)
+```
+
+### GetAsync and Refresh
+
+`GetAsync(k)` is `Get` that never waits for a refresh. When a key is due,
+the winner of the gate starts the read in a new goroutine and every caller
+returns the current snapshot at once; the new one is published when the
+read finishes. An event loop that must not block on a system call uses it.
+A cold miss still reads synchronously, since there is nothing to return.
+
+`Refresh(k)` reads the map now, whatever the TTL, and returns the new
+snapshot. If another refresh of the key is running, it returns the current
+snapshot without waiting.
+
+`Get`, `GetAsync` and `Refresh` share one gate per key, so at most one
+refresh of a key runs at a time.
+
+### Writes and fresh reads
+
+`Update` and `Delete` write the map first and then drop the key from the
+cache, so the next `Get` reads back what the map holds. A failed write
+leaves the cache alone, except `Delete`'s `ENOENT`, which drops the key
+too, since the map does not have it either way. A cold read that started
+before an `Update`, `Delete` or `Purge` does not cache what it read, so it
+cannot put an old value back.
+
+`Lookup` and `LookupInto` read the map directly and do not touch the cache.
+`Keys` walks the map, `CachedKeys` lists the cache, most recently used
+first, and `Purge` empties the cache.
+
+### Concurrency
+
+`Cached` is safe for concurrent use, and its locks are short:
+
+- The LRU has one mutex, held for the list and index operations of one
+  call. It is never held across a map call.
+- Each cached key is a `cache.Entry`, a read-copy-update cell. Reading it is
+  one atomic pointer load, so a reader never blocks, not even while the
+  key is being refreshed.
+- The refresh gate is an atomic compare-and-swap, not a lock: a caller that
+  loses it does not wait.
+
+`GetAsync`'s refreshes call the map from their own goroutines. The element
+calls of a loaded `bpf.Map` only read its state, so that is safe while the
+object is open; a refresh that runs after `obj.Close` publishes a stale
+snapshot with `bpf.ErrClosed`. `Cached` needs no `Close`.
+
+## bpf/cache: the parts
+
+`typed.Cached` is one policy: read-through, one TTL, refresh on demand. A
+tool that wants another, such as a background refresher or a cache over
+`bpf.Map` bytes, builds it from the two parts in `bpf/cache`.
+
+### Cache: the LRU
+
+`cache.New[K, V](maxEntries)` returns a fixed-size LRU, safe for concurrent
+use. `Get` and `Add` mark a key as the most recently used; `Add` replaces a
+cached value or, when the cache is full, evicts the least recently used key.
+`Delete`, `Keys`, `Len` and `Purge` complete it. It has no TTL and no
+loader, and calls no code of yours, so its lock is never held across a slow
+call:
+
+{/* anchors-ok: a sketch written for this page, not quoted from a file */}
+```go
+lru, err := cache.New[string, int](2)
+if err != nil {
+	return err
+}
+lru.Add("a", 1)
+lru.Add("b", 2)
+lru.Get("a")            // a is now the most recently used
+lru.Add("c", 3)         // evicts b
+fmt.Println(lru.Keys()) // [c a]
+```
+
+### Entry and Snapshot: the snapshot cell
+
+`cache.Entry[V]` holds the current `*cache.Snapshot[V]` of one key and a
+refresh gate:
+
+- **`Load`** returns the current snapshot. It never blocks.
+- **`TryRefresh`** claims the gate. It returns true for one caller at a
+  time, which must then call `Publish` or `EndRefresh`.
+- **`Publish(s)`** stores a new snapshot and opens the gate.
+- **`EndRefresh`** opens the gate without publishing. It is idempotent and
+  safe after `Publish`, so a writer can defer it.
+
+This is read-copy-update: readers keep whatever snapshot they loaded,
+the one writer reads the map without holding any lock, builds a new
+snapshot and swaps it in, and readers that load afterwards see the new one.
+
+### A background refresher
+
+This cache refreshes every cached key from a ticker, so `Get` never reads
+the map for a cached key, and removes the keys the map no longer has:
+
+{/* anchors-ok: a sketch written for this page, not quoted from a file */}
+```go
+// procCache serves procInfo from an LRU that a goroutine refreshes.
+type procCache struct {
+	m   *typed.Map[procKey, procInfo]
+	lru *cache.Cache[procKey, *cache.Entry[procInfo]]
+}
+
+func newProcCache(m *typed.Map[procKey, procInfo], size int) (*procCache, error) {
+	lru, err := cache.New[procKey, *cache.Entry[procInfo]](size)
+	if err != nil {
+		return nil, err
+	}
+	return &procCache{m: m, lru: lru}, nil
+}
+
+// Get serves a cached key and reads the map for a new one.
+func (c *procCache) Get(k procKey) (procInfo, error) {
+	if e, ok := c.lru.Get(k); ok {
+		return e.Load().Value, nil
+	}
+	v, err := c.m.Lookup(k)
+	if err != nil {
+		return procInfo{}, err
+	}
+	now := time.Now()
+	c.lru.Add(k, cache.NewEntry(&cache.Snapshot[procInfo]{Value: v, LoadedAt: now, AttemptedAt: now}))
+	return v, nil
+}
+
+// run refreshes every cached key once per interval until ctx ends.
+func (c *procCache) run(ctx context.Context, interval time.Duration) {
+	tick := time.NewTicker(interval)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			for _, k := range c.lru.Keys() {
+				c.refresh(k)
+			}
+		}
+	}
+}
+
+// refresh reads one key; a key the map lost leaves the cache.
+func (c *procCache) refresh(k procKey) {
+	e, ok := c.lru.Get(k)
+	if !ok || !e.TryRefresh() {
+		return
+	}
+	defer e.EndRefresh()
+
+	old := e.Load()
+	now := time.Now()
+	v, err := c.m.Lookup(k)
+	switch {
+	case errors.Is(err, unix.ENOENT):
+		c.lru.Delete(k)
+	case err != nil:
+		e.Publish(&cache.Snapshot[procInfo]{Value: old.Value, LoadedAt: old.LoadedAt, AttemptedAt: now, Stale: true, Err: err})
+	default:
+		e.Publish(&cache.Snapshot[procInfo]{Value: v, LoadedAt: now, AttemptedAt: now})
+	}
+}
+```
+
+The ticker's walk reads `Keys` once and refreshes each key outside the
+LRU's lock. A `Get` that runs during a refresh gets the previous snapshot's
+value; one that runs after gets the new one. The gate makes a second
+refresher, or a `Refresh` call added later, skip a key that is already
+being read.
+
+## Next
+
+<LinkCard
+	title="Production"
+	description="Run a tool for real: capabilities, verifier logs and errors, destruction order, pinning across processes, feature probes, testing and performance."
+	href="/guide/production/"
+/>
