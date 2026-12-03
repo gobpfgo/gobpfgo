@@ -1,6 +1,13 @@
 ---
 title: Differences from libbpf
 description: Where gobpfgo behaves differently from libbpf on purpose, the libbpf features it does not support, and what its no-cgo and no-unsafe scope rules out.
+head:
+  - tag: title
+    content: "gobpfgo vs libbpf | gobpfgo"
+  - tag: meta
+    attrs:
+      property: og:title
+      content: "gobpfgo vs libbpf"
 ---
 
 gobpfgo follows libbpf 1.9 development at the pinned

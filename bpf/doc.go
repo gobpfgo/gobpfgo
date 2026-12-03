@@ -3,6 +3,8 @@
 
 // Package bpf is the thin object layer over libbpf.
 //
+// The manual is at https://gobpfgo.com.
+//
 // The core libbpf package is the 1:1 port, with free functions over opaque
 // types. This package wraps the same objects in types with methods: Object,
 // Program, Map and Link, and the three buffer readers RingBuffer, PerfBuffer
