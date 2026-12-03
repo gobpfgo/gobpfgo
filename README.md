@@ -80,6 +80,7 @@ Loading and attaching need root, or `CAP_BPF` and `CAP_PERFMON`. Errors are `*li
 ## What you get
 
 - Object open, load and close; ELF and BTF parsing; CO-RE relocations; BTF-defined maps, global data, `.kconfig`, `.ksyms`, per-CPU and arena data; struct_ops maps.
+- Go packages above the layer: buffer event channels, typed maps, per-CPU maps and buffer records over a packed codec with struct tags, and a read-through state cache for map values.
 - Ring, user ring and perf buffers, USDT, and attaches for kprobe and ksyscall, uprobe, their multi and session forms, tracepoint, raw tracepoint, fentry, fexit, LSM, iter, freplace, tracing multi, cgroup, network namespace, XDP, sockmap, tcx, netkit and netfilter, with link pinning and automatic attach from the section name.
 - The static linker with exact BTF output, BTF dedup, and BTF type and typed-data dumps.
 - Feature probes and BTF sanitization, so one object loads on older kernels as it does with libbpf.
@@ -128,11 +129,12 @@ A ratio is Go time divided by C time, so 1.00 is equal and above 1 is slower. Th
 - [Kernel, feature and architecture support](docs/kernel-support.md)
 - [Differences from libbpf](docs/differences.md)
 - [Changelog](CHANGELOG.md) and [release policy](RELEASING.md)
-- The package reference is in the godocs: `go doc github.com/gobpfgo/gobpfgo/bpf`, `go doc github.com/gobpfgo/gobpfgo/bpf/stream` and `go doc github.com/gobpfgo/gobpfgo/libbpf`.
+- [Choosing an API](https://gobpfgo.com/guide/choosing-an-api/): the five packages, from the `libbpf` port to typed maps and the state cache, and which one fits a job; then [Typed maps and buffers](https://gobpfgo.com/guide/typed/) and [State cache](https://gobpfgo.com/guide/state-cache/).
+- The package reference is in the godocs: `go doc github.com/gobpfgo/gobpfgo/bpf`, `go doc github.com/gobpfgo/gobpfgo/bpf/stream`, `go doc github.com/gobpfgo/gobpfgo/bpf/typed`, `go doc github.com/gobpfgo/gobpfgo/bpf/cache` and `go doc github.com/gobpfgo/gobpfgo/libbpf`.
 
 ## Layout and build
 
-`libbpf/` is the core package, 1:1 with libbpf; `bpf/` is the thin object layer; `bpf/stream/` reads ring and perf buffers into channels; `internal/` holds the UAPI layouts, the ELF and BTF readers, mmap and USDT support; `oracle/` is the C harness for the parity tests, never part of `go build`; `bench/` holds the C and Go benchmarks.
+`libbpf/` is the core package, 1:1 with libbpf; `bpf/` is the thin object layer; `bpf/stream/` reads ring and perf buffers into channels; `bpf/typed/` reads and writes maps and buffer records as Go types and caches map state; `bpf/cache/` holds the generic LRU and snapshot cell the cache uses; `internal/` holds the UAPI layouts, the ELF and BTF readers, mmap and USDT support; `oracle/` is the C harness for the parity tests, never part of `go build`; `bench/` holds the C and Go benchmarks.
 
 ```
 CGO_ENABLED=0 go build ./...

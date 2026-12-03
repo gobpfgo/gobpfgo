@@ -6,7 +6,7 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html). While the
 major version is 0, a minor release may change the public API; patch releases
 are fixes only.
 
-<!-- anchors-ok: bpf/stream | a package path, not a citation -->
+<!-- anchors-ok: bpf/stream bpf/typed bpf/cache | package paths, not citations -->
 
 ## [Unreleased]
 
@@ -16,6 +16,19 @@ are fixes only.
   bounded channel from a poller goroutine. `DroppedByChannel` counts the
   records the stream drops, `PerfBuffer.Lost` the records the kernel reports
   lost, and `Err` the poll error that stops the stream.
+- `bpf/typed`: a packed, positional reflection codec for Go types, with a
+  `bpf` struct tag for C names, IPv4 and IPv6 addresses, MAC addresses,
+  fixed strings and byte arrays, times, durations, byte order and volatile
+  fields, explicit `_ [N]byte` padding and a `BPFCodec` escape hatch.
+  `Map[K,V]` and `PerCPUMap[K,V]` check the codec sizes against the map and
+  return the map's errors unchanged; `RingBuffer[T]` and `PerfBuffer[T]`
+  decode `bpf/stream` records into typed channels with `DecodeErrors`; and
+  `Cached[K,V]` serves map state from an LRU with an optional TTL, stale
+  snapshots on a failed refresh, and invalidation on `Update` and `Delete`.
+- `bpf/cache`: a generic LRU and the `Snapshot`/`Entry` copy-on-write cell,
+  with no BPF dependency.
+- The manual's Choosing an API, Typed maps and buffers and State cache
+  chapters, and the `step10-typed` example.
 
 ## [0.1.0] - 2026-12-01
 

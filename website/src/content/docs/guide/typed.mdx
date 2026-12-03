@@ -1,0 +1,363 @@
+---
+title: Typed maps and buffers
+description: The bpf/typed package, a packed codec with struct tags that turns Go types into map keys, values and buffer records, typed maps and per-CPU maps, and typed ring and perf buffer channels, with a program that uses them all.
+---
+
+import { Code } from 'astro-expressive-code/components';
+import { FileTree, LinkCard, Steps } from '@astrojs/starlight/components';
+import bpfSource from '../../../../../examples/tutorial/step10-typed/open_typed.bpf.c?raw';
+import goSource from '../../../../../examples/tutorial/step10-typed/main.go?raw';
+
+Every chapter so far encoded keys and values by hand: a `[]byte` of the
+key size, `binary.NativeEndian` for the integers, `bytes.Cut` for the
+strings. [`github.com/gobpfgo/gobpfgo/bpf/typed`](https://github.com/gobpfgo/gobpfgo/tree/main/bpf/typed) does that from a Go type. A
+**codec** turns a Go value into the bytes of a key, value or record and
+back; **`Map`** and **`PerCPUMap`** are views of a `*bpf.Map` with typed
+keys and values; **`RingBuffer`** and **`PerfBuffer`** are channels of
+decoded records. Each still makes the same map call as the layer; the
+package adds the encoding and nothing else, apart from the state cache,
+which has [its own chapter](/guide/state-cache/).
+
+The example reads one tracepoint program's three maps through all of them.
+
+<FileTree>
+
+- examples/tutorial/step10-typed/
+  - open_typed.bpf.c the tracepoint program and its three maps
+  - main.go the Go program
+
+</FileTree>
+
+## The codec
+
+`typed.NewCodec[T]()` builds the codec of a Go type once, and checks it: a
+type the codec cannot encode is a `*typed.TypeError` that names the field.
+The layout is **packed and positional**: struct fields are written in
+declaration order, each where the previous one ended, with no padding of
+the codec's own. A Go struct matches a C struct when its fields have the
+same sizes in the same order.
+
+C compilers do pad. Where they put padding, the Go struct says so with a
+blank field, `_ [N]byte`, which encodes as zeros and is skipped on decode:
+
+{/* anchors-ok: a sketch written for this page, not quoted from a file */}
+```go
+// struct flow {
+//         __u32 saddr;  // offset 0, network order
+//         __u16 sport;  // offset 4, network order
+//                       // 2 bytes of padding
+//         __u64 bytes;  // offset 8
+// };
+type Flow struct {
+	SAddr net.IP `bpf:"name=saddr,type=ip4"`
+	SPort uint16 `bpf:"name=sport,endian=be"`
+	_     [2]byte
+	Bytes uint64 `bpf:"volatile"`
+}
+```
+
+`Codec.Size` is the encoded size, 16 here, and `Codec.Fields` lists each
+field's offset and size, padding included, to compare with `pahole` or the
+C struct. `Marshal(dst, &v)` and `Unmarshal(src, &v)` take a buffer of
+exactly `Size` bytes; another length is a `*typed.LayoutError`.
+
+### Field types
+
+Without a tag the codec takes the sized integers, `int8` to `int64` and
+`uint8` to `uint64`, named types over them such as `time.Duration`, `bool` as
+one byte, arrays of any supported type, and structs of supported fields.
+Integers are in the CPU's byte order. These types need a `type=` tag:
+
+| Go type | Tag | Encoding |
+|---|---|---|
+| `net.IP` | `type=ip4` or `type=ip6` | 4 or 16 bytes in network order. An IPv4 address in an `ip6` field is IPv4-mapped; a nil IP is zeros. |
+| `net.HardwareAddr` | `type=mac`, `size=8` for 8 | 6 or 8 bytes, a shorter address zero-padded. |
+| `string` | `type=string,size=N` | A `char[N]`: at most N-1 bytes, then zeros. A longer string is cut. A decode stops at the first NUL. |
+| `[]byte` | `type=bytes,size=N` | N bytes, a shorter slice zero-padded, a longer one refused. |
+| `time.Time` | `type=time` | `int64` nanoseconds since the Unix epoch; the zero `Time` is 0. |
+| `time.Duration` | none, or `type=duration` | `int64` nanoseconds. |
+
+`bpf_ktime_get_ns` counts from boot, not from the epoch, so keep its values
+in a `uint64` or a `time.Duration`; `type=time` is for Unix times, such as
+one Go writes into a map for a program to compare against.
+
+The codec refuses what has no fixed C layout: pointers, maps, interfaces,
+other slices, untagged strings, `net.IP` and `[]byte`, and `int`, `uint` and
+`uintptr`, whose size is the platform's, with a hint to use a sized integer.
+It refuses floats, which BPF programs do not use, and unexported fields other
+than blank padding.
+
+### Tags
+
+The `bpf` struct tag takes options separated by commas:
+
+- **`name=<cname>`**: the C member's name, which `Codec.Fields` and error
+  messages report. The default is the Go name in lower case without
+  underscores, so `SrcAddr` is `srcaddr`. The encoding stays positional; the
+  name does not move the field.
+- **`type=`**: one of the types above.
+- **`size=N`**: the field size for `string`, `bytes` and `mac`.
+- **`endian=be`** or **`endian=le`**: the byte order of an integer, an array
+  of integers, a `time` or a `duration`. Network ports and addresses held in
+  integers are `endian=be`.
+- **`volatile`**: the field changes after the element is created. See
+  [volatile fields](#volatile-fields).
+
+### Unions, bitfields and custom layouts
+
+A type that implements `typed.BPFCodec` encodes itself. The codec reads its
+size once from the zero value and calls it in place of its own, at any depth.
+A bitfield, for example:
+
+{/* anchors-ok: a sketch written for this page, not quoted from a file */}
+```go
+// TCPFlags is a __u8 with the FIN, SYN and RST bits.
+type TCPFlags struct{ FIN, SYN, RST bool }
+
+func (f *TCPFlags) BPFSize() int { return 1 }
+
+func (f *TCPFlags) MarshalBPF(dst []byte) error {
+	dst[0] = b2u(f.FIN) | b2u(f.SYN)<<1 | b2u(f.RST)<<2
+	return nil
+}
+
+func (f *TCPFlags) UnmarshalBPF(src []byte) error {
+	f.FIN, f.SYN, f.RST = src[0]&1 != 0, src[0]&2 != 0, src[0]&4 != 0
+	return nil
+}
+
+func b2u(b bool) uint8 {
+	if b {
+		return 1
+	}
+	return 0
+}
+```
+
+A union is the same: a `BPFSize` of the largest member, and a
+`MarshalBPF` and `UnmarshalBPF` that pick the member from a tag field.
+
+### What the size check does not see
+
+`NewMap` compares the codec's sizes with the map's key and value sizes,
+which catches a missing field or a wrong type. It does not see two fields in
+the wrong order, or a pad in the wrong place, that keep the total. Print
+`Codec.Fields` next to the C struct's offsets when a value decodes wrongly.
+A check of the offsets against the map's BTF is deferred.
+
+## Typed maps
+
+`typed.NewMap[K, V](m)` checks that K and V encode to the map's key and
+value sizes and returns a view. Each method encodes, makes one call on the
+map and decodes:
+
+{/* anchors-ok: a sketch written for this page, not quoted from a file */}
+```go
+flows, err := typed.NewMap[uint32, Flow](obj.Map("flows"))
+if err != nil {
+	return err
+}
+if err := flows.Update(1, Flow{SAddr: net.IPv4(10, 0, 0, 1), SPort: 22}, libbpf.BPF_ANY); err != nil {
+	return err
+}
+flow, err := flows.Lookup(1)
+if errors.Is(err, unix.ENOENT) {
+	// no flow 1
+}
+ids, err := flows.Keys()
+```
+
+- **`Lookup`** returns a new `V`; **`LookupInto`** decodes into yours and
+  leaves it as it was on an error.
+- **`Update`** and **`Delete`** take the layer's flags, `libbpf.BPF_ANY`,
+  `BPF_NOEXIST` or `BPF_EXIST`. A value that does not encode, such as an
+  IPv6 address in an `ip4` field, fails before the map is touched.
+- **`Keys`** walks the map with `NextKey`, retrying `EINTR`. A map that a
+  program changes during the walk can give a key twice or miss one; a walk
+  that returns more keys than `MaxEntries` stops with `typed.ErrMapChanged`.
+
+The map's errors come back as the layer returns them: the core
+`*libbpf.Error`, whose errno `errors.Is` matches, or `bpf.ErrClosed` after
+the object is closed. `NewMap` refuses the map types that have no key and
+value to type, ring buffers, perf event arrays, arenas, struct_ops, queues,
+stacks and bloom filters, with `typed.ErrMapType`, and the per-CPU types
+with `typed.ErrPerCPU`.
+
+A view owns nothing. The `Object` owns the map; the view needs no `Close`
+and stops working when the object closes. Its methods are as safe for
+concurrent use as the map's.
+
+### Volatile fields
+
+Some values have a part that is fixed when the element is created, a name
+or an address, and a part the program keeps changing, a counter or a
+last-seen time. Tag the changing fields `volatile`, and
+`Map.LookupVolatileInto(k, &v)` reads the element and decodes only those
+fields into `v`, keeping the rest. `Codec.MergeVolatile(&dst, &src)` copies
+them from one value to another, and `Codec.DecodeVolatile` decodes them from
+raw bytes. Only top-level fields count: a nested struct field tagged
+`volatile` is copied whole, and the tags inside a nested struct are not
+read.
+
+### Per-CPU maps
+
+A `PERCPU_ARRAY`, `PERCPU_HASH`, `LRU_PERCPU_HASH` or
+`PERCPU_CGROUP_STORAGE` element holds one value per possible CPU, offline
+ones included, each at a stride of the value size rounded up to 8 bytes.
+`typed.NewPerCPUMap[K, V]` packs and unpacks that buffer: `Lookup` returns
+a `[]V` with one value per CPU, in CPU order, and `Update` takes one.
+`PossibleCPUs` is the length, and a slice of another length is refused with
+`typed.ErrPossibleCPUs`. The `BPF_F_CPU` and `BPF_F_ALL_CPUS` flags, which
+write a single value, need the layer's `Map.Update`.
+
+## Typed buffers
+
+`typed.NewRingBuffer[T](m, decode, opts)` and `typed.NewPerfBuffer[T]` read
+a ring buffer or a perf event array as a channel of `T`, or of
+`typed.PerfEvent[T]`, the CPU and the decoded record. Each wraps one
+[`bpf/stream`](/guide/buffers/#the-stream-package) stream, whose goroutine
+polls the map and copies each record into a bounded raw channel, and adds a
+second goroutine that decodes each record and sends it on `Events`:
+
+{/* anchors-ok: a sketch written for this page, not quoted from a file */}
+```go
+events, err := typed.NewRingBuffer[Event](obj.Map("events"), nil, &typed.RingBufferOpts{
+	Buffer: 4096,
+})
+if err != nil {
+	return err
+}
+defer events.Close()
+
+for e := range events.Events() {
+	fmt.Println(e.PID, e.Filename)
+}
+```
+
+- **Decoding.** A nil `decode` uses `typed.Decoder[T]()`, which decodes the
+  first `Size` bytes with T's codec and refuses a shorter record. The bytes
+  past `Size` are ignored, which is what a perf record needs: the kernel pads
+  it to a multiple of 8. Pass your own `DecodeFunc[T]` for any other form;
+  it gets a copy it may keep.
+- **Errors.** A record that fails to decode is dropped and counted in
+  `DecodeErrors`; the stream goes on. `Err` is the raw stream's poll error,
+  and `Events` closes when the stream stops.
+- **Drops.** The decoder waits for your loop, so a slow consumer fills the
+  raw channel and the raw stream drops the new records, counted in
+  `DroppedByChannel`, as it would without this layer. `PerfBuffer.Lost` is
+  the kernel's count. Both channels hold `Buffer` records, 1024 by default.
+- **Close.** `Close` stops the decoder, closes `Events` and closes the raw
+  stream, which releases the reader; it never waits for your loop. Call it
+  before `obj.Close`, as for every buffer reader. Decoded records already in
+  `Events` stay readable.
+
+The raw [`bpf/stream`](https://github.com/gobpfgo/gobpfgo/tree/main/bpf/stream) channels remain the choice for a custom loop or for
+decoding part of a record, and the layer's readers for reading records in
+place without a copy.
+
+## The example: one program, three maps
+
+### The BPF program
+
+<Code
+	code={bpfSource}
+	lang="c"
+	title="examples/tutorial/step10-typed/open_typed.bpf.c"
+	mark={['__s32 dfd;               // offset 16: AT_FDCWD is -100', '__uint(type, BPF_MAP_TYPE_PERCPU_ARRAY);', '*count += 1;']}
+/>
+
+`handle_openat` runs on every `openat(2)` on the system. For every process
+it counts the open under the process name in `stats`, a hash of
+`struct comm_stats`, as [step06](/guide/helpers/) does. For the Go process
+alone, which `target_tgid` selects, it adds one to its CPU's slot of
+`opens`, a per-CPU array, and sends a `struct event` through the `events`
+ring buffer. The event has a 4-byte hole after `dfd`, because `flags` is a
+`__u64` and starts at a multiple of 8; the `_Static_assert` lines pin the
+layout.
+
+### The Go program
+
+<Code
+	code={goSource}
+	lang="go"
+	title="examples/tutorial/step10-typed/main.go"
+	mark={['_        [4]byte', 'typed.NewMap[commKey, commStats](obj.Map("stats"))', 'typed.NewPerCPUMap[uint32, uint64](obj.Map("opens"))', 'typed.NewRingBuffer[event](obj.Map("events"), nil, nil)', 'typed.NewCached(stats, &typed.CachedOpts{TTL: cacheTTL})']}
+/>
+
+**The types.** `config` is the `.rodata` section, and `setConfig` encodes it
+with its codec into the initial value the load writes. `commKey` is the
+`char[16]` key as a string, and a comparable struct, so it can also key the
+cache. `commStats` keeps the two times since boot as durations and tags the
+fields the program changes `volatile`. `event` spells out the C padding
+with `_ [4]byte`, takes `dfd` as an `int32`, since `AT_FDCWD` is -100, and
+the two `char` arrays as strings.
+
+**The views.** Each constructor checks the Go types against its map before
+the program is attached: a wrong field in `event` would stop the program
+here with a `*typed.LayoutError`, not print garbage later. The ring buffer
+uses the codec's decoder, and `events.Close` is deferred after `obj.Close`,
+so it runs first.
+
+**The reads.** `printEvents` takes records from the typed channel until each
+file has arrived. `printStats` reads the process's own entry with `Lookup`,
+then through a `Cached` with a 200 ms TTL: a second `Get` right after three
+more opens returns the same snapshot, and one after the TTL reads the map
+again; the [state cache chapter](/guide/state-cache/) explains why.
+`printPerCPU` sums the per-CPU counts, and `printTop` walks `stats` with
+`Keys`.
+
+### Build and run
+
+<Steps>
+
+1. Build the BPF objects from the `examples` directory:
+
+   ```sh
+   cd examples
+   make
+   ```
+
+2. Run the Go program as root, from the example's directory:
+
+   ```sh
+   cd tutorial/step10-typed
+   sudo env PATH="$PATH" go run .
+   ```
+
+</Steps>
+
+On 6.18 the output is:
+
+```text
++TIME us     PID  UID  DFD    FLAGS  COMM             FILE
+       0  101548    0 -100 02000000  step10-typed     /etc/hostname
+      23  101548    0 -100 02000000  step10-typed     /etc/hosts
+      31  101548    0 -100 02000000  step10-typed     /etc/passwd
+decode errors 0, dropped 0
+
+map:    step10-typed opened 3 files in 31.959µs
+cache:  count 3, after 3 more opens 3 (same snapshot: true), after the TTL 6 (stale: false)
+cache:  refreshed 200ms after the first read
+
+per-CPU: 6 opens on 32 possible CPUs (CPU 0: 6)
+
+5 process names, the busiest:
+  git                 897
+  basalt               24
+  python3              13
+```
+
+The three opens arrive decoded, `AT_FDCWD` as -100 and the flags as
+`O_CLOEXEC`, which `os.Open` sets. The map's entry for the process counts 3
+opens within 32 microseconds. The cache served its first snapshot after
+three more opens, then read 6 once the TTL had passed. The six opens all ran
+on one CPU of the 32 possible, which the per-CPU sum shows. The PIDs, CPUs
+and other process names change from run to run.
+
+## Next
+
+<LinkCard
+	title="State cache"
+	description="Serve map state from an LRU with TTL refresh, stale snapshots and ENOENT handling, and build your own cache from its parts."
+	href="/guide/state-cache/"
+/>
