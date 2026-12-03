@@ -1,0 +1,190 @@
+---
+title: How to write an eBPF program in Go
+description: The five steps of a gobpfgo tool, from the event to observe to the Go program that reads what the kernel collected, with the clang command that compiles the C program and the Go calls that load and attach it.
+head:
+  - tag: title
+    content: "How to write an eBPF program in Go | gobpfgo"
+  - tag: meta
+    attrs:
+      property: og:title
+      content: "How to write an eBPF program in Go"
+---
+
+import { LinkCard } from '@astrojs/starlight/components';
+
+{/*
+<!-- anchors-ok: syscalls/sys_enter_openat do_sys_openat2 | hook names, not citations -->
+*/}
+
+A gobpfgo tool has two halves that meet at one compiled file. The BPF program
+is C, and clang compiles it to BPF bytecode in an ELF object. The rest of the
+tool is Go: it opens that object, loads it into the kernel, attaches its
+programs and reads what they produce. The Go build never compiles the C, and
+the C never sees Go. The object file is the boundary between them, and it is
+built once, ahead of time.
+
+Writing the tool is five steps, and each one has a chapter behind it. This
+page is the order and the decisions; the chapters carry the detail.
+
+## 1. Choose the hook
+
+The event you want to observe decides where the program runs. A kernel
+function called anywhere, such as `do_sys_openat2`, takes a kprobe or an
+fentry program. A stable tracepoint, such as `syscalls/sys_enter_openat`,
+takes a tracepoint program. Packets, system calls and security decisions have
+hooks of their own.
+
+The choice matters more than it looks: the hook decides what arguments the
+program receives, which kernels have it, and how much it costs at run time.
+[Choosing a hook](/fundamentals/hooks/) starts from the event and gives the
+hook for each kind, with the kernel minimums.
+
+## 2. Write the BPF program in C
+
+A BPF program is a C function, and every one carries the same four things
+around the work it does:
+
+- A **map definition**, if the program keeps state or sends data. The
+  definition is a struct that records the map's attributes as types, which
+  clang writes into the object's BTF.
+- The **section name**, `SEC("...")`, which tells the loader what kind of
+  program this is and where it attaches. The function name is how Go finds
+  the program later.
+- The **work**: reading the hook's arguments, calling helpers such as
+  `bpf_map_lookup_elem` to touch a map, and storing or sending the result.
+- The **license** string, which the loader passes to the kernel with the
+  program.
+
+[What is eBPF](/fundamentals/what-is-ebpf/) explains what runs where and why
+the verifier rejects a program that the compiler accepts.
+[Maps](/fundamentals/maps/) covers the map types, their flags and global
+data, and [Helpers](/fundamentals/helpers/) covers the function calls and
+what the verifier checks about each one.
+
+The program reads the hook's own data through its first argument, whose
+layout is fixed by the hook. A tracepoint's record is the one in
+`/sys/kernel/tracing/events/<group>/<name>/format`, and
+[Tracepoints](/fundamentals/tracepoints/) reads one field by field.
+
+## 3. Compile it with clang
+
+The compilers and headers are the ones libbpf's examples use, and the command
+is one line:
+
+```sh
+clang -O2 -g -target bpf -D__TARGET_ARCH_x86 \
+    -I. -I/path/to/libbpf/include/uapi -I/path/to/libbpf/src \
+    -c open_count.bpf.c -o open_count.bpf.o
+```
+
+- `-target bpf` emits BPF bytecode instead of machine code.
+- `-O2` optimizes it. Every libbpf example uses it, and the verifier's limits
+  are easier to meet with optimized code, so write the program so the
+  optimizer can keep it simple.
+- `-g` writes the debug information, which the object carries as BTF. It is
+  what makes CO-RE relocations possible and what puts source lines in the
+  verifier's log.
+- `-D__TARGET_ARCH_x86` selects the register layout that `bpf_tracing.h`
+  uses to read a function's arguments. On arm64 it is
+  `-D__TARGET_ARCH_arm64`.
+- The `-I` flags find `vmlinux.h` in the current directory, `bpf_helpers.h`
+  and libbpf's copy of the kernel's UAPI headers.
+
+A `.bpf.c` file that sits next to a Go program starts with `//go:build
+ignore`, because the Go tool refuses `.c` files in a package that does not
+use cgo. clang reads the line as a comment, so the same file builds both ways.
+
+If the program reads kernel structs through CO-RE, it includes `vmlinux.h`,
+which `bpftool btf dump file /sys/kernel/btf/vmlinux format c` generates from
+the running kernel. [CO-RE and BTF](/fundamentals/core-and-btf/) covers what
+the relocation does and what happens when a field is missing.
+
+In the example repository both the headers and the object come from `make`:
+`make deps` fetches the pinned libbpf, and `make` compiles every
+`tutorial/*/*.bpf.c` next to itself. The Go side of the build needs none of
+this, which is the point of the library: on a machine that only runs the
+tool, there is no clang, no libbpf and no C toolchain.
+
+## 4. Write the Go program
+
+The Go side follows one lifecycle, one call per step, whether the tool is
+five lines or five hundred:
+
+1. **Open.** `bpf.OpenFile("open_count.bpf.o", nil)` reads and parses the
+   object without a kernel call.
+2. **Load.** `obj.Load()` creates the maps, writes their descriptors into the
+   programs and loads the programs, which the kernel verifies and compiles.
+3. **Attach.** `obj.Program("handle_open").AttachTracepoint("syscalls",
+   "sys_enter_openat")` attaches the program to the hook and returns a link
+   that keeps it there.
+4. **Run.** Do the thing the program observes, or wait for other processes to
+   do it.
+5. **Detach and close.** Destroy the links and close the object. Deferred
+   calls run in reverse order, so close the object last.
+
+<LinkCard
+	title="Your first program"
+	description="The whole lifecycle on a real program, with every error checked and the output of a run."
+	href="/start/first-program/"
+/>
+
+The same lifecycle is available in two layers, and
+[Choosing an API](/guides/choosing-an-api/) picks between them: `bpf` wraps
+each object in Go types with methods, and `libbpf` is the port of libbpf's
+own API, for a loader being brought over from C.
+[The two layers](/guides/two-layers/) shows the same program on both.
+
+## 5. Read what the program produces
+
+There are two ways for a program to hand data to Go, and they answer
+different questions:
+
+- **A map** holds state that Go reads when it wants it: a count, a table, a
+  configuration Go writes before the program runs. The kernel updates it in
+  place, and Go looks up, walks or deletes entries.
+  [Maps](/fundamentals/maps/) covers the types, and
+  [Typed maps and buffers](/guides/typed/) turns the keys and values into Go
+  types instead of byte slices.
+- **A buffer** carries events as they happen: one record per call, for as long
+  as the program is attached. A ring buffer is one ring shared by every CPU,
+  and it delivers every record in the order the programs reserved them; a
+  perf buffer is one ring per CPU, keeps that order only within a CPU, and
+  adds the CPU to each record.
+  [Buffers](/fundamentals/buffers/) covers the kernel side and
+  [Streams](/guides/stream/) the Go side, with
+  [A minimal ring buffer example](/guides/ring-buffer-example/) as the
+  smallest complete program.
+
+A tool that only counts uses a map and never wakes Go. A tool that traces
+uses a buffer, and the shape of the consumer decides which one.
+
+## What you have at the end
+
+Two files you write, one object clang produces, and the commands that build
+and run them:
+
+```text
+open_count.bpf.c    the BPF program, compiled by clang
+open_count.bpf.o    the object, the boundary between the two halves
+main.go             the Go program that loads and attaches it
+```
+
+```sh
+make deps                            # from the root: fetch the pinned libbpf
+cd examples && make                  # compile every tutorial/*/*.bpf.c
+cd tutorial/step01
+sudo env PATH="$PATH" go run .       # load, attach, print
+```
+
+[Your first program](/start/first-program/) builds exactly this and shows the
+output. From there the [BPF fundamentals](/fundamentals/) take the kernel side
+one topic per chapter, and the [API guides](/guides/) take the Go side one
+package per guide.
+
+## Next
+
+<LinkCard
+	title="BPF fundamentals"
+	description="Programs and the verifier, hooks, maps, helpers, BTF and CO-RE, and buffers, one chapter each."
+	href="/fundamentals/"
+/>

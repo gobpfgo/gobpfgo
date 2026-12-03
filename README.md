@@ -24,7 +24,7 @@ gobpfgo is a port of libbpf to pure Go, close to 1:1 in API and behavior. Your B
 - **No C in your build.** A cgo wrapper around libbpf brings a C toolchain, libbpf and its libelf and zlib dependencies into every build, and a cross toolchain into every cross-compile. With gobpfgo, `go build` is the whole build, for amd64 and arm64 alike.
 - **libbpf's behavior, checked against libbpf.** The same section names, load steps, CO-RE relocations, BTF handling and errnos. A C oracle linked against the pinned libbpf runs the same fixtures, and the Go tests must match its output, from relocated instructions and linked BTF bytes to attach errnos.
 - **libbpf's API, in Go.** If you know libbpf, or are porting a C loader, the calls map nearly one to one: `bpf_object__open_file` is `BpfObjectOpenFile`, `bpf_program__attach_kprobe` is `BpfProgramAttachKprobe`. A thin `bpf` package adds Go methods and explicit lifetimes on top.
-- **A different choice from cilium/ebpf.** [cilium/ebpf](https://github.com/cilium/ebpf) is a mature, independent Go library with its own high-level API. It is not a libbpf port, so its shape and coverage are its own. Choose gobpfgo when you want libbpf's API and libbpf parity without C.
+- **A different choice from cilium/ebpf.** [cilium/ebpf](https://github.com/cilium/ebpf) is a mature, independent Go library with its own high-level API. It is not a libbpf port, so its shape and coverage are its own. Choose gobpfgo when you want libbpf's API and libbpf parity without C. The manual compares [cilium/ebpf, libbpfgo and gobpfgo](https://gobpfgo.com/reference/comparison/), including where gobpfgo is behind.
 
 ## Quick start
 

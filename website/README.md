@@ -2,11 +2,12 @@
 
 The manual at <https://gobpfgo.com/>, built with
 [Starlight](https://starlight.astro.build/) on Astro. It teaches eBPF with
-gobpfgo in three tracks: getting started, with the install and a first
-tracepoint program; the BPF fundamentals, the kernel side one topic per
-chapter; and the API guides, the Go packages one per guide. It ends with a
-reference: the API of both base packages, kernel support and the differences
-from libbpf.
+gobpfgo in three tracks: getting started, with the install, a first
+tracepoint program and the process of writing a program of your own; the BPF
+fundamentals, the kernel side one topic per chapter; and the API guides, the
+Go packages one per guide, with a minimal ring buffer example in full. It
+ends with a reference: the API of both base packages, kernel support, the
+differences from libbpf and a comparison with the other Go eBPF libraries.
 
 ## Build
 
@@ -39,10 +40,10 @@ build the BPF objects, which need clang, the libbpf headers and bpftool.
 astro.config.mjs          site, base, logo, sidebar, redirects
 src/content/docs/         the pages; the path is the URL
   index.mdx               landing page
-  start/                  Getting started: install, first program
+  start/                  Getting started: install, first program, how to write one
   fundamentals/           BPF fundamentals: the kernel side, index.mdx first
   guides/                 API guides: the Go packages, index.mdx first
-  reference/              Reference pages
+  reference/              Reference pages, the comparison with other libraries last
 src/content/i18n/en.json  Starlight UI string overrides (none yet)
 src/assets/chip.png       logo and hero image
 src/assets/diagrams/      hand-written SVG diagrams

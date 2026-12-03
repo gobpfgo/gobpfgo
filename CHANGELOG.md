@@ -29,6 +29,9 @@ are fixes only.
   with no BPF dependency.
 - The manual's Choosing an API, Typed maps and buffers and State cache
   chapters, and the `step10-typed` example.
+- The manual's How to write an eBPF program in Go page, the cilium/ebpf vs
+  libbpfgo vs gobpfgo comparison, and a minimal ring buffer example with the
+  `step11-ringbuffer` example program.
 
 ### Changed
 
