@@ -146,7 +146,9 @@ A cold miss still reads synchronously, since there is nothing to return.
 
 `Refresh(k)` reads the map now, whatever the TTL, and returns the new
 snapshot. If another refresh of the key is running, it returns the current
-snapshot without waiting.
+snapshot without waiting. A panic in a codec reaches the caller from `Get`
+and `Refresh`; in `GetAsync` it is published as a stale snapshot with the
+panic in `Err`, so a background refresh cannot take the process down.
 
 `Get`, `GetAsync` and `Refresh` share one gate per key, so at most one
 refresh of a key runs at a time.
