@@ -2,9 +2,11 @@
 
 The manual at <https://gobpfgo.com/>, built with
 [Starlight](https://starlight.astro.build/) on Astro. It teaches eBPF with
-gobpfgo, from the concepts and a first tracepoint program to one topic per
-guide chapter, and ends with a reference: the API of both packages, kernel
-support and the differences from libbpf.
+gobpfgo in three tracks: getting started, with the install and a first
+tracepoint program; the BPF fundamentals, the kernel side one topic per
+chapter; and the API guides, the Go packages one per guide. It ends with a
+reference: the API of both base packages, kernel support and the differences
+from libbpf.
 
 ## Build
 
@@ -34,11 +36,12 @@ build the BPF objects, which need clang, the libbpf headers and bpftool.
 ## Layout
 
 ```text
-astro.config.mjs          site, base, logo, sidebar
+astro.config.mjs          site, base, logo, sidebar, redirects
 src/content/docs/         the pages; the path is the URL
   index.mdx               landing page
-  start/                  Getting started: concepts, install, first program
-  guide/                  Guide chapters
+  start/                  Getting started: install, first program
+  fundamentals/           BPF fundamentals: the kernel side, index.mdx first
+  guides/                 API guides: the Go packages, index.mdx first
   reference/              Reference pages
 src/content/i18n/en.json  Starlight UI string overrides (none yet)
 src/assets/chip.png       logo and hero image
@@ -62,6 +65,10 @@ scripts/check-links.py    the internal link checker, npm run check
 - Every chapter ends with a `## Next` section holding a `LinkCard` to the next
   page; a reference page ends with `## Where to go next`. Starlight adds
   previous and next links in the footer from the sidebar order.
+- A page that moves keeps its old URL working: add the old path and the new
+  one to `redirects` in `astro.config.mjs`. The static build writes the old
+  path as a page with a meta refresh to the new one, which the link check
+  also reads.
 - Internal links are absolute from the site root: `/start/install/`, with the
   trailing slash. The site is served at `https://gobpfgo.com/`, so the root is
   the domain root. Links to repository files use
@@ -91,9 +98,9 @@ the sidebar entry stay.
   <Code code={goSource} lang="go" title="examples/tutorial/step01/main.go" />
   ```
 
-  Pages in `start/`, `guide/` and `reference/` are five levels below the
-  repository root. `mark={['text']}` highlights by text, which survives line
-  changes.
+  Pages in `start/`, `fundamentals/`, `guides/` and `reference/` are five
+  levels below the repository root. `mark={['text']}` highlights by text,
+  which survives line changes.
 - Short commands and their output go in fenced blocks. Paste output from a
   real run, and name the kernel when the output depends on it.
 

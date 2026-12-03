@@ -80,7 +80,7 @@ fmt.Println(binary.NativeEndian.Uint64(value))
 
 The layer adds names, a closed check that returns `bpf.ErrClosed`, and
 nothing else: no locking, no goroutines, no hidden state. [The two
-layers](/guide/two-layers/) shows a whole program on both and lists the
+layers](/guides/two-layers/) shows a whole program on both and lists the
 calls side by side. Every package above takes its maps from here, as a
 `*bpf.Map`.
 
@@ -91,8 +91,8 @@ the poll loop to you. `bpf/stream` runs that loop in a goroutine and sends a
 copy of each record on a bounded channel, `[]byte` for a ring and the CPU
 with the bytes for a perf buffer. When the channel is full it drops the new
 record and counts it, rather than stalling the poller. One stream reads one
-map. [The stream package](/guide/buffers/#the-stream-package) section of the
-buffers chapter covers it.
+map. [The stream package](/guides/stream/#the-stream-package) section of the
+streams guide covers it.
 
 ## bpf/typed: Go types
 
@@ -112,7 +112,7 @@ if err != nil {
 n, err := counts.Lookup(0)
 ```
 
-[Typed maps and buffers](/guide/typed/) covers the codec, its struct tags and
+[Typed maps and buffers](/guides/typed/) covers the codec, its struct tags and
 each type.
 
 ## bpf/cache and typed.Cached: state
@@ -124,7 +124,7 @@ changes far less often. `typed.Cached` puts an LRU in front of a typed map:
 miss, and with a TTL refreshes the key once per interval. The cache is
 best-effort, not a mirror of the map. `bpf/cache` holds its two parts, which
 know nothing about BPF and can be composed differently. [State
-cache](/guide/state-cache/) covers both.
+cache](/guides/state-cache/) covers both.
 
 ## Which one to use
 
@@ -148,7 +148,7 @@ caller before the `Object`, and a typed map view or a cache needs no `Close`.
 ## Next
 
 <LinkCard
-	title="Typed maps and buffers"
-	description="The packed codec and its struct tags, typed maps, per-CPU maps and typed ring and perf buffers, with a program that uses them all."
-	href="/guide/typed/"
+	title="The two layers"
+	description="The bpf layer and the libbpf core side by side, and how to choose between them."
+	href="/guides/two-layers/"
 />

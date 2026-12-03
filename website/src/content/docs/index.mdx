@@ -3,12 +3,12 @@ title: gobpfgo
 description: A manual for writing eBPF tools in Go with gobpfgo, a pure-Go port of libbpf that loads, attaches and manages programs compiled from C.
 template: splash
 hero:
-  tagline: Load, attach and manage eBPF programs from Go, with no cgo and no unsafe. This manual starts with the concepts and a first tracepoint program, then adds one topic per chapter.
+  tagline: Load, attach and manage eBPF programs from Go, with no cgo and no unsafe. This manual starts with a first tracepoint program, teaches the BPF fundamentals one topic per chapter, then covers the Go API one package per guide.
   image:
     file: ../../assets/chip.png
   actions:
     - text: Start the tutorial
-      link: /start/what-is-ebpf/
+      link: /start/install/
       icon: right-arrow
     - text: GitHub
       link: https://github.com/gobpfgo/gobpfgo
@@ -41,6 +41,7 @@ maps, loads its programs and attaches them.
 The first program in this manual counts `openat(2)` calls. With the error
 checks left out, its Go side reads:
 
+{/* anchors-ok: a sketch of the first program with the error checks left out, not quoted from a file */}
 ```go
 obj, err := bpf.OpenFile("open_count.bpf.o", nil)
 err = obj.Load()
@@ -62,9 +63,14 @@ repository's examples.
 		href="/start/first-program/"
 	/>
 	<LinkCard
-		title="The guide"
-		description="The two layers, then hooks, maps, helpers, CO-RE and buffers, one chapter each."
-		href="/guide/two-layers/"
+		title="BPF fundamentals"
+		description="Programs and the verifier, hooks, maps, helpers, BTF and CO-RE, and buffers, one chapter each."
+		href="/fundamentals/"
+	/>
+	<LinkCard
+		title="API guides"
+		description="The libbpf core and the bpf layer, event streams, typed maps and buffers, the state cache and production."
+		href="/guides/"
 	/>
 	<LinkCard
 		title="Reference"

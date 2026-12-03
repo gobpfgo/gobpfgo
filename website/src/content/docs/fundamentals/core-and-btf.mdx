@@ -11,6 +11,10 @@ import bpfSource from '../../../../../examples/tutorial/step07-core/open_uid.bpf
 import goSource from '../../../../../examples/tutorial/step07-core/main.go?raw';
 import makefile from '../../../../../examples/Makefile?raw';
 
+{/*
+<!-- anchors-ok: 195896080 | a helper ID in a verifier error, not a commit -->
+*/}
+
 The programs so far read records, registers and strings, but no kernel
 struct. This chapter reads one, three pointers deep: the user ID of the task
 that opens a file, `task->cred->uid.val`. Where `cred` sits inside
@@ -95,13 +99,14 @@ would, and including both makes clang fail with errors such as
 The file opens with a pragma that applies to every struct and union it
 declares, unless the program defines `BPF_NO_PRESERVE_ACCESS_INDEX` first:
 
+{/* anchors-ok: the pragma bpftool writes at the top of the generated vmlinux.h, which is not checked in */}
 ```c
 #pragma clang attribute push (__attribute__((preserve_access_index)), apply_to = record)
 ```
 
 The next section explains what `preserve_access_index` does. At its end the
 file also declares the kernel's kfuncs, which the [helpers
-chapter](/guide/helpers/#kfuncs) covers.
+chapter](/fundamentals/helpers/#kfuncs) covers.
 
 The examples' Makefile generates `vmlinux.h` in `examples/`:
 
@@ -283,6 +288,7 @@ Kernel fields do get renamed. In Linux 5.14, `task_struct`'s `state` became
 reads `state`, which the 6.18 `vmlinux.h` does not declare, so it declares
 the old layout itself:
 
+{/* anchors-ok: a sketch written for this page, not quoted from a file */}
 ```c
 // Before Linux 5.14, task_struct had a field named state.
 struct task_struct___old {
@@ -320,6 +326,7 @@ handles both layouts: `bpf_core_field_exists` is itself a relocation, which
 the loader resolves to 1 or 0, and the verifier, seeing a constant, skips the
 branch that cannot be taken, poisoned instruction included:
 
+{/* anchors-ok: a sketch written for this page, not quoted from a file */}
 ```c
 struct task_struct___old *old = (void *)task;
 __u32 state;
@@ -344,6 +351,7 @@ with `ESRCH`, as an fentry program does.
 names a BTF file to use instead, raw BTF or an ELF file with a `.BTF`
 section, such as one generated from the kernel's debug information:
 
+{/* anchors-ok: a sketch written for this page, not quoted from a file */}
 ```go
 opts := libbpf.NewBpfObjectOpenOpts()
 btfPath := "/path/to/target-kernel.btf"
@@ -373,6 +381,7 @@ From Go, `Object.BTF`, `libbpf.BpfObjectBTF` in the core, returns the
 object's parsed BTF, and the `BtfDump` functions print C declarations from
 it. A snippet that prints every type in the object, as bpftool does:
 
+{/* anchors-ok: a sketch written for this page, not quoted from a file */}
 ```go
 btf := obj.BTF()
 d, err := libbpf.BtfDumpNew(btf, func(format string, args ...any) {
@@ -399,7 +408,7 @@ initializer of its type.
 
 ## Global data
 
-The [maps chapter](/guide/maps/#global-data) showed that global
+The [maps chapter](/fundamentals/maps/#global-data) showed that global
 variables become maps: one array map with a single element for each of the
 `.data`, `.bss` and `.rodata` sections. A fourth section, `.kconfig`, holds
 **kconfig externs**: `extern` variables declared with `__kconfig`, which
@@ -410,6 +419,7 @@ the program, so, as with `.rodata`, the verifier treats its values as
 constants and drops the code they rule out. `__weak` makes an option the
 configuration does not set read as 0 instead of failing the load.
 
+{/* anchors-ok: a sketch written for this page, not quoted from a file */}
 ```c
 extern unsigned int LINUX_KERNEL_VERSION __kconfig; // .kconfig, filled by the loader
 extern bool CONFIG_BPF_LSM __kconfig __weak;        // .kconfig, false when not set
@@ -422,6 +432,7 @@ section name. `SetInitialValue` replaces `.rodata`'s bytes before the load,
 and after the load `InitialValue` returns `.bss`'s memory, which the program
 updates while Go reads it:
 
+{/* anchors-ok: a sketch written for this page, not quoted from a file */}
 ```go
 // Before the load: min_uid is the only .rodata variable, at offset 0.
 rodata := obj.Map(".rodata")
@@ -546,5 +557,5 @@ next chapter streams records to Go as they happen.
 <LinkCard
 	title="Buffers"
 	description="Stream one record per open to Go through a ring buffer and a perf buffer, and send records to a program through a user ring buffer."
-	href="/guide/buffers/"
+	href="/fundamentals/buffers/"
 />

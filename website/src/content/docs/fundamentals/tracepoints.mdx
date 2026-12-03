@@ -10,6 +10,10 @@ import tracepointRecord from '../../../assets/diagrams/tracepoint-record.svg';
 import bpfSource from '../../../../../examples/tutorial/step02-tracepoint/open_names.bpf.c?raw';
 import goSource from '../../../../../examples/tutorial/step02-tracepoint/main.go?raw';
 
+{/*
+<!-- anchors-ok: syscalls/sys_enter_openat | a tracepoint name, not a citation -->
+*/}
+
 The first program counted `openat(2)` calls without looking at them. This
 chapter reads what each call passes. The BPF program attaches to the same
 tracepoint, `syscalls/sys_enter_openat`, takes the file name from the
@@ -188,7 +192,7 @@ not small numbers, so they cannot index an array. A **hash map**,
 `BPF_MAP_TYPE_HASH`, takes any fixed-size key, here 32 bytes, and holds up to
 `max_entries` elements, which exist only once something inserts them. This
 one holds up to 1024 names; once it is full, the opens of a name that is not
-already in it are not counted. The [maps chapter](/guide/maps/) covers
+already in it are not counted. The [maps chapter](/fundamentals/maps/) covers
 the other map types, including one that evicts old entries when it is full.
 
 ### Names longer than the buffer
@@ -200,7 +204,7 @@ open under the first 31 bytes of the path. Two long paths that share their
 first 31 bytes share one key and one count. The next chapter's run shows a
 real case, three paths under `/sys/bus/event_source/devices/kprobe/` counted
 as `/sys/bus/event_source/devices/k`. A larger buffer moves the limit; the
-[kprobes chapter](/guide/kprobes/#the-512-byte-stack) shows how far
+[kprobes chapter](/fundamentals/kprobes/#the-512-byte-stack) shows how far
 the BPF stack allows.
 
 ## The Go program
@@ -280,5 +284,5 @@ kernel function, and reads its arguments from the CPU registers instead.
 <LinkCard
 	title="kprobes"
 	description="Count opens per file name at the entry of do_sys_openat2, and failed opens at its return."
-	href="/guide/kprobes/"
+	href="/fundamentals/kprobes/"
 />

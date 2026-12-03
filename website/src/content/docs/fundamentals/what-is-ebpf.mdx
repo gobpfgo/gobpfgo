@@ -17,7 +17,9 @@ import layers from '../../../assets/diagrams/layers.svg';
 eBPF lets you run small programs inside the Linux kernel, at points you
 choose, without changing the kernel source or loading a kernel module. This
 page explains the pieces that every eBPF tool is made of and where gobpfgo
-fits among them. The next two pages install the tools and run a first program.
+fits among them. The chapters after it take each piece in turn, each with a
+program; [Install](/start/install/) and [Your first
+program](/start/first-program/) set up the tools they need.
 
 ## Programs and where they run
 
@@ -253,7 +255,7 @@ with `BPF_PROG_LOAD`. `Program.AttachTracepoint` calls
 
 The `bpf` package is the layer you use in application code. The `libbpf`
 package, the core, keeps libbpf's names and behavior. [The two
-layers](/guide/two-layers/) compares them.
+layers](/guides/two-layers/) compares them.
 
 ## What gobpfgo does not do
 
@@ -272,7 +274,7 @@ libbpf is in [Differences from libbpf](/reference/differences/).
 ## Next
 
 <LinkCard
-	title="Install"
-	description="The kernel, permissions and toolchain the tutorial needs, and how to compile a BPF object."
-	href="/start/install/"
+	title="Tracepoints"
+	description="Read the tracepoint's record and count opens per file name in a hash map."
+	href="/fundamentals/tracepoints/"
 />

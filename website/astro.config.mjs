@@ -6,6 +6,24 @@ import starlight from '@astrojs/starlight';
 export default defineConfig({
 	site: 'https://gobpfgo.com',
 	base: '/',
+	// The chapters moved from guide/ and start/ to fundamentals/ and guides/.
+	// A static build writes each old path as a page that redirects to the
+	// new one with a meta refresh.
+	redirects: {
+		'/start/what-is-ebpf/': '/fundamentals/what-is-ebpf/',
+		'/guide/tracepoints/': '/fundamentals/tracepoints/',
+		'/guide/kprobes/': '/fundamentals/kprobes/',
+		'/guide/hooks/': '/fundamentals/hooks/',
+		'/guide/maps/': '/fundamentals/maps/',
+		'/guide/helpers/': '/fundamentals/helpers/',
+		'/guide/core-and-btf/': '/fundamentals/core-and-btf/',
+		'/guide/buffers/': '/fundamentals/buffers/',
+		'/guide/choosing-an-api/': '/guides/choosing-an-api/',
+		'/guide/two-layers/': '/guides/two-layers/',
+		'/guide/typed/': '/guides/typed/',
+		'/guide/state-cache/': '/guides/state-cache/',
+		'/guide/production/': '/guides/production/',
+	},
 	vite: {
 		server: {
 			// Pages embed the example sources from ../examples with ?raw
@@ -31,23 +49,32 @@ export default defineConfig({
 				},
 				{
 					label: 'Getting started',
-					items: ['start/what-is-ebpf', 'start/install', 'start/first-program'],
+					items: ['start/install', 'start/first-program'],
 				},
 				{
-					label: 'Guide',
+					label: 'BPF fundamentals',
 					items: [
-						'guide/two-layers',
-						'guide/tracepoints',
-						'guide/kprobes',
-						'guide/hooks',
-						'guide/maps',
-						'guide/helpers',
-						'guide/core-and-btf',
-						'guide/buffers',
-						'guide/choosing-an-api',
-						'guide/typed',
-						'guide/state-cache',
-						'guide/production',
+						'fundamentals',
+						'fundamentals/what-is-ebpf',
+						'fundamentals/tracepoints',
+						'fundamentals/kprobes',
+						'fundamentals/hooks',
+						'fundamentals/maps',
+						'fundamentals/helpers',
+						'fundamentals/core-and-btf',
+						'fundamentals/buffers',
+					],
+				},
+				{
+					label: 'API guides',
+					items: [
+						'guides',
+						'guides/choosing-an-api',
+						'guides/two-layers',
+						'guides/stream',
+						'guides/typed',
+						'guides/state-cache',
+						'guides/production',
 					],
 				},
 				{

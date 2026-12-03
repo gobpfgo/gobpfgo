@@ -47,7 +47,7 @@ for in a way a tracepoint program is not.
 Use a tracepoint when one covers the event, and a kprobe for what no
 tracepoint reaches: a function deep inside a subsystem, or arguments the
 tracepoint does not record. On a kernel built with BTF, an fentry program,
-covered in [Choosing a hook](/guide/hooks/), reaches the same
+covered in [Choosing a hook](/fundamentals/hooks/), reaches the same
 functions with typed arguments.
 
 ## Which functions can be probed
@@ -200,7 +200,7 @@ processed 68 insns (limit 1000000) max_states_per_insn 0 total_states 0 peak_sta
 For a buffer larger than the stack allows, the program uses a map value as
 scratch space: a per-CPU array with one entry gives each CPU its own buffer,
 which the program fills and uses as a key. The [maps
-chapter](/guide/maps/) covers per-CPU maps.
+chapter](/fundamentals/maps/) covers per-CPU maps.
 
 ## The Go program
 
@@ -279,7 +279,7 @@ twice and `/sys/bus/event_source/devices/kprobe/format/retprobe` once, to
 create the kretprobe through the PMU. Those paths are longer than 31 bytes and
 share their first 31, so the 32-byte key truncates all three to the same
 `/sys/bus/event_source/devices/k`, the case described in [Names longer than
-the buffer](/guide/tracepoints/#names-longer-than-the-buffer).
+the buffer](/fundamentals/tracepoints/#names-longer-than-the-buffer).
 
 As with the tracepoint, the probes fire for every process on the machine, so
 other opens and other failures can add lines and raise the counts, and the
@@ -293,5 +293,5 @@ fentry program on the same function.
 <LinkCard
 	title="Choosing a hook"
 	description="What fires each hook, what it receives and what it needs, with an fentry example on do_sys_openat2."
-	href="/guide/hooks/"
+	href="/fundamentals/hooks/"
 />

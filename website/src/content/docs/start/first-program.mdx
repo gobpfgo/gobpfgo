@@ -8,6 +8,10 @@ import { FileTree, LinkCard, Steps } from '@astrojs/starlight/components';
 import bpfSource from '../../../../../examples/tutorial/step01/open_count.bpf.c?raw';
 import goSource from '../../../../../examples/tutorial/step01/main.go?raw';
 
+{/*
+<!-- anchors-ok: syscalls/sys_enter_openat | a tracepoint name, not a citation -->
+*/}
+
 This chapter builds a small tool that counts `openat(2)` system calls. The BPF
 program attaches to the tracepoint `syscalls/sys_enter_openat` and adds one to
 a counter in a map each time the tracepoint fires. The Go program loads it,
@@ -26,7 +30,7 @@ below, which are built and run as part of the examples.
       - open_count.bpf.c the BPF program
       - main.go the Go program
       - core/
-        - main.go the same program on the libbpf core, for the next chapter
+        - main.go the same program on the libbpf core, for The two layers
 
 </FileTree>
 
@@ -109,7 +113,7 @@ one, but most tracing programs soon use one, such as `bpf_probe_read_kernel`.
 />
 
 The program follows the lifecycle from [What is
-eBPF](/start/what-is-ebpf/#how-user-space-loads-and-attaches), one
+eBPF](/fundamentals/what-is-ebpf/#how-user-space-loads-and-attaches), one
 call per step.
 
 1. **Open.** `bpf.OpenFile("open_count.bpf.o", nil)` reads and parses the
@@ -274,11 +278,13 @@ the program from `examples/tutorial/step01`.
 
 ## Next
 
-The next chapter shows the same program written against the libbpf core, and
-when to use each package.
+The BPF fundamentals take the kernel side one topic per chapter, starting
+from the concepts behind this program. [The two layers](/guides/two-layers/),
+in the API guides, shows the same program written against the libbpf core,
+and when to use each package.
 
 <LinkCard
-	title="The two layers"
-	description="The bpf layer and the libbpf core side by side, and how to choose between them."
-	href="/guide/two-layers/"
+	title="BPF fundamentals"
+	description="Programs and the verifier, hooks, maps, helpers, BTF and CO-RE, and buffers, one chapter each."
+	href="/fundamentals/"
 />

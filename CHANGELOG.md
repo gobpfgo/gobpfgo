@@ -30,6 +30,15 @@ are fixes only.
 - The manual's Choosing an API, Typed maps and buffers and State cache
   chapters, and the `step10-typed` example.
 
+### Changed
+
+- The manual is split into BPF fundamentals, the kernel side, and API
+  guides, the Go packages, each with a landing page. A new Streams guide
+  holds the `bpf` ring and perf buffer readers and `bpf/stream`, which the
+  Buffers chapter covered before. The chapters moved from `/guide/` and
+  `/start/what-is-ebpf/` to `/fundamentals/` and `/guides/`, and the old
+  URLs redirect to the new ones.
+
 ## [0.1.0] - 2026-12-01
 
 The first release. gobpfgo is a pure-Go port of libbpf 1.9, pinned at

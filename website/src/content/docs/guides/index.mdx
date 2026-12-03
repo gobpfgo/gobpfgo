@@ -1,0 +1,51 @@
+---
+title: API guides
+description: The Go side of gobpfgo, one package per guide. The libbpf core and the bpf layer, event streams, typed maps and buffers, the state cache, and running a tool in production.
+---
+
+import { LinkCard } from '@astrojs/starlight/components';
+
+The [BPF fundamentals](/fundamentals/) keep their Go programs small: they
+use the `bpf` layer, encode keys and values as byte slices by hand and run
+their own poll loops. These guides cover the Go side in full: the five
+packages of gobpfgo, what each adds over the one below it, and what it takes
+to run a tool built on them.
+
+The packages are layers: `bpf` forwards to `libbpf`, `bpf/stream` builds on
+`bpf`, and `bpf/typed` builds on both and on `bpf/cache`, which knows nothing
+about BPF. No package hides the ones below it, so one program can open and
+load with `bpf`, read events through a typed channel, and call a `libbpf`
+function the layer does not forward.
+[Choosing an API](/guides/choosing-an-api/) compares the five and says which
+fits a job; read it first.
+
+## The package map
+
+Each package, with the guide that covers it:
+
+| Package | What it is | Guide |
+|---|---|---|
+| [`libbpf`](https://github.com/gobpfgo/gobpfgo/tree/main/libbpf) | The core: the port of libbpf's C API, free functions over opaque handles, with libbpf's names, behavior and errnos. | [The two layers](/guides/two-layers/) |
+| [`bpf`](https://github.com/gobpfgo/gobpfgo/tree/main/bpf) | The layer: `Object`, `Program`, `Map` and `Link`, and the buffer readers, with methods and explicit lifetimes. Each method forwards one core call. | [The two layers](/guides/two-layers/); the ring and perf buffer readers in [Streams](/guides/stream/) |
+| [`bpf/stream`](https://github.com/gobpfgo/gobpfgo/tree/main/bpf/stream) | Ring and perf buffers read into a bounded `[]byte` channel by a goroutine. | [Streams](/guides/stream/#the-stream-package) |
+| [`bpf/typed`](https://github.com/gobpfgo/gobpfgo/tree/main/bpf/typed) | A packed codec with struct tags, typed maps and per-CPU maps, typed ring and perf buffer channels, and `Cached`, a state cache in front of a typed map. | [Typed maps and buffers](/guides/typed/); `Cached` in [State cache](/guides/state-cache/) |
+| [`bpf/cache`](https://github.com/gobpfgo/gobpfgo/tree/main/bpf/cache) | A generic LRU and a copy-on-write snapshot cell, with no BPF dependency. | [State cache](/guides/state-cache/#bpfcache-the-parts) |
+
+The [API reference](/reference/api/) lists the calls of the two base
+packages, `libbpf` and `bpf`, by task.
+
+## Running a tool
+
+[Production](/guides/production/) is about the tool rather than one
+package: capabilities, errors and the verifier log, destruction order,
+pinning across processes, loading in two steps, feature probes, the module
+allowlist, testing and performance. Its example keeps a count and a link
+alive after the process that made them exits.
+
+## Next
+
+<LinkCard
+	title="Choosing an API"
+	description="The five Go packages of gobpfgo, from the libbpf port to typed maps and a state cache, and which one fits a job."
+	href="/guides/choosing-an-api/"
+/>

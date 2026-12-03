@@ -67,5 +67,5 @@ fields of the wrong attach type are refused.
   task.
 - [Kernel support](/reference/kernel-support/): the oldest kernel
   for each feature, and the kernel configuration.
-- [The two layers](/guide/two-layers/): when to use the `bpf` layer
+- [The two layers](/guides/two-layers/): when to use the `bpf` layer
   and when the `libbpf` core.

@@ -23,18 +23,18 @@ port a C loader line by line. The calls only the core has take no object,
 program, map, link or buffer, so a program written against the layer calls
 them directly; the layer does not give out the core handle inside its types,
 so an object opened with one package stays with that package. [The two
-layers](/guide/two-layers/) shows the same program on both.
+layers](/guides/two-layers/) shows the same program on both.
 
 **Above the layer.** Three Go-only packages build on the layer and leave it
 unchanged; this page's task index covers the two packages above, and each of
-these has its chapter. [Choosing an API](/guide/choosing-an-api/) compares
+these has its chapter. [Choosing an API](/guides/choosing-an-api/) compares
 all five.
 
 | Package | What it is | Chapter |
 |---|---|---|
-| [`bpf/stream`](https://github.com/gobpfgo/gobpfgo/tree/main/bpf/stream) | Ring and perf buffers read into a bounded `[]byte` channel by a goroutine. | [Buffers](/guide/buffers/#the-stream-package) |
-| [`bpf/typed`](https://github.com/gobpfgo/gobpfgo/tree/main/bpf/typed) | A packed codec with struct tags, typed maps and per-CPU maps, typed buffer channels, and `Cached`, a state cache in front of a typed map. | [Typed maps and buffers](/guide/typed/), [State cache](/guide/state-cache/) |
-| [`bpf/cache`](https://github.com/gobpfgo/gobpfgo/tree/main/bpf/cache) | A generic LRU and a copy-on-write snapshot cell, with no BPF dependency. | [State cache](/guide/state-cache/#bpfcache-the-parts) |
+| [`bpf/stream`](https://github.com/gobpfgo/gobpfgo/tree/main/bpf/stream) | Ring and perf buffers read into a bounded `[]byte` channel by a goroutine. | [Streams](/guides/stream/#the-stream-package) |
+| [`bpf/typed`](https://github.com/gobpfgo/gobpfgo/tree/main/bpf/typed) | A packed codec with struct tags, typed maps and per-CPU maps, typed buffer channels, and `Cached`, a state cache in front of a typed map. | [Typed maps and buffers](/guides/typed/), [State cache](/guides/state-cache/) |
+| [`bpf/cache`](https://github.com/gobpfgo/gobpfgo/tree/main/bpf/cache) | A generic LRU and a copy-on-write snapshot cell, with no BPF dependency. | [State cache](/guides/state-cache/#bpfcache-the-parts) |
 
 **The supported surface.** The core exports libbpf's object API, the
 `bpf_object__`, `bpf_program__`, `bpf_map__`, `bpf_link__` and `btf__` calls
@@ -182,7 +182,7 @@ oldest kernels are from [Kernel support](/reference/kernel-support/).
 | Pin or unpin every program | `Object.PinPrograms`, `Object.UnpinPrograms` | `BpfObjectPinPrograms`, `BpfObjectUnpinPrograms` | |
 | Pin or unpin everything | `Object.Pin`, `Object.Unpin` | `BpfObjectPin`, `BpfObjectUnpin` | Every map and program. Links pin one at a time. |
 
-The [production chapter](/guide/production/#pinning) covers pin paths
+The [production chapter](/guides/production/#pinning) covers pin paths
 and reusing a pinned map.
 
 ### Buffers
@@ -248,7 +248,7 @@ of `libbpf.Error` are:
 `errors.Is(err, unix.ENOENT)` tests the errno with the constants of
 `golang.org/x/sys/unix` or `syscall`, and `errors.As` with a
 `*libbpf.Error` target gives the fields. The [tracepoints
-chapter](/guide/tracepoints/#the-go-program) ends its map walk on
+chapter](/fundamentals/tracepoints/#the-go-program) ends its map walk on
 `errors.Is(err, unix.ENOENT)`. Common errnos are `EPERM` for missing
 privilege, `EACCES` for a program the verifier proved unsafe, `EINVAL` for
 an argument or program the kernel or loader cannot accept, and `EOPNOTSUPP`
@@ -271,7 +271,7 @@ loads that succeed too, set a level and, if you want, a buffer:
 
 Messages where libbpf warns and carries on go to the print function that
 `LibbpfSetPrint` sets, and to standard error by default. The [production
-chapter](/guide/production/#errors-and-the-verifier-log) shows a
+chapter](/guides/production/#errors-and-the-verifier-log) shows a
 verifier log in an error and a print function.
 
 ## Options
@@ -339,7 +339,7 @@ libbpf](/reference/differences/) gives the reason.
 
 `AttachMode` is a `libbpf.ProbeAttachMode`: `ProbeAttachModeDefault`,
 `ProbeAttachModeLegacy`, `ProbeAttachModePerf` or `ProbeAttachModeLink`,
-as the [kprobes chapter](/guide/kprobes/#how-the-loader-creates-a-kprobe)
+as the [kprobes chapter](/fundamentals/kprobes/#how-the-loader-creates-a-kprobe)
 describes. A BPF cookie needs a perf link, from Linux 5.15.
 
 ## Build constraints

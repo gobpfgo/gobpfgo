@@ -14,7 +14,7 @@ keeps the last value read in Go and serves it until it is due for a refresh.
 
 gobpfgo splits this in two. [`bpf/cache`](https://github.com/gobpfgo/gobpfgo/tree/main/bpf/cache) holds the parts, a generic LRU and a
 copy-on-write snapshot cell, and knows nothing about BPF. `typed.Cached`
-composes them with a [typed map](/guide/typed/#typed-maps) into a
+composes them with a [typed map](/guides/typed/#typed-maps) into a
 read-through cache with an optional TTL.
 
 ## A cache, not a mirror
@@ -313,5 +313,5 @@ being read.
 <LinkCard
 	title="Production"
 	description="Run a tool for real: capabilities, verifier logs and errors, destruction order, pinning across processes, feature probes, testing and performance."
-	href="/guide/production/"
+	href="/guides/production/"
 />

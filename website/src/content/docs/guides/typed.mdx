@@ -16,7 +16,7 @@ back; **`Map`** and **`PerCPUMap`** are views of a `*bpf.Map` with typed
 keys and values; **`RingBuffer`** and **`PerfBuffer`** are channels of
 decoded records. Each still makes the same map call as the layer; the
 package adds the encoding and nothing else, apart from the state cache,
-which has [its own chapter](/guide/state-cache/).
+which has [its own chapter](/guides/state-cache/).
 
 The example reads one tracepoint program's three maps through all of them.
 
@@ -215,7 +215,7 @@ write a single value, need the layer's `Map.Update`.
 `typed.NewRingBuffer[T](m, decode, opts)` and `typed.NewPerfBuffer[T]` read
 a ring buffer or a perf event array as a channel of `T`, or of
 `typed.PerfEvent[T]`, the CPU and the decoded record. Each wraps one
-[`bpf/stream`](/guide/buffers/#the-stream-package) stream, whose goroutine
+[`bpf/stream`](/guides/stream/#the-stream-package) stream, whose goroutine
 polls the map and copies each record into a bounded raw channel, and adds a
 second goroutine that decodes each record and sends it on `Events`:
 
@@ -268,7 +268,7 @@ place without a copy.
 
 `handle_openat` runs on every `openat(2)` on the system. For every process
 it counts the open under the process name in `stats`, a hash of
-`struct comm_stats`, as [step06](/guide/helpers/) does. For the Go process
+`struct comm_stats`, as [step06](/fundamentals/helpers/) does. For the Go process
 alone, which `target_tgid` selects, it adds one to its CPU's slot of
 `opens`, a per-CPU array, and sends a `struct event` through the `events`
 ring buffer. The event has a 4-byte hole after `dfd`, because `flags` is a
@@ -302,7 +302,7 @@ so it runs first.
 file has arrived. `printStats` reads the process's own entry with `Lookup`,
 then through a `Cached` with a 200 ms TTL: a second `Get` right after three
 more opens returns the same snapshot, and one after the TTL reads the map
-again; the [state cache chapter](/guide/state-cache/) explains why.
+again; the [state cache chapter](/guides/state-cache/) explains why.
 `printPerCPU` sums the per-CPU counts, and `printTop` walks `stats` with
 `Keys`.
 
@@ -359,5 +359,5 @@ and other process names change from run to run.
 <LinkCard
 	title="State cache"
 	description="Serve map state from an LRU with TTL refresh, stale snapshots and ENOENT handling, and build your own cache from its parts."
-	href="/guide/state-cache/"
+	href="/guides/state-cache/"
 />
