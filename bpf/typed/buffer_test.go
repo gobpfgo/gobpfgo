@@ -184,15 +184,17 @@ func TestRingBufferCloseWithBlockedDecoder(t *testing.T) {
 }
 
 func TestRingBufferNil(t *testing.T) {
-	var r *RingBuffer[uint32]
-	r.Close()
-	if r.Events() != nil || r.DecodeErrors() != 0 || r.DroppedByChannel() != 0 || r.Err() != nil {
-		t.Fatal("a nil *RingBuffer returned a non-zero value")
+	for _, r := range []*RingBuffer[uint32]{nil, {}} {
+		r.Close()
+		if r.Events() != nil || r.DecodeErrors() != 0 || r.DroppedByChannel() != 0 || r.Err() != nil {
+			t.Fatalf("%#v returned a non-zero value", r)
+		}
 	}
-	var p *PerfBuffer[uint32]
-	p.Close()
-	if p.Events() != nil || p.DecodeErrors() != 0 || p.DroppedByChannel() != 0 || p.Lost() != 0 || p.Err() != nil {
-		t.Fatal("a nil *PerfBuffer returned a non-zero value")
+	for _, p := range []*PerfBuffer[uint32]{nil, {}} {
+		p.Close()
+		if p.Events() != nil || p.DecodeErrors() != 0 || p.DroppedByChannel() != 0 || p.Lost() != 0 || p.Err() != nil {
+			t.Fatalf("%#v returned a non-zero value", p)
+		}
 	}
 }
 

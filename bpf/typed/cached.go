@@ -237,7 +237,14 @@ func (c *Cached[K, V]) load(k K) (*cache.Snapshot[V], error) {
 // publishes the result: the new value, or old's value marked stale with
 // the error.
 func (c *Cached[K, V]) refresh(k K, e *cache.Entry[V], old *cache.Snapshot[V]) (*cache.Snapshot[V], error) {
-	defer e.EndRefresh()
+	// Every return publishes, which opens the gate. A read that panics,
+	// such as in a BPFCodec, must not leave the key unrefreshable.
+	defer func() {
+		if r := recover(); r != nil {
+			e.EndRefresh()
+			panic(r)
+		}
+	}()
 	now := c.now()
 	v, err := c.m.Lookup(k)
 	if err != nil {

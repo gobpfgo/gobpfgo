@@ -72,8 +72,12 @@ func (e *Entry[V]) Publish(s *Snapshot[V]) {
 	e.refreshing.Store(false)
 }
 
-// EndRefresh opens the refresh gate without publishing. It is idempotent
-// and safe after Publish, so a writer may defer it.
+// EndRefresh opens the refresh gate without publishing, for a writer that
+// has nothing to publish. It is idempotent and never touches the snapshot,
+// so calling it after Publish changes nothing for readers. Publish already
+// opened the gate, though, and another writer may hold it by then, which
+// EndRefresh would open under it: call it on the path that does not
+// publish, not deferred after one that does.
 func (e *Entry[V]) EndRefresh() {
 	e.refreshing.Store(false)
 }

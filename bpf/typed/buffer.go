@@ -169,7 +169,7 @@ func newRingBuffer[T any](src eventSource[[]byte], decode DecodeFunc[T]) *RingBu
 // Events returns the channel the decoded records arrive on. It is closed
 // when the stream stops, by Close or by a poll error.
 func (r *RingBuffer[T]) Events() <-chan T {
-	if r == nil {
+	if r == nil || r.d == nil {
 		return nil
 	}
 	return r.d.events
@@ -177,7 +177,7 @@ func (r *RingBuffer[T]) Events() <-chan T {
 
 // DecodeErrors returns how many records failed to decode and were dropped.
 func (r *RingBuffer[T]) DecodeErrors() uint64 {
-	if r == nil {
+	if r == nil || r.d == nil {
 		return 0
 	}
 	return r.d.decodeErrors.Load()
@@ -186,7 +186,7 @@ func (r *RingBuffer[T]) DecodeErrors() uint64 {
 // DroppedByChannel returns how many records the raw stream dropped because
 // its channel was full. See stream.RingBuffer.DroppedByChannel.
 func (r *RingBuffer[T]) DroppedByChannel() uint64 {
-	if r == nil {
+	if r == nil || r.d == nil {
 		return 0
 	}
 	return r.d.src.DroppedByChannel()
@@ -195,7 +195,7 @@ func (r *RingBuffer[T]) DroppedByChannel() uint64 {
 // Err returns the poll error that stopped the raw stream, or nil. It is safe
 // to call after Close.
 func (r *RingBuffer[T]) Err() error {
-	if r == nil {
+	if r == nil || r.d == nil {
 		return nil
 	}
 	return r.d.src.Err()
@@ -206,7 +206,7 @@ func (r *RingBuffer[T]) Err() error {
 // Decoded records already in Events stay readable after Close; raw records
 // not yet decoded are discarded.
 func (r *RingBuffer[T]) Close() {
-	if r == nil {
+	if r == nil || r.d == nil {
 		return
 	}
 	r.d.close()
@@ -268,7 +268,7 @@ func newPerfBuffer[T any](src perfSource, decode DecodeFunc[T]) *PerfBuffer[T] {
 // Events returns the channel the decoded records arrive on. It is closed
 // when the stream stops, by Close or by a poll error.
 func (p *PerfBuffer[T]) Events() <-chan PerfEvent[T] {
-	if p == nil {
+	if p == nil || p.d == nil {
 		return nil
 	}
 	return p.d.events
@@ -276,7 +276,7 @@ func (p *PerfBuffer[T]) Events() <-chan PerfEvent[T] {
 
 // DecodeErrors returns how many records failed to decode and were dropped.
 func (p *PerfBuffer[T]) DecodeErrors() uint64 {
-	if p == nil {
+	if p == nil || p.d == nil {
 		return 0
 	}
 	return p.d.decodeErrors.Load()
@@ -285,7 +285,7 @@ func (p *PerfBuffer[T]) DecodeErrors() uint64 {
 // DroppedByChannel returns how many records the raw stream dropped because
 // its channel was full. See stream.PerfBuffer.DroppedByChannel.
 func (p *PerfBuffer[T]) DroppedByChannel() uint64 {
-	if p == nil {
+	if p == nil || p.d == nil {
 		return 0
 	}
 	return p.src.DroppedByChannel()
@@ -294,7 +294,7 @@ func (p *PerfBuffer[T]) DroppedByChannel() uint64 {
 // Lost returns the records the kernel reported lost. See
 // stream.PerfBuffer.Lost.
 func (p *PerfBuffer[T]) Lost() uint64 {
-	if p == nil {
+	if p == nil || p.d == nil {
 		return 0
 	}
 	return p.src.Lost()
@@ -303,7 +303,7 @@ func (p *PerfBuffer[T]) Lost() uint64 {
 // Err returns the poll error that stopped the raw stream, or nil. It is safe
 // to call after Close.
 func (p *PerfBuffer[T]) Err() error {
-	if p == nil {
+	if p == nil || p.d == nil {
 		return nil
 	}
 	return p.src.Err()
@@ -313,7 +313,7 @@ func (p *PerfBuffer[T]) Err() error {
 // releases the reader and removes its perf events from the map. It is
 // idempotent and safe on a nil *PerfBuffer.
 func (p *PerfBuffer[T]) Close() {
-	if p == nil {
+	if p == nil || p.d == nil {
 		return
 	}
 	p.d.close()
