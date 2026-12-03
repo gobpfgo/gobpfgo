@@ -21,7 +21,7 @@ Read the versions below with four rules in mind:
 - **Distribution kernels backport BPF features**, so a feature can work on a
   kernel whose version number is older than the minimum. Probe for the
   feature, as the [production
-  chapter](/guide/production/#feature-probes-and-kernel-support)
+  chapter](/guides/production/#feature-probes-and-kernel-support)
   shows, rather than compare versions.
 
 "any" means the feature runs in user space and makes no `bpf()` call.
@@ -124,7 +124,7 @@ per-CPU global data, tracing multi, callx and cgroup struct_ops.
 - **Permissions:** loading and attaching need root, or `CAP_BPF` with
   `CAP_PERFMON` for tracing programs and `CAP_NET_ADMIN` for networking ones.
   Opening objects, linking, dedup and dumps need no privilege. The
-  [production chapter](/guide/production/#privileges) covers the
+  [production chapter](/guides/production/#privileges) covers the
   files a tool also reads.
 - **Locked memory:** kernels before 5.11 charge BPF maps and programs to
   `RLIMIT_MEMLOCK`. As libbpf does, gobpfgo raises the process's limit to

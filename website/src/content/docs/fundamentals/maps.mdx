@@ -10,6 +10,10 @@ import mapTypes from '../../../assets/diagrams/map-types.svg';
 import bpfSource from '../../../../../examples/tutorial/step05-maps/open_filter.bpf.c?raw';
 import goSource from '../../../../../examples/tutorial/step05-maps/main.go?raw';
 
+{/*
+<!-- anchors-ok: 1693105 | a process ID from a run, not a commit -->
+*/}
+
 Every program so far kept its results in a map: an array with one counter,
 then hash maps keyed by file name. This chapter covers what those programs
 used without explaining: how a map is declared, which type to pick, the flags
@@ -31,6 +35,7 @@ opens of the Go program's own process.
 A map is declared in C as a variable of an anonymous struct type, placed in
 the `.maps` section:
 
+{/* anchors-ok: a sketch written for this page, not quoted from a file */}
 ```c
 struct {
 	__uint(type, BPF_MAP_TYPE_HASH);
@@ -97,7 +102,7 @@ write records of any size into one buffer shared by all CPUs, and user space
 reads them in order; `max_entries` is the buffer's size in bytes. The older
 **perf event array**, `BPF_MAP_TYPE_PERF_EVENT_ARRAY`, keeps one buffer per
 CPU instead. Both stream events to user space, and the [buffers
-chapter](/guide/buffers/) covers them.
+chapter](/fundamentals/buffers/) covers them.
 
 **Program array**, `BPF_MAP_TYPE_PROG_ARRAY`, holds program descriptors. A
 program jumps to the program in one of its slots with the
@@ -147,6 +152,7 @@ freezes the map at load, so the verifier treats the value as a constant and
 can drop the code it rules out. That makes `.rodata` the usual place for
 settings fixed at startup:
 
+{/* anchors-ok: a declaration written for this page, as the step08 to step10 programs write it */}
 ```c
 const volatile __u32 target_tgid = 0;
 ```
@@ -316,5 +322,5 @@ a BPF program may call. The next chapter explains what they are.
 <LinkCard
 	title="Helpers"
 	description="What a helper is, what the verifier checks, how to list the helpers a program may call, and how kfuncs differ, with a program that records opens and times per process name."
-	href="/guide/helpers/"
+	href="/fundamentals/helpers/"
 />

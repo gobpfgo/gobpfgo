@@ -308,7 +308,7 @@ open on `cgroupFD`, such as a directory under `/sys/fs/cgroup`.
 
 No chapter of this guide covers LSM, XDP, tc or cgroup programs. Reading
 kernel structs such as the `struct file` an LSM program receives is the
-subject of [CO-RE and BTF](/guide/core-and-btf/). The attach calls
+subject of [CO-RE and BTF](/fundamentals/core-and-btf/). The attach calls
 are documented in the `bpf` package, which `go doc
 github.com/gobpfgo/gobpfgo/bpf Program` lists and the [API
 reference](/reference/api/#attach) indexes, and the minimum kernels
@@ -323,5 +323,5 @@ map types, how to declare them, and how Go reads and writes them.
 <LinkCard
 	title="Maps"
 	description="Map declarations and types, flags, global data and pinning, with a config map that Go writes before the program runs."
-	href="/guide/maps/"
+	href="/fundamentals/maps/"
 />

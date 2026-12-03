@@ -1,0 +1,230 @@
+---
+title: Streams
+description: Read the records a BPF program sends through a ring buffer or a perf buffer from Go, with the bpf callback readers and their poll loop, or with the bpf/stream package, which reads one map into a bounded channel from a goroutine.
+---
+
+import { LinkCard } from '@astrojs/starlight/components';
+
+A BPF program sends records to Go through a ring buffer or a perf buffer.
+The [buffers chapter](/fundamentals/buffers/) covers the kernel side: how
+each buffer stores its records, their sizes and limits, how records are lost,
+and which buffer to use, with an example that sends one record per open
+through both. This guide covers the Go side, in two packages:
+
+- **`bpf.RingBuffer` and `bpf.PerfBuffer`**, in the `bpf` layer, call a
+  function of yours for each record and leave the poll loop to you.
+- **[`bpf/stream`](https://github.com/gobpfgo/gobpfgo/tree/main/bpf/stream)**
+  runs that loop in a goroutine and sends a copy of each record on a bounded
+  channel.
+
+A third choice decodes the records into Go types: `typed.RingBuffer[T]` and
+`typed.PerfBuffer[T]` wrap a stream, and [Typed maps and
+buffers](/guides/typed/#typed-buffers) covers them.
+
+## The callback readers
+
+The `bpf` layer has one reader for each kind. `bpf.NewRingBuffer(m, sample)`
+reads a ring buffer map. `bpf.NewPerfBuffer(m, pageCnt, sample, lost, opts)`
+reads a perf event array, with a ring of `pageCnt` pages for each CPU, as the
+[buffers chapter](/fundamentals/buffers/#the-perf-buffer) describes. The
+caller owns each reader and closes it; a `PerfBuffer` is closed before its
+`Object`, because its `Close` removes the perf events from the map through the
+map's descriptor. The step08 example creates one of each and polls them in
+turn:
+
+{/* anchors-ok: a sketch shortened from examples/tutorial/step08-buffers/main.go, not quoted from it */}
+```go
+var ringRecords, perfRecords [][]byte
+var lost uint64
+
+ring, err := bpf.NewRingBuffer(obj.Map("events"), func(data []byte) int {
+	ringRecords = append(ringRecords, bytes.Clone(data))
+	return 0 // a negative value stops Poll with that errno
+})
+if err != nil {
+	return err
+}
+defer ring.Close()
+
+perf, err := bpf.NewPerfBuffer(obj.Map("perf_events"), 8,
+	func(cpu int, data []byte) { perfRecords = append(perfRecords, bytes.Clone(data)) },
+	func(cpu int, count uint64) { lost += count },
+	nil)
+if err != nil {
+	return err
+}
+defer perf.Close() // runs before the obj.Close deferred earlier
+
+for running() {
+	if _, err := ring.Poll(100); err != nil && !errors.Is(err, unix.EINTR) {
+		return err
+	}
+	if _, err := perf.Poll(100); err != nil && !errors.Is(err, unix.EINTR) {
+		return err
+	}
+}
+```
+
+The [buffers chapter](/fundamentals/buffers/#the-go-program) walks through
+the whole program, with its output on 6.18.
+
+### Poll, Consume and epoll
+
+`Poll(timeoutMS)` waits up to `timeoutMS` milliseconds, with
+`epoll_wait(2)`, until a ring has records, then reads the rings that have
+them and calls the callback once per record. A negative timeout waits with no
+limit, and 0 does not wait. `RingBuffer.Poll` returns the number of records
+it read; `PerfBuffer.Poll` returns the number of CPU rings that had records.
+
+`Consume()` reads every ring without waiting, whether epoll reported it or
+not, and `RingBuffer.ConsumeN(n)` stops after `n` records. They suit a loop
+that already knows records are there, or a last read of the rings before
+exit. `EpollFD()` returns the reader's epoll descriptor, to wait on it in an
+event loop of your own, next to other descriptors.
+
+Neither reader retries an interrupted wait, as libbpf does not: when a signal
+arrives during `epoll_wait`, `Poll` returns `EINTR`. A Go program receives
+signals it never asked for: the runtime sends `SIGURG` to a thread to preempt
+the goroutine running on it. Treat `EINTR` as a poll that read nothing, as
+the example does.
+
+### The callbacks
+
+A callback runs on the goroutine that called `Poll` or `Consume`, one record
+at a time, so state it shares with that goroutine needs no lock.
+
+`NewRingBuffer` takes a `func(data []byte) int`. A negative return value
+stops the read: `Poll` returns at once with that value as the errno, and the
+record that returned it counts as read, so the next `Poll` starts after it.
+On 6.18, a callback that returned `-int(unix.ECANCELED)` for the second of
+four records made `Poll` fail with:
+
+```text
+ring_buffer__poll: operation canceled
+```
+
+and the next `Consume` read the remaining 2. Positive values are ignored;
+return 0.
+
+`NewPerfBuffer` takes two callbacks: `sample(cpu, data)`, called for each
+record with the CPU it came from, and `lost(cpu, count)`, called when the
+kernel reports records it dropped. Either may be nil.
+
+In both readers, `data` is a slice of the ring's memory, not a copy. Once the
+callback returns, the reader moves the consumer position past the record and
+the kernel writes later records over those bytes. A perf record that crosses
+the end of its ring is first copied into a buffer of the reader's, which the
+next such record overwrites. Either way the slice is valid only during the
+call: copy what you keep, with `bytes.Clone` or by decoding it into a
+struct, which copies.
+
+### Wakeups
+
+A **wakeup** is the kernel telling the reader, through epoll, that a ring has
+records. Each one costs the kernel some work and wakes the thread blocked in
+`Poll`, so both buffers avoid sending one per record where they can.
+
+For a ring buffer, `bpf_ringbuf_submit` and `bpf_ringbuf_discard` wake the
+reader only when it has caught up: when the consumer position is at the
+record being submitted, which means Go has read everything before it and may
+be waiting. While Go is behind, it reaches the new record without a wakeup.
+The flag `BPF_RB_NO_WAKEUP` never wakes the reader and `BPF_RB_FORCE_WAKEUP`
+always does. `Poll` reads only the rings epoll reported, so records submitted
+with `BPF_RB_NO_WAKEUP` wait for a later wakeup or a `Consume`.
+
+For a perf buffer, the reader asks the kernel for a wakeup every
+`PerfBufferOpts.SamplePeriod` records, or every record when it is 0 or the
+options are nil, the default. A larger value wakes Go less often, and the
+records before the next wakeup wait in the ring, where `Consume` finds them.
+
+## The stream package
+
+The readers above leave the loop to the caller. Most tools want the same
+loop: poll, copy each record, hand it to a consumer, and stop on shutdown.
+`github.com/gobpfgo/gobpfgo/bpf/stream`, imported as `bpfstream` here, owns
+that loop. One stream reads one map into a bounded channel:
+
+{/* anchors-ok: a sketch written for this page, not quoted from a file */}
+```go
+ring, err := bpfstream.NewRingBuffer(obj.Map("events"), &bpfstream.RingBufferOpts{
+	Buffer: 4096,
+})
+if err != nil {
+	return err
+}
+defer ring.Close()
+
+for data := range ring.Events() {
+	// data is a copy; decode it or keep it.
+	_ = data
+}
+if err := ring.Err(); err != nil {
+	return err
+}
+```
+
+`NewRingBuffer` creates a `bpf.RingBuffer` over the map and starts a
+goroutine that polls it with `Poll(100)`. Each record is copied before it is
+sent, so the consumer may keep it. `Buffer` is the channel capacity, 1024
+when zero. When the channel is full the stream drops the new record and
+counts it in `DroppedByChannel`; it never blocks the poller. A blocking send
+would stop the poller, fill the ring and turn a visible Go drop into an
+invisible kernel drop. The ring keeps no kernel lost count, so a program
+that needs one counts its failed reservations in a map or a global.
+
+The perf stream is the same shape, with the CPU on each event and the
+kernel's lost count:
+
+{/* anchors-ok: a sketch written for this page, not quoted from a file */}
+```go
+perf, err := bpfstream.NewPerfBuffer(obj.Map("perf_events"), &bpfstream.PerfBufferOpts{
+	Buffer:  4096,
+	PageCnt: 8,
+})
+if err != nil {
+	return err
+}
+defer perf.Close()
+
+for ev := range perf.Events() {
+	// ev.CPU is the CPU that wrote the record; ev.Data is a copy.
+	_, _ = ev.CPU, ev.Data
+}
+if err := perf.Err(); err != nil {
+	return err
+}
+_ = perf.Lost()             // records the kernel reports lost
+_ = perf.DroppedByChannel() // records the stream drops
+```
+
+`PageCnt` is the size of each CPU's ring in pages, 8 when zero. The perf
+reader removes its perf events from the map through the map's descriptor, so
+`perf.Close` must run before `obj.Close`; the deferred calls run in reverse
+order, so a stream deferred after the object's close runs first.
+
+One stream reads one map. A program with several maps creates one stream
+for each, or uses `bpf.RingBuffer` and its `Add` method when it wants one
+epoll set over several ring maps. `Close` stops the goroutine, closes the
+events channel and releases the reader; it is idempotent. `Err` returns the
+poll error that stopped the stream, or nil after `Close`.
+
+The channels carry bytes. The [typed buffers](/guides/typed/#typed-buffers)
+of [`bpf/typed`](https://github.com/gobpfgo/gobpfgo/tree/main/bpf/typed) wrap a stream and decode each record into a Go struct on a
+second goroutine, with the same drop counts.
+
+## Records from Go to a program
+
+A user ring buffer carries records the other way: Go reserves, fills and
+submits them with `bpf.NewUserRingBuffer` and its `Reserve`, `Submit` and
+`Discard` methods, and a BPF program drains them with
+`bpf_user_ringbuf_drain`. The two sides only make sense together, so the
+[buffers chapter](/fundamentals/buffers/#the-user-ring-buffer-from-go) covers
+them in one section, with a sketch of each.
+
+## Next
+
+<LinkCard
+	title="Typed maps and buffers"
+	description="The packed codec and its struct tags, typed maps, per-CPU maps and typed ring and perf buffers, with a program that uses them all."
+	href="/guides/typed/"
+/>

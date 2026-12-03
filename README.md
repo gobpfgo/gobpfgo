@@ -129,7 +129,7 @@ A ratio is Go time divided by C time, so 1.00 is equal and above 1 is slower. Th
 - [Kernel, feature and architecture support](docs/kernel-support.md)
 - [Differences from libbpf](docs/differences.md)
 - [Changelog](CHANGELOG.md) and [release policy](RELEASING.md)
-- [Choosing an API](https://gobpfgo.com/guide/choosing-an-api/): the five packages, from the `libbpf` port to typed maps and the state cache, and which one fits a job; then [Typed maps and buffers](https://gobpfgo.com/guide/typed/) and [State cache](https://gobpfgo.com/guide/state-cache/).
+- [Choosing an API](https://gobpfgo.com/guides/choosing-an-api/): the five packages, from the `libbpf` port to typed maps and the state cache, and which one fits a job; then [Typed maps and buffers](https://gobpfgo.com/guides/typed/) and [State cache](https://gobpfgo.com/guides/state-cache/).
 - The package reference is in the godocs: `go doc github.com/gobpfgo/gobpfgo/bpf`, `go doc github.com/gobpfgo/gobpfgo/bpf/stream`, `go doc github.com/gobpfgo/gobpfgo/bpf/typed`, `go doc github.com/gobpfgo/gobpfgo/bpf/cache` and `go doc github.com/gobpfgo/gobpfgo/libbpf`.
 
 ## Layout and build
