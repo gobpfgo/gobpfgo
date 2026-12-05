@@ -9,10 +9,12 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"sync"
 	"syscall"
 	"testing"
 
@@ -515,4 +517,39 @@ func TestMapInfoLoad(t *testing.T) {
 	}
 	_, err = events.Info()
 	checkCoreErrno(t, "Info of a map the Load did not create", err, syscall.EINVAL)
+}
+
+// TestMapConcurrentLookup runs the element operations of one loaded map from
+// several goroutines at once, the concurrency Map documents, and requires
+// each lookup to see the value the map holds. It needs root to load.
+func TestMapConcurrentLookup(t *testing.T) {
+	obj := loadObject(t, mapCallsObject)
+	counts := obj.Map("counts")
+	if err := counts.Update(u32Key(1), u64Value(7), libbpf.BPF_ANY); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+
+	const goroutines, rounds = 8, 100
+	var wg sync.WaitGroup
+	errs := make(chan error, goroutines)
+	for range goroutines {
+		wg.Go(func() {
+			value := make([]byte, 8)
+			for range rounds {
+				if err := counts.Lookup(u32Key(1), value, 0); err != nil {
+					errs <- err
+					return
+				}
+				if got := binary.NativeEndian.Uint64(value); got != 7 {
+					errs <- fmt.Errorf("value = %d, want 7", got)
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Errorf("concurrent Lookup: %v", err)
+	}
 }

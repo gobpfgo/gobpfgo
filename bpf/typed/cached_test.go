@@ -237,7 +237,7 @@ func TestCachedGetAsync(t *testing.T) {
 	if s != first || err != nil {
 		t.Fatalf("due GetAsync = %+v, %v; want the current snapshot at once", s, err)
 	}
-	f.c.background.Wait()
+	f.c.Wait()
 	f.wantLookups(t, 2)
 	if s := f.get(t, 1, 11); !s.AttemptedAt.Equal(f.clock.Now()) {
 		t.Fatalf("background refresh published %+v", *s)
@@ -247,9 +247,50 @@ func TestCachedGetAsync(t *testing.T) {
 	f.setLookupErr(unix.EIO)
 	f.clock.advance(time.Second)
 	f.c.GetAsync(1)
-	f.c.background.Wait()
+	f.c.Wait()
 	if s, err := f.c.Get(1); err != nil || !s.Stale || !errors.Is(s.Err, unix.EIO) || s.Value.Count != 11 {
 		t.Fatalf("after a failed background refresh: %+v, %v", s, err)
+	}
+}
+
+// TestCachedWaitJoinsAsyncRefresh requires Wait to return only after a
+// GetAsync refresh has read the map, which is the join a caller makes before
+// closing the Object.
+func TestCachedWaitJoinsAsyncRefresh(t *testing.T) {
+	f := newCachedFixture(t, &CachedOpts{TTL: time.Second})
+	f.set(t, 1, 10)
+	if _, err := f.c.Get(1); err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	release := make(chan struct{})
+	reading := make(chan struct{}, 1)
+	f.fake.setLookupErr(func([]byte) error {
+		reading <- struct{}{}
+		<-release
+		return nil
+	})
+	f.clock.advance(time.Second)
+	if _, err := f.c.GetAsync(1); err != nil {
+		t.Fatalf("GetAsync: %v", err)
+	}
+	<-reading
+
+	done := make(chan struct{})
+	go func() {
+		f.c.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		t.Fatal("Wait returned while a refresh was reading the map")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(release)
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Wait did not return after the refresh finished")
 	}
 }
 
@@ -508,7 +549,7 @@ func TestCachedConcurrent(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	c.background.Wait()
+	c.Wait()
 }
 
 // poison decodes like a uint64 and panics on the value 0xdead, a stand-in
@@ -588,7 +629,7 @@ func TestCachedGetAsyncPanicPublishesStale(t *testing.T) {
 	if _, err := c.GetAsync(1); err != nil {
 		t.Fatalf("GetAsync = %v", err)
 	}
-	c.background.Wait()
+	c.Wait()
 
 	s, err := c.Get(1)
 	if err != nil {

@@ -27,8 +27,11 @@ var ErrClosed = errors.New("bpf: object is closed")
 // not owned by the Object and stays attached after Close until the caller
 // destroys it.
 //
-// An Object is not safe for concurrent use; in particular, Close must not
-// run while another goroutine uses the Object or one of its children.
+// An Object is not safe for concurrent use: Prepare, Load, Pin and Close,
+// and every call that changes the Object or one of its Maps, run one at a
+// time, and Close must not run while another goroutine uses the Object or
+// one of its children. The element operations of its Maps are the exception:
+// they may run concurrently with each other, as Map describes.
 type Object struct {
 	obj      *libbpf.BpfObject
 	programs []*Program

@@ -134,8 +134,9 @@
 // map, the view owns nothing and needs no Close, and it stops working when
 // the Object is closed. A RingBuffer or PerfBuffer owns its streams and
 // goroutines and is released by Close. A Cached owns only its LRU and needs
-// no Close; a GetAsync refresh may still run after its last use and then
-// ends on its own. A Codec is immutable and safe for
-// concurrent use; a view is as safe for concurrent use as the map under it,
-// and a buffer's methods are safe from any goroutine.
+// no Close; a GetAsync refresh may still run after its last use, so Wait
+// joins it before the Object closes. A Codec is immutable and safe for
+// concurrent use; the element operations of a view may run concurrently
+// while the Object is loaded, as bpf.Map describes; and a buffer's methods
+// are safe from any goroutine.
 package typed

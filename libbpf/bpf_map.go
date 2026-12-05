@@ -350,6 +350,12 @@ func BpfMapPinPath(m *BpfMap) string {
 // BpfMapLookupElem reads the value for key from a loaded map and copies it
 // into value.
 //
+// This call and the four next to it, BpfMapUpdateElem, BpfMapDeleteElem,
+// BpfMapLookupAndDeleteElem and BpfMapGetNextKey, may run concurrently with
+// each other once the map is loaded: each builds its own attribute of the
+// call and reads the map's descriptor and sizes. No other call on the object
+// may run while one of them does.
+//
 // key must match the map key size and value the size the kernel copies out,
 // or the call fails with EINVAL before the kernel could write past the end
 // of value. For most maps that is the map value size. A per-CPU map

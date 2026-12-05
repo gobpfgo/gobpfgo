@@ -13,6 +13,14 @@ import "github.com/gobpfgo/gobpfgo/libbpf"
 // its descriptor. After the Object is closed, every Map method with an error
 // result returns ErrClosed and the accessors return a zero value, -1 for FD
 // and false for IsPinned. Pins on bpffs outlive the Object.
+//
+// The element operations, Lookup, Update, Delete, LookupAndDelete and
+// NextKey, may run on several goroutines at once while the Object is loaded:
+// each reads the descriptor and the sizes and writes only the buffers the
+// caller passes. Every other call is exclusive, the setters on the map, the
+// Object's Prepare, Load, Pin and Close among them: none may run while
+// another call on the Object or its children is in flight. Object states the
+// rule for the Object as a whole.
 type Map struct {
 	m   *libbpf.BpfMap
 	obj *Object

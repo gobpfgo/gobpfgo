@@ -185,10 +185,20 @@ first, and `Purge` empties the cache.
 - The refresh gate is an atomic compare-and-swap, not a lock: a caller that
   loses it does not wait.
 
-`GetAsync`'s refreshes call the map from their own goroutines. The element
-calls of a loaded `bpf.Map` only read its state, so that is safe while the
-object is open; a refresh that runs after `obj.Close` publishes a stale
-snapshot with `bpf.ErrClosed`. `Cached` needs no `Close`.
+`GetAsync`'s refreshes call the map from their own goroutines, so one may
+still be reading when the call returns. The element operations of a loaded
+`bpf.Map` may run concurrently with each other, so a refresh next to `Get`,
+`Update` or another refresh is safe; `Close` is not one of them. Before
+closing the object, stop calling `GetAsync` and call `Wait`, which joins those
+goroutines:
+
+{/* anchors-ok: a sketch written for this page, not quoted from a file */}
+```go
+cached.Wait()
+obj.Close()
+```
+
+`Cached` needs no `Close` of its own.
 
 ## bpf/cache: the parts
 

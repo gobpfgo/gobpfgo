@@ -61,10 +61,12 @@ type CachedOpts struct {
 // first and then drop the key from the cache, so the next Get reads the map
 // again.
 //
-// Cached is safe for concurrent use. It calls the map from the calling
-// goroutine, and for GetAsync from a goroutine of its own. The element
-// calls of a loaded bpf.Map only read the map's state, so they may run
-// concurrently while its Object is neither closed nor changed.
+// Cached is safe for concurrent use: every method may run from any
+// goroutine. Its map calls are element operations, which may run concurrently
+// with each other while the Object is loaded, as bpf.Map describes. GetAsync
+// makes them from a goroutine of its own, which may still be running after
+// the call returned; Wait joins those goroutines, so stop calling GetAsync
+// and call Wait before closing the Object.
 type Cached[K comparable, V any] struct {
 	m   *Map[K, V]
 	lru *cache.Cache[K, *cache.Entry[V]]
@@ -77,7 +79,7 @@ type Cached[K comparable, V any] struct {
 	mu  sync.Mutex
 	gen atomic.Uint64
 
-	// background counts GetAsync's refreshes, so a test can wait for them.
+	// background counts GetAsync's refreshes, which Wait joins.
 	background sync.WaitGroup
 }
 
@@ -157,6 +159,16 @@ func (c *Cached[K, V]) GetAsync(k K) (*cache.Snapshot[V], error) {
 		c.background.Go(func() { c.refreshAsync(k, e, s) })
 	}
 	return s, nil
+}
+
+// Wait blocks until every refresh GetAsync started has finished. A refresh
+// reads the map from a goroutine of its own, which may outlive the call that
+// started it, so Wait is the join point before the map's Object is closed:
+// stop calling GetAsync, call Wait, and only then close the Object. A
+// GetAsync that runs during Wait is not waited for. The cache stays usable
+// afterwards.
+func (c *Cached[K, V]) Wait() {
+	c.background.Wait()
 }
 
 // Refresh reads k from the map now, whatever the TTL, and publishes and

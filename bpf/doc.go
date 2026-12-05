@@ -34,6 +34,11 @@
 //     is idempotent. A PerfBuffer's Close removes its entries from the map, so
 //     close it before the Object.
 //
+// Concurrency follows the core: an Object and the calls that change it run
+// one at a time, and only the element operations of its Maps, Lookup, Update,
+// Delete, LookupAndDelete and NextKey, may run on several goroutines at once
+// while the Object is loaded. Map and Object state the rule in full.
+//
 // A typical use:
 //
 //	obj, err := bpf.OpenFile("kprobe.bpf.o", nil)
