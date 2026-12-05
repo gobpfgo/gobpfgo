@@ -58,9 +58,11 @@ var perCPUMapTypes = map[libbpf.BpfMapType]string{
 //
 // Each call encodes the key and value with their Codec, makes one call on
 // the underlying map and decodes the result. Map adds no state and no
-// locking: it is as safe for concurrent use as the MapLike under it, and
-// *bpf.Map is not. The map stays owned by its Object; Map owns nothing and
-// needs no Close.
+// locking: every call encodes into buffers it allocates, so the element
+// operations, Lookup, LookupInto, LookupVolatileInto, Update, Delete and
+// Keys, may run concurrently with each other while the Object is loaded, and
+// nothing else may run then, as bpf.Map describes. The map stays owned by its
+// Object; Map owns nothing and needs no Close.
 type Map[K, V any] struct {
 	m     MapLike
 	key   *Codec[K]

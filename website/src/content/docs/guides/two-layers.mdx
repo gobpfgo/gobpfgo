@@ -137,7 +137,11 @@ program attached until you call `Destroy`. A `RingBuffer`, `PerfBuffer` or
 `UserRingBuffer` is owned by the caller in the same way: it owns its memory
 mappings and epoll descriptor, while the map stays the object's, and since a
 `PerfBuffer`'s `Close` removes its entries from the map, close it before the
-object. An `Object` and its children are not safe for concurrent use. The
+object. An `Object` is not safe for concurrent use: `Prepare`, `Load`,
+`Close` and every call that changes the object or one of its maps run one at
+a time. The element operations of its maps, `Lookup`, `Update`, `Delete`,
+`LookupAndDelete` and `NextKey`, are the exception: they may run on several
+goroutines at once while the object is loaded. The
 core has the same owners, without the closed check: after
 `BpfObjectClose`, do not use the object's program and map handles, as in
 libbpf.

@@ -13,7 +13,9 @@
 // in the object.
 //
 // Errors are *Error values that preserve the kernel errno. An object is not
-// safe for concurrent use.
+// safe for concurrent use: its own calls run one at a time, and only the
+// element operations of a loaded map, BpfMapLookupElem and the four calls
+// next to it, may run concurrently with each other.
 //
 // The header of every source file records the libbpf source, commit and
 // symbols it was translated from, or gobpfgo-origin for original code. The

@@ -12,6 +12,8 @@ are fixes only.
 
 ### Added
 
+- `bpf/typed`: `Cached.Wait` joins the refreshes `GetAsync` started, so the
+  Object can be closed once they have finished.
 - `bpf/stream`: a `RingBuffer` and a `PerfBuffer` that read one map into a
   bounded channel from a poller goroutine. `DroppedByChannel` counts the
   records the stream drops, `PerfBuffer.Lost` the records the kernel reports
