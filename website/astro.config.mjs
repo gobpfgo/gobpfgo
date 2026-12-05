@@ -20,8 +20,10 @@ export default defineConfig({
 		'/guide/buffers/': '/fundamentals/buffers/',
 		'/guide/choosing-an-api/': '/guides/choosing-an-api/',
 		'/guide/two-layers/': '/guides/two-layers/',
-		'/guide/typed/': '/guides/typed/',
+		'/guide/typed/': '/packages/typed/',
 		'/guide/state-cache/': '/guides/state-cache/',
+		'/guides/stream/': '/packages/stream/',
+		'/guides/typed/': '/packages/typed/',
 		'/guide/production/': '/guides/production/',
 	},
 	vite: {
@@ -76,14 +78,22 @@ export default defineConfig({
 					],
 				},
 				{
-					label: 'API guides',
+					label: 'Packages',
+					items: [
+						'packages',
+						{ label: 'libbpf', slug: 'packages/libbpf' },
+						{ label: 'bpf', slug: 'packages/bpf' },
+						{ label: 'bpf/stream', slug: 'packages/stream' },
+						{ label: 'bpf/typed', slug: 'packages/typed' },
+					],
+				},
+				{
+					label: 'Guides',
 					items: [
 						'guides',
 						'guides/choosing-an-api',
 						'guides/two-layers',
-						'guides/stream',
 						{ label: 'Ring buffer example', slug: 'guides/ring-buffer-example' },
-						'guides/typed',
 						'guides/state-cache',
 						'guides/production',
 					],

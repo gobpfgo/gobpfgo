@@ -1,0 +1,89 @@
+---
+title: libbpf
+description: The core package, a 1:1 port of libbpf's C API with free functions over opaque handles, the same names, steps and errnos, in pure Go.
+head:
+  - tag: title
+    content: "libbpf package: the pure-Go libbpf port | gobpfgo"
+  - tag: meta
+    attrs:
+      property: og:title
+      content: "libbpf package: the pure-Go libbpf port"
+---
+
+The import path is `github.com/gobpfgo/gobpfgo/libbpf`.
+
+`libbpf` is the port of libbpf itself, close to 1:1. Every C function has a
+Go function with the same name in Go form, so `bpf_object__open_file` is
+`BpfObjectOpenFile` and `bpf_map__lookup_elem` is `BpfMapLookupElem`, with
+the same arguments, the same steps and the same errnos. Objects, maps and
+programs are opaque handles and free functions take them, as in C.
+
+Use it when you are bringing C code across, when you need a call the layer
+does not forward, or when you want to see exactly what the loader does. For
+application code, [`bpf`](/packages/bpf/) reads better and forwards to this
+package.
+
+## A program
+
+{/* anchors-ok: a sketch written for this page, not quoted from a file */}
+```go
+obj, err := libbpf.BpfObjectOpenFile("open_count.bpf.o", nil)
+if err != nil {
+	return err
+}
+defer libbpf.BpfObjectClose(obj)
+
+if err := libbpf.BpfObjectLoad(obj); err != nil {
+	return err
+}
+
+counts := libbpf.BpfObjectFindMapByName(obj, "counts")
+key := make([]byte, libbpf.BpfMapKeySize(counts))
+value := make([]byte, libbpf.BpfMapValueSize(counts))
+if err := libbpf.BpfMapLookupElem(counts, key, value, 0); err != nil {
+	return err
+}
+```
+
+The open parses the ELF and the BTF and makes no `bpf()` call. The load
+creates the maps and the programs, applying the CO-RE relocations against the
+running kernel's BTF, and returns the verifier log in the error when the
+kernel refuses a program.
+
+## Errors
+
+Every failure is a `*libbpf.Error` carrying the kernel errno and libbpf's
+message, and `errors.Is` matches the errno:
+
+{/* anchors-ok: a sketch written for this page, not quoted from a file */}
+```go
+if err := libbpf.BpfObjectLoad(obj); errors.Is(err, unix.EPERM) {
+	// the kernel refused bpf(): capabilities, or unprivileged_bpf_disabled
+}
+```
+
+## Ownership and concurrency
+
+The caller owns the object and closes it once with `BpfObjectClose`, which
+releases every descriptor the load created. Maps and programs are views into
+the object and own nothing; a link is the caller's and is destroyed with
+`BpfLinkDestroy`.
+
+An object is not safe for concurrent use: its calls run one at a time. The
+element operations of a loaded map, `BpfMapLookupElem` and the four calls
+next to it, are the exception, and they may run concurrently with each other.
+
+## What it costs
+
+No cgo, no `unsafe`, no libbpf shared library, so `CGO_ENABLED=0 go build`
+produces a static binary. In exchange, UAPI attributes are serialized into
+byte slices and the verifier log is copied, which is the price this port pays
+for staying pure Go.
+
+## More
+
+- [The two layers](/guides/two-layers/) shows the same program here and on
+  `bpf`, with the call that maps between them.
+- [Differences from libbpf](/reference/differences/) lists where the port
+  behaves differently on purpose.
+- [API reference](/reference/api/) has the task index for every call.

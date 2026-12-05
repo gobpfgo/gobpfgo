@@ -26,7 +26,7 @@ through both. This guide covers the Go side, in two packages:
 
 A third choice decodes the records into Go types: `typed.RingBuffer[T]` and
 `typed.PerfBuffer[T]` wrap a stream, and [Typed maps and
-buffers](/guides/typed/#typed-buffers) covers them.
+buffers](/packages/typed/#typed-buffers) covers them.
 
 [A minimal ring buffer example](/guides/ring-buffer-example/) is the smallest
 complete program that uses the stream package: one ring, one record per open,
@@ -219,7 +219,7 @@ epoll set over several ring maps. `Close` stops the goroutine, closes the
 events channel and releases the reader; it is idempotent. `Err` returns the
 poll error that stopped the stream, or nil after `Close`.
 
-The channels carry bytes. The [typed buffers](/guides/typed/#typed-buffers)
+The channels carry bytes. The [typed buffers](/packages/typed/#typed-buffers)
 of [`bpf/typed`](https://github.com/gobpfgo/gobpfgo/tree/main/bpf/typed) wrap a stream and decode each record into a Go struct on a
 second goroutine, with the same drop counts.
 
@@ -237,5 +237,5 @@ them in one section, with a sketch of each.
 <LinkCard
 	title="Typed maps and buffers"
 	description="The packed codec and its struct tags, typed maps, per-CPU maps and typed ring and perf buffers, with a program that uses them all."
-	href="/guides/typed/"
+	href="/packages/typed/"
 />

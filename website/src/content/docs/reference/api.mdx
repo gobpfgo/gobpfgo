@@ -39,8 +39,8 @@ all five.
 
 | Package | What it is | Chapter |
 |---|---|---|
-| [`bpf/stream`](https://github.com/gobpfgo/gobpfgo/tree/main/bpf/stream) | Ring and perf buffers read into a bounded `[]byte` channel by a goroutine. | [Streams](/guides/stream/#the-stream-package) |
-| [`bpf/typed`](https://github.com/gobpfgo/gobpfgo/tree/main/bpf/typed) | A packed codec with struct tags, typed maps and per-CPU maps, typed buffer channels, and `Cached`, a state cache in front of a typed map. | [Typed maps and buffers](/guides/typed/), [State cache](/guides/state-cache/) |
+| [`bpf/stream`](https://github.com/gobpfgo/gobpfgo/tree/main/bpf/stream) | Ring and perf buffers read into a bounded `[]byte` channel by a goroutine. | [Streams](/packages/stream/#the-stream-package) |
+| [`bpf/typed`](https://github.com/gobpfgo/gobpfgo/tree/main/bpf/typed) | A packed codec with struct tags, typed maps and per-CPU maps, typed buffer channels, and `Cached`, a state cache in front of a typed map. | [Typed maps and buffers](/packages/typed/), [State cache](/guides/state-cache/) |
 | [`bpf/cache`](https://github.com/gobpfgo/gobpfgo/tree/main/bpf/cache) | A generic LRU and a copy-on-write snapshot cell, with no BPF dependency. | [State cache](/guides/state-cache/#bpfcache-the-parts) |
 
 **The supported surface.** The core exports libbpf's object API, the

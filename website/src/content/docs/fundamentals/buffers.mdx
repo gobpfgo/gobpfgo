@@ -139,7 +139,7 @@ Go reads a ring buffer with `bpf.NewRingBuffer` and a perf buffer with
 while your code runs the poll loop, or with the
 [`bpf/stream`](https://github.com/gobpfgo/gobpfgo/tree/main/bpf/stream)
 package, which runs the loop in a goroutine and sends a copy of each record
-on a channel. The [Streams](/guides/stream/) guide covers both: `Poll`,
+on a channel. The [Streams](/packages/stream/) guide covers both: `Poll`,
 `Consume` and epoll, the callbacks and how long their data is valid, the
 stream package and wakeups. The example at the end of this page uses the
 callback readers; [A minimal ring buffer example](/guides/ring-buffer-example/)
@@ -421,12 +421,12 @@ the CPU change from run to run.
 
 ## Next
 
-The BPF fundamentals end here. The API guides move up from bytes: which
+The BPF fundamentals end here. The packages move up from bytes: which
 package fits which job, the two layers, event channels, typed maps and
 buffers, and a cache for map state.
 
 <LinkCard
-	title="API guides"
-	description="The five Go packages of gobpfgo, from the libbpf port to typed maps and a state cache, and the guide that covers each."
-	href="/guides/"
+	title="Packages"
+	description="The five Go packages of gobpfgo, from the libbpf port to typed maps and a state cache, and the page that documents each."
+	href="/packages/"
 />
