@@ -7,7 +7,10 @@ package bpf
 
 import (
 	"errors"
+	"io/fs"
+	"path"
 	"slices"
+	"strings"
 
 	"github.com/gobpfgo/gobpfgo/libbpf"
 )
@@ -54,6 +57,36 @@ func OpenFile(path string, opts *libbpf.BpfObjectOpenOpts) (*Object, error) {
 // named "mem" unless opts sets ObjectName. The caller must call Close.
 func OpenMem(data []byte, opts *libbpf.BpfObjectOpenOpts) (*Object, error) {
 	obj, err := libbpf.BpfObjectOpenMem(data, opts)
+	if err != nil {
+		return nil, err
+	}
+	return newObject(obj), nil
+}
+
+// OpenFS opens the BPF ELF object name inside fsys, like OpenMem, so an
+// object embedded with go:embed is opened without a file on disk. The
+// object is named after the last element of name up to the first dot, as
+// OpenFile names it, unless opts sets ObjectName; opts is copied, not
+// changed. fsys is read once and not retained: the caller may drop it after
+// the call, and the object keeps what it needs. An error from fsys is
+// returned as it is, fs.ErrNotExist for a missing name included.
+func OpenFS(fsys fs.FS, name string, opts *libbpf.BpfObjectOpenOpts) (*Object, error) {
+	data, err := fs.ReadFile(fsys, name)
+	if err != nil {
+		return nil, err
+	}
+	var o libbpf.BpfObjectOpenOpts
+	if opts != nil {
+		o = *opts
+	}
+	if o.ObjectName == nil {
+		base := path.Base(name)
+		if i := strings.IndexByte(base, '.'); i >= 0 {
+			base = base[:i]
+		}
+		o.ObjectName = &base
+	}
+	obj, err := libbpf.BpfObjectOpenMem(data, &o)
 	if err != nil {
 		return nil, err
 	}

@@ -87,6 +87,7 @@ only** has no layer method; call the core function from layer code.
 |---|---|---|---|
 | Open an object file | `bpf.OpenFile` | `BpfObjectOpenFile` | Parses the ELF and BTF and makes no `bpf()` call. `opts` may be nil. |
 | Open an object from memory | `bpf.OpenMem` | `BpfObjectOpenMem` | The object is named `mem` unless `ObjectName` is set. |
+| Open an object from an `fs.FS` | `bpf.OpenFS` | `BpfObjectOpenMem` | Reads `name` from the FS and names the object after it, so an object embedded with `go:embed` needs no file on disk. |
 | Prepare | `Object.Prepare` | `BpfObjectPrepare` | Creates the maps and relocates the code, and loads no program. |
 | Load | `Object.Load` | `BpfObjectLoad` | Prepares, if `Prepare` did not, then loads every AUTO program. An object loads once. |
 | Close | `Object.Close` | `BpfObjectClose` | Closes the map, program and BTF descriptors. It does not detach links. |
