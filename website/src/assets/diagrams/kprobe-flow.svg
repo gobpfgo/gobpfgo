@@ -1,41 +1,24 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 440" width="720" height="440" role="img" aria-labelledby="kpflow-title kpflow-desc">
+<svg class="dgm" style="--dgm-marker:url(#kpf-arrow)" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 440" width="720" height="440" role="img" aria-labelledby="kpflow-title kpflow-desc">
   <title id="kpflow-title">A kprobe and a kretprobe on do_sys_openat2</title>
   <desc id="kpflow-desc">An openat system call enters the kernel function do_sys_openat2. At its entry the kprobe fires: the kernel saves the CPU registers in a struct pt_regs and runs kprobe_openat2 with ctx pointing at it. The second argument, filename, is in rsi on x86-64 and x1 on arm64; PT_REGS_PARM2(ctx) reads it, and the program counts the name in the counts hash map. When the function returns, the kretprobe fires: the return value is in rax or x0, PT_REGS_RC(ctx) reads it, and kretprobe_openat2 counts a negative value in the failures array map.</desc>
-  <defs>
-    <marker id="kpflow-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#d97706"/>
+  <defs><pattern id="kpf-dots" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="1.6" cy="1.6" r="1" fill="#16110c" opacity="0.14"/></pattern>
+    <marker id="kpflow-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" class="arrowhead"/>
     </marker>
-    <style>
-      text { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; fill: #0f172a; }
-      .bg { fill: #f8fafc; stroke: #e2e8f0; }
-      .region { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; fill: #475569; }
-      .t { font-size: 14px; font-weight: 600; }
-      .d { font-size: 12.5px; fill: #334155; }
-      .l { font-size: 12px; fill: #334155; }
-      .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 12px; fill: #92400e; }
-      .r { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 12px; fill: #475569; }
-      .box { fill: #ffffff; stroke: #94a3b8; stroke-width: 1.5; }
-      .hot { fill: #fef3c7; stroke: #d97706; stroke-width: 1.5; }
-      .reg { fill: #f1f5f9; stroke: #94a3b8; stroke-width: 1.25; }
-      .mark { fill: #fef3c7; stroke: #d97706; stroke-width: 1.5; }
-      .rowhot { fill: #fef3c7; }
-      .arrow { fill: none; stroke: #d97706; stroke-width: 2; marker-end: url(#kpflow-arrow); }
-      .flow { fill: none; stroke: #94a3b8; stroke-width: 2; marker-end: url(#kpflow-arrow); }
-    </style>
   </defs>
 
   <rect class="bg" x="0.5" y="0.5" width="719" height="439" rx="16"/>
+  <rect x="6.5" y="6.5" width="707" height="427" rx="12" fill="url(#kpf-dots)"/>
 
   <text class="region" x="16" y="34">KERNEL FUNCTION</text>
   <text class="region" x="266" y="34">CONTEXT: struct pt_regs</text>
   <text class="region" x="500" y="34">PROGRAMS AND MAPS</text>
 
   <!-- The call path. -->
-  <rect class="box" x="16" y="48" width="220" height="40" rx="10"/>
+  <rect class="card" x="16" y="48" width="220" height="40" rx="10"/>
   <text class="d" x="30" y="73">openat(2) from a process</text>
   <line class="flow" x1="126" y1="88" x2="126" y2="112"/>
 
-  <rect class="box" x="16" y="114" width="220" height="240" rx="10"/>
+  <rect class="card" x="16" y="114" width="220" height="240" rx="10"/>
   <text class="m" x="30" y="168">do_sys_openat2(dfd,</text>
   <text class="m" x="44" y="186">filename, how)</text>
   <text class="d" x="30" y="232">the function body runs</text>
@@ -48,7 +31,7 @@
   <text class="l" x="76" y="335" text-anchor="middle">kretprobe</text>
 
   <line class="flow" x1="126" y1="354" x2="126" y2="378"/>
-  <rect class="box" x="16" y="380" width="220" height="40" rx="10"/>
+  <rect class="card" x="16" y="380" width="220" height="40" rx="10"/>
   <text class="d" x="30" y="405">returns a fd or -errno</text>
 
   <!-- pt_regs at entry. -->
@@ -85,7 +68,7 @@
   <text class="l" x="514" y="164">copies the file name</text>
 
   <line class="arrow" x1="602" y1="178" x2="602" y2="202"/>
-  <rect class="box" x="500" y="204" width="204" height="44" rx="10"/>
+  <rect class="card" x="500" y="204" width="204" height="44" rx="10"/>
   <text class="t" x="514" y="231">counts</text>
   <text class="l" x="574" y="231">hash: name → n</text>
 
@@ -97,7 +80,7 @@
   <text class="l" x="514" y="349">counts a negative value</text>
 
   <line class="arrow" x1="602" y1="360" x2="602" y2="380"/>
-  <rect class="box" x="500" y="382" width="204" height="40" rx="10"/>
+  <rect class="card" x="500" y="382" width="204" height="40" rx="10"/>
   <text class="t" x="514" y="407">failures</text>
   <text class="l" x="580" y="407">array: slot 0</text>
 </svg>

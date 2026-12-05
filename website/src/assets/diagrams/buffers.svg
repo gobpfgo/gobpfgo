@@ -1,33 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 666" width="720" height="666" role="img" aria-labelledby="buffers-title buffers-desc">
+<svg class="dgm" style="--dgm-marker:url(#buff-arrow)" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 666" width="720" height="666" role="img" aria-labelledby="buffers-title buffers-desc">
   <title id="buffers-title">Ring buffer, perf buffer and user ring buffer</title>
   <desc id="buffers-desc">Ring buffer: programs on every CPU reserve records with bpf_ringbuf_reserve and submit or discard them in one buffer shared by all CPUs; records have any size and an 8-byte header; the producer position is where the next reservation goes and the consumer position is where Go reads; Go reads in reservation order and stops at a record still reserved; for order and in-place records, at the cost of one ring for all CPUs, where a full ring makes reserve return NULL. Perf buffer: one ring per CPU; the program copies the record from its stack into the ring of the CPU it runs on with bpf_perf_event_output, behind a perf event header and a size, padded to 8 bytes; Go's sample callback gets the CPU and the data and the lost callback the number of dropped records; order holds within one CPU only; it works on every kernel and CPUs do not contend, at the cost of memory per CPU. User ring buffer: Go reserves, fills and submits records; the BPF program reads them when it calls bpf_user_ringbuf_drain, whose callback gets each record as a dynptr; for sending commands or data to a program, which must run to read them.</desc>
-  <defs>
-    <marker id="buffers-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#d97706"/>
+  <defs><pattern id="buff-dots" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="1.6" cy="1.6" r="1" fill="#16110c" opacity="0.14"/></pattern>
+    <marker id="buffers-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" class="arrowhead"/>
     </marker>
-    <style>
-      text { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; fill: #0f172a; }
-      .bg { fill: #f8fafc; stroke: #e2e8f0; }
-      .t { font-size: 15px; font-weight: 700; }
-      .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 12px; fill: #92400e; }
-      .v { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 11px; fill: #0f172a; }
-      .i { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 11px; fill: #475569; }
-      .d { font-size: 12.5px; fill: #334155; }
-      .f { font-size: 12.5px; font-weight: 600; fill: #0f172a; }
-      .l { font-size: 12px; fill: #334155; }
-      .panel { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.25; }
-      .box { fill: #ffffff; stroke: #94a3b8; stroke-width: 1.25; }
-      .rec { fill: #fef3c7; stroke: #d97706; stroke-width: 1.25; }
-      .hdr { fill: #d97706; }
-      .pad { fill: #fde68a; }
-      .busy { fill: #ffffff; stroke: #d97706; stroke-width: 1.25; stroke-dasharray: 4 3; }
-      .free { fill: #f8fafc; stroke: #94a3b8; stroke-width: 1.25; stroke-dasharray: 4 3; }
-      .arrow { fill: none; stroke: #d97706; stroke-width: 1.5; marker-end: url(#buffers-arrow); }
-      .tick { stroke: #475569; stroke-width: 1.25; }
-    </style>
   </defs>
 
   <rect class="bg" x="0.5" y="0.5" width="719" height="665" rx="16"/>
+  <rect x="6.5" y="6.5" width="707" height="653" rx="12" fill="url(#buff-dots)"/>
 
   <!-- Ring buffer. -->
   <rect class="panel" x="16" y="16" width="688" height="206" rx="10"/>
@@ -36,11 +16,11 @@
 
   <text class="l" x="30" y="84">programs on every CPU:</text>
   <text class="m" x="30" y="99">reserve, then submit</text>
-  <rect class="box" x="236" y="72" width="50" height="20" rx="4"/>
+  <rect class="card" x="236" y="72" width="50" height="20" rx="4"/>
   <text class="v" x="261" y="86" text-anchor="middle">CPU 0</text>
-  <rect class="box" x="292" y="72" width="50" height="20" rx="4"/>
+  <rect class="card" x="292" y="72" width="50" height="20" rx="4"/>
   <text class="v" x="317" y="86" text-anchor="middle">CPU 1</text>
-  <rect class="box" x="348" y="72" width="50" height="20" rx="4"/>
+  <rect class="card" x="348" y="72" width="50" height="20" rx="4"/>
   <text class="v" x="373" y="86" text-anchor="middle">CPU 2</text>
   <line class="arrow" x1="261" y1="92" x2="300" y2="104"/>
   <line class="arrow" x1="317" y1="92" x2="306" y2="104"/>
@@ -65,7 +45,7 @@
   <text class="i" x="66" y="154">consumer</text>
   <line class="tick" x1="306" y1="138" x2="306" y2="148"/>
   <text class="i" x="306" y="160" text-anchor="middle">producer</text>
-  <rect class="box" x="30" y="172" width="210" height="26" rx="6"/>
+  <rect class="card" x="30" y="172" width="210" height="26" rx="6"/>
   <text class="m" x="40" y="189">Go: RingBuffer.Poll</text>
 
   <text class="d" x="450" y="84">One buffer shared by all CPUs.</text>
@@ -111,7 +91,7 @@
 
   <line class="arrow" x1="110" y1="378" x2="110" y2="402"/>
   <text class="i" x="120" y="394">header, size, event, padding</text>
-  <rect class="box" x="30" y="404" width="370" height="26" rx="6"/>
+  <rect class="card" x="30" y="404" width="370" height="26" rx="6"/>
   <text class="m" x="40" y="421">Go: sample(cpu, data), lost(cpu, n)</text>
 
   <text class="d" x="450" y="304">One ring per CPU. The program</text>
@@ -128,7 +108,7 @@
   <text class="t" x="30" y="492">User ring buffer</text>
   <text class="m" x="30" y="510">BPF_MAP_TYPE_USER_RINGBUF, Linux 6.1</text>
 
-  <rect class="box" x="30" y="526" width="200" height="44" rx="6"/>
+  <rect class="card" x="30" y="526" width="200" height="44" rx="6"/>
   <text class="l" x="42" y="544">Go program</text>
   <text class="m" x="42" y="562">Reserve, Submit, Discard</text>
   <line class="arrow" x1="230" y1="548" x2="262" y2="548"/>
@@ -139,7 +119,7 @@
   <rect class="hdr" x="338" y="534" width="6" height="28"/>
   <rect class="free" x="398" y="534" width="42" height="28"/>
   <line class="arrow" x1="440" y1="548" x2="472" y2="548"/>
-  <rect class="box" x="474" y="526" width="216" height="44" rx="6"/>
+  <rect class="card" x="474" y="526" width="216" height="44" rx="6"/>
   <text class="l" x="486" y="544">BPF program</text>
   <text class="m" x="486" y="562">bpf_user_ringbuf_drain</text>
 

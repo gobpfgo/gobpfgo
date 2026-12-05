@@ -12,8 +12,8 @@ head:
 
 import { Code } from 'astro-expressive-code/components';
 import { FileTree, LinkCard, Steps } from '@astrojs/starlight/components';
-import Figure from '../../../components/Figure.astro';
-import mapTypes from '../../../assets/diagrams/map-types.svg';
+import Diagram from '../../../components/Diagram.astro';
+import mapTypes from '../../../assets/diagrams/map-types.svg?raw';
 import bpfSource from '../../../../../examples/tutorial/step05-maps/open_filter.bpf.c?raw';
 import goSource from '../../../../../examples/tutorial/step05-maps/main.go?raw';
 
@@ -76,12 +76,9 @@ with `__array(values, struct inner)`.
 
 ## Map types
 
-<Figure
-	src={mapTypes}
-	alt="Five panels. Array: slots 0 to 3 holding 5, 0, 12 and 0, preallocated and zeroed, for counters and settings. Hash: /etc/hostname maps to 3 and /etc/hosts to 2, entries added and removed at run time, for state per name or PID. Per-CPU: key 0 has one value per CPU, which user space adds up, for busy counters. Ring buffer: records in order in one buffer for all CPUs; the program writes at one end and Go reads at the other, and the end wraps to the start; a perf event array has one buffer per CPU. Map-in-map: an outer array whose slots hold inner hash maps, so one update replaces a whole table."
->
+<Diagram svg={mapTypes}>
 	Five common kinds of map, their layout and what they are for.
-</Figure>
+</Diagram>
 
 **Array**, `BPF_MAP_TYPE_ARRAY`, has `max_entries` slots indexed by a `__u32`
 from 0 to `max_entries - 1`. The kernel allocates every slot when it creates

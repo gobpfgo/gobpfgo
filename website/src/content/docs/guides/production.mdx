@@ -12,8 +12,8 @@ head:
 
 import { Code } from 'astro-expressive-code/components';
 import { FileTree, LinkCard, Steps } from '@astrojs/starlight/components';
-import Figure from '../../../components/Figure.astro';
-import pinning from '../../../assets/diagrams/pinning.svg';
+import Diagram from '../../../components/Diagram.astro';
+import pinning from '../../../assets/diagrams/pinning.svg?raw';
 import bpfSource from '../../../../../examples/tutorial/step09-production/pinned_count.bpf.c?raw';
 import goSource from '../../../../../examples/tutorial/step09-production/main.go?raw';
 
@@ -245,14 +245,11 @@ A **pin** is a file on **bpffs**, the BPF file system, usually mounted at
 outlives the process that pinned it, and another process opens it by path.
 `ls` lists pins, and `rm` removes one; removing the pin drops its reference.
 
-<Figure
-	src={pinning}
-	alt="Three columns over a kernel panel. Process 1, pin mode: loads, and the loader pins open_count by name; attaches and counts 5 opens; pins the link with Link.Pin as count_link; destroys the link, closes the object and exits, which closes its descriptors. bpffs: /sys/fs/bpf/gobpfgo-tutorial/ holds open_count, a map, count_link, a link, and count_openat, a program, dashed because the example does not pin it. Process 2, reuse mode: loads with the same pin root, which reuses open_count; reads the count, 5; opens count_link with OpenLink; unpins the link and the map and removes the directory. In the kernel, the link count_link, a perf link on sys_enter_openat, holds the tracepoint program count_openat, which holds the array map open_count. After process 1 exits, no process holds a descriptor: the map pin keeps the map, the link pin keeps the link, the link keeps the program attached and the program keeps the map, so the program still runs on every openat. After process 2 unpins, the link goes without its pin and last descriptor, and the program is detached and freed; the map goes when the last descriptor to it, the Object's, closes."
->
+<Diagram svg={pinning}>
 	Pins keep a map and a link after the first process exits; the link
 	keeps its program attached. The second process reuses the map and opens
 	the link, then removes both pins.
-</Figure>
+</Diagram>
 
 ### What to pin, and how
 

@@ -1,30 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 470" width="720" height="470" role="img" aria-labelledby="arch-title arch-desc">
+<svg class="dgm" style="--dgm-marker:url(#arch-arrow)" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 470" width="720" height="470" role="img" aria-labelledby="arch-title arch-desc">
   <title id="arch-title">How a Go process and the kernel run an eBPF program</title>
   <desc id="arch-desc">The Go process uses gobpfgo to make bpf() system calls. BPF_PROG_LOAD passes the program through the verifier and the JIT compiler. BPF_LINK_CREATE attaches it to a hook. When the hook fires, the program runs and writes to maps and buffers, which the Go process reads with BPF_MAP_LOOKUP_ELEM.</desc>
-  <defs>
-    <marker id="arch-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#d97706"/>
+  <defs><pattern id="arch-dots" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="1.6" cy="1.6" r="1" fill="#16110c" opacity="0.14"/></pattern>
+    <marker id="arch-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" class="arrowhead"/>
     </marker>
-    <style>
-      text { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; fill: #0f172a; }
-      .bg { fill: #f8fafc; stroke: #e2e8f0; }
-      .region { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; fill: #475569; }
-      .t { font-size: 15px; font-weight: 600; }
-      .d { font-size: 13px; fill: #334155; }
-      .l { font-size: 12px; fill: #334155; }
-      .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 12px; fill: #92400e; }
-      .pm { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 12px; fill: #0f172a; }
-      .sys { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 14px; font-weight: 700; fill: #92400e; }
-      .box { fill: #ffffff; stroke: #94a3b8; stroke-width: 1.5; }
-      .hot { fill: #fef3c7; stroke: #d97706; stroke-width: 1.5; }
-      .band { fill: #fffbeb; }
-      .edge { stroke: #d97706; stroke-width: 1.5; stroke-dasharray: 6 4; }
-      .pill { fill: #ffffff; stroke: #d97706; stroke-width: 1.5; }
-      .arrow { fill: none; stroke: #d97706; stroke-width: 2; marker-end: url(#arch-arrow); }
-    </style>
   </defs>
 
   <rect class="bg" x="0.5" y="0.5" width="719" height="469" rx="16"/>
+  <rect x="6.5" y="6.5" width="707" height="457" rx="12" fill="url(#arch-dots)"/>
 
   <!-- User space: the Go process. -->
   <text class="region" x="88" y="34">USER SPACE</text>
@@ -57,7 +40,7 @@
   <text class="pm" x="595" y="156" text-anchor="middle">BPF_MAP_LOOKUP_ELEM</text>
 
   <!-- Load path: verifier, then JIT. -->
-  <rect class="box" x="99" y="204" width="180" height="68" rx="10"/>
+  <rect class="card" x="99" y="204" width="180" height="68" rx="10"/>
   <text class="t" x="113" y="228">Verifier</text>
   <text class="d" x="113" y="248">checks every path</text>
   <text class="d" x="113" y="264">before it may run</text>
@@ -65,7 +48,7 @@
   <line class="arrow" x1="189" y1="272" x2="189" y2="290"/>
   <text class="l" x="199" y="286">accepted</text>
 
-  <rect class="box" x="99" y="292" width="180" height="68" rx="10"/>
+  <rect class="card" x="99" y="292" width="180" height="68" rx="10"/>
   <text class="t" x="113" y="316">JIT compiler</text>
   <text class="d" x="113" y="336">BPF instructions to</text>
   <text class="d" x="113" y="352">native machine code</text>
@@ -74,7 +57,7 @@
   <text class="l" x="200" y="406">loaded</text>
 
   <!-- Run path: the hook runs the program, which writes to maps. -->
-  <rect class="box" x="302" y="204" width="180" height="68" rx="10"/>
+  <rect class="card" x="302" y="204" width="180" height="68" rx="10"/>
   <text class="t" x="316" y="228">Hook</text>
   <text class="d" x="316" y="248">tracepoint, kprobe,</text>
   <text class="d" x="316" y="264">XDP, LSM and others</text>
@@ -90,7 +73,7 @@
   <line class="arrow" x1="467" y1="414" x2="523" y2="414"/>
   <text class="l" x="495" y="406" text-anchor="middle">writes</text>
 
-  <rect class="box" x="525" y="380" width="160" height="68" rx="10"/>
+  <rect class="card" x="525" y="380" width="160" height="68" rx="10"/>
   <text class="t" x="539" y="404">Maps and buffers</text>
   <text class="d" x="539" y="424">shared by the program</text>
   <text class="d" x="539" y="440">and user space</text>

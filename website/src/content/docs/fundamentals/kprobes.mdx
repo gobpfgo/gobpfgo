@@ -12,8 +12,8 @@ head:
 
 import { Code } from 'astro-expressive-code/components';
 import { FileTree, LinkCard, Steps } from '@astrojs/starlight/components';
-import Figure from '../../../components/Figure.astro';
-import kprobeFlow from '../../../assets/diagrams/kprobe-flow.svg';
+import Diagram from '../../../components/Diagram.astro';
+import kprobeFlow from '../../../assets/diagrams/kprobe-flow.svg?raw';
 import bpfSource from '../../../../../examples/tutorial/step03-kprobe/open_kprobe.bpf.c?raw';
 import goSource from '../../../../../examples/tutorial/step03-kprobe/main.go?raw';
 
@@ -110,13 +110,10 @@ registers `rdi`, `rsi`, `rdx`, `rcx`, `r8` and `r9`, and the return value is
 in `rax`. On arm64 the first eight are in `x0` to `x7`, and the return value
 is in `x0`.
 
-<Figure
-	src={kprobeFlow}
-	alt="An openat call enters do_sys_openat2. At its entry the kprobe fires, and the saved registers hold dfd in rdi or x0, filename in rsi or x1, and how in rdx or x2. kprobe_openat2 receives ctx, reads PT_REGS_PARM2(ctx) and counts the name in the counts hash map. When the function returns, the kretprobe fires, the saved registers hold the result, a file descriptor or a negative errno, in rax or x0, and kretprobe_openat2 reads PT_REGS_RC(ctx) and counts a negative value in the failures array map."
->
+<Diagram svg={kprobeFlow}>
 	The kprobe sees the registers at the function's entry and the kretprobe
 	sees them at its return. Each register is named for x86-64 and arm64.
-</Figure>
+</Diagram>
 
 The **register macros** of libbpf's `bpf_tracing.h` hide those names.
 `PT_REGS_PARM2(ctx)` reads the second argument's register and

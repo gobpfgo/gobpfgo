@@ -1,3 +1,12 @@
+@import '@fontsource/open-sans/latin-400.css';
+@import '@fontsource/open-sans/latin-400-italic.css';
+@import '@fontsource/open-sans/latin-500.css';
+@import '@fontsource/open-sans/latin-600.css';
+@import '@fontsource/open-sans/latin-700.css';
+@import '@fontsource/commit-mono/latin-400.css';
+@import '@fontsource/commit-mono/latin-500.css';
+@import '@fontsource/commit-mono/latin-700.css';
+
 /*
  * gobpfgo theme: Starlight's defaults with a honey amber accent, taken from
  * the chip's pads and the honey jar. Dark is Starlight's default theme; the
@@ -7,6 +16,16 @@
 	--sl-color-accent-low: #3d2408;
 	--sl-color-accent: #d97706;
 	--sl-color-accent-high: #fcd34d;
+	/* Open Sans and Commit Mono, self-hosted by @fontsource. */
+	--sl-font: 'Open Sans', var(--sl-font-system);
+	--sl-font-mono: 'Commit Mono', var(--sl-font-system-mono);
+}
+
+/* Starlight sets --sl-line-height on :root after this file's block, so the
+ * override needs one more level of specificity to win. 1.75 left the lines
+ * too far apart at this width. */
+:root:root {
+	--sl-line-height: 1.45;
 }
 
 :root[data-theme='light'] {
@@ -28,9 +47,11 @@
 	--sl-content-width: 50rem;
 }
 
-/* Diagrams: hand-written SVGs on a light card, with a caption below. */
+/* Diagrams: hand-written SVGs, with a caption below. Figure.astro renders an
+ * <img> for the SVGs not yet converted; Diagram.astro inlines the
+ * class-based comic panels, which inherit the site's fonts. */
 .sl-markdown-content figure.diagram {
-	margin-block: 1.5rem;
+	margin-block: 1.75rem;
 }
 
 .sl-markdown-content figure.diagram img {
@@ -41,8 +62,308 @@
 	border: 1px solid var(--sl-color-gray-5);
 }
 
+.diagram-body {
+	overflow-x: auto;
+	border-radius: 12px;
+}
+
+.diagram-body svg {
+	display: block;
+	width: 100%;
+	min-width: 34rem;
+	height: auto;
+}
+
+/* The comic palette. A cream panel in both themes, like a printed figure,
+ * with the vivid spot colors of the banner art. */
+.dgm {
+	--dgm-paper: #f6edd9;
+	--dgm-ink: #16110c;
+	--dgm-card: #fff9ec;
+	--dgm-yellow: #f5b72c;
+	--dgm-red: #d9332a;
+	--dgm-blue: #2f6db5;
+	--dgm-green: #3e9b4e;
+	--dgm-orange: #e07a25;
+}
+
+.dgm text {
+	font-family: var(--sl-font);
+	fill: var(--dgm-ink);
+}
+
+.dgm .bg {
+	fill: var(--dgm-paper);
+	stroke: var(--dgm-ink);
+	stroke-width: 3;
+}
+
+.dgm .shadow {
+	fill: var(--dgm-ink);
+}
+
+.dgm .card {
+	fill: var(--dgm-card);
+	stroke: var(--dgm-ink);
+	stroke-width: 3;
+}
+
+.dgm .hot {
+	fill: var(--dgm-yellow);
+	stroke: var(--dgm-ink);
+	stroke-width: 3;
+}
+
+.dgm .num {
+	fill: var(--dgm-card);
+	stroke: var(--dgm-ink);
+	stroke-width: 3;
+}
+
+.dgm .n {
+	font-size: 15px;
+	font-weight: 800;
+}
+
+.dgm .t {
+	font-size: 17px;
+	font-weight: 800;
+	letter-spacing: 0.2px;
+}
+
+.dgm .d {
+	font-size: 12.5px;
+	font-weight: 500;
+}
+
+.dgm .l {
+	font-size: 12.5px;
+	font-weight: 700;
+	fill: var(--dgm-red);
+}
+
+.dgm .m {
+	font-family: var(--sl-font-mono);
+	font-size: 11.5px;
+	font-weight: 500;
+	fill: var(--dgm-blue);
+}
+
+.dgm .arrow {
+	fill: none;
+	stroke: var(--dgm-ink);
+	stroke-width: 3;
+	stroke-linecap: round;
+}
+
+.dgm .loop {
+	fill: none;
+	stroke: var(--dgm-red);
+	stroke-width: 3;
+	stroke-linecap: round;
+}
+
 .sl-markdown-content figure.diagram figcaption {
 	margin-top: 0.5rem;
 	font-size: var(--sl-text-sm);
 	color: var(--sl-color-gray-2);
+}
+
+/*
+ * The diagram class vocabulary, in the comic palette. Every SVG under
+ * src/assets/diagrams uses these classes and carries no <style> block, so it
+ * can be inlined by Diagram.astro and styled here once.
+ */
+.dgm {
+	--dgm-paper: #f6edd9;
+	--dgm-ink: #16110c;
+	--dgm-card: #fff9ec;
+	--dgm-soft: #efe3c9;
+	--dgm-wash: #fbeec9;
+	--dgm-yellow: #f5b72c;
+	--dgm-red: #d9332a;
+	--dgm-blue: #2f6db5;
+}
+
+.dgm text {
+	font-family: var(--sl-font);
+	fill: var(--dgm-ink);
+}
+
+.dgm .t {
+	font-size: 15px;
+	font-weight: 700;
+}
+.dgm .h,
+.dgm .q {
+	font-size: 14px;
+	font-weight: 800;
+}
+.dgm .d,
+.dgm .nd {
+	font-size: 12.5px;
+	font-weight: 500;
+}
+.dgm .l,
+.dgm .s {
+	font-size: 12px;
+	font-weight: 600;
+}
+.dgm .op {
+	font-size: 13px;
+	font-weight: 700;
+}
+.dgm .n {
+	font-size: 13px;
+	font-weight: 800;
+}
+.dgm .region,
+.dgm .lane {
+	font-size: 12px;
+	font-weight: 800;
+	letter-spacing: 0.08em;
+	opacity: 0.75;
+}
+
+.dgm .m,
+.dgm .pm,
+.dgm .i,
+.dgm .r,
+.dgm .off {
+	font-family: var(--sl-font-mono);
+	font-size: 11px;
+	font-weight: 500;
+}
+.dgm .i,
+.dgm .off {
+	font-size: 11px;
+	opacity: 0.8;
+}
+.dgm .v,
+.dgm .sys {
+	font-family: var(--sl-font-mono);
+	font-size: 11px;
+	font-weight: 600;
+	fill: var(--dgm-blue);
+}
+.dgm .sys {
+	font-size: 13px;
+	font-weight: 700;
+}
+.dgm .badge,
+.dgm .hs {
+	font-family: var(--sl-font-mono);
+	font-size: 10.5px;
+	font-weight: 700;
+	fill: var(--dgm-red);
+}
+
+.dgm .bg {
+	fill: var(--dgm-paper);
+	stroke: var(--dgm-ink);
+	stroke-width: 3;
+}
+.dgm .card,
+.dgm .cell,
+.dgm .panel,
+.dgm .slot,
+.dgm .core {
+	fill: var(--dgm-card);
+	stroke: var(--dgm-ink);
+	stroke-width: 2.5;
+}
+.dgm .free,
+.dgm .kern,
+.dgm .src,
+.dgm .offbox,
+.dgm .note,
+.dgm .reg {
+	fill: var(--dgm-soft);
+	stroke: var(--dgm-ink);
+	stroke-width: 2;
+}
+.dgm .free,
+.dgm .note {
+	stroke-dasharray: 5 4;
+}
+.dgm .busy {
+	fill: var(--dgm-card);
+	stroke: var(--dgm-ink);
+	stroke-width: 2;
+	stroke-dasharray: 5 4;
+}
+.dgm .hot,
+.dgm .head,
+.dgm .mark,
+.dgm .rec,
+.dgm .key,
+.dgm .cat,
+.dgm .root,
+.dgm .pill,
+.dgm .layer,
+.dgm .num,
+.dgm .dot {
+	fill: var(--dgm-yellow);
+	stroke: var(--dgm-ink);
+	stroke-width: 2.5;
+}
+.dgm .pill {
+	stroke-width: 2;
+}
+.dgm .band,
+.dgm .rowhot {
+	fill: var(--dgm-wash);
+}
+.dgm .pad {
+	fill: #f7d98c;
+}
+.dgm .bar,
+.dgm .hdr {
+	fill: var(--dgm-yellow);
+}
+.dgm .tick {
+	stroke: var(--dgm-ink);
+	stroke-width: 1.5;
+}
+.dgm .tree,
+.dgm .bus,
+.dgm .edge,
+.dgm .flow,
+.dgm .rule {
+	fill: none;
+	stroke: var(--dgm-ink);
+	stroke-width: 2;
+}
+.dgm .edge,
+.dgm .rule {
+	stroke-dasharray: 6 5;
+}
+.dgm .arrow {
+	fill: none;
+	stroke: var(--dgm-ink);
+	stroke-width: 2.5;
+	stroke-linecap: round;
+	marker-end: var(--dgm-marker);
+}
+.dgm .flow {
+	marker-end: var(--dgm-marker);
+}
+.dgm .arrowhead {
+	fill: var(--dgm-ink);
+}
+
+/* The comic shadow: solid, offset, no blur. */
+.dgm .card,
+.dgm .hot,
+.dgm .head,
+.dgm .panel,
+.dgm .slot,
+.dgm .core,
+.dgm .mark,
+.dgm .rec,
+.dgm .key,
+.dgm .root,
+.dgm .layer,
+.dgm .cell {
+	filter: drop-shadow(4px 4px 0 var(--dgm-ink));
 }

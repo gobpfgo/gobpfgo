@@ -1,28 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 604" width="720" height="604" role="img" aria-labelledby="helpers-title helpers-desc">
+<svg class="dgm" style="--dgm-marker:url(#help-arrow)" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 604" width="720" height="604" role="img" aria-labelledby="helpers-title helpers-desc">
   <title id="helpers-title">How a program calls a helper and a kfunc</title>
   <desc id="helpers-desc">Two lanes, from the program through the loader and the verifier to the kernel. Helper: the program holds call 16, bpf_get_current_comm, declared in bpf_helper_defs.h; the loader passes the instruction on, since the ID needs no resolving; the verifier checks that ID 16 is in the program type's set, that a GPL-only helper has a GPL license, and that the arguments match the prototype, and a failed check is EINVAL; the kernel replaces ID 16 with the helper's address and the JIT emits a direct call. kfunc: the program calls bpf_task_from_pid(1), declared extern with __ksym, a name with no ID; the loader looks the name up in vmlinux BTF, then in module BTFs, and writes the BTF ID into the call; the verifier checks that the kfunc is registered for the program type, that the arguments match the BTF prototype, and enforces the KF_ flags KF_ACQUIRE, KF_RET_NULL and KF_RELEASE; the kernel calls the function the BTF ID names, in vmlinux or in the module that registered it. The loader and the verifier read the running kernel's BTF from /sys/kernel/btf/vmlinux and, for a module, from its file under /sys/kernel/btf.</desc>
-  <defs>
-    <marker id="helpers-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#d97706"/>
+  <defs><pattern id="help-dots" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="1.6" cy="1.6" r="1" fill="#16110c" opacity="0.14"/></pattern>
+    <marker id="helpers-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" class="arrowhead"/>
     </marker>
-    <style>
-      text { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; fill: #0f172a; }
-      .bg { fill: #f8fafc; stroke: #e2e8f0; }
-      .region { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; fill: #475569; }
-      .lane { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; fill: #92400e; }
-      .t { font-size: 14px; font-weight: 600; }
-      .d { font-size: 12.5px; fill: #334155; }
-      .l { font-size: 12px; fill: #334155; }
-      .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 11.5px; fill: #92400e; }
-      .box { fill: #ffffff; stroke: #94a3b8; stroke-width: 1.5; }
-      .hot { fill: #fef3c7; stroke: #d97706; stroke-width: 1.5; }
-      .src { fill: #f1f5f9; stroke: #94a3b8; stroke-width: 1.25; }
-      .rule { stroke: #e2e8f0; stroke-width: 1.5; stroke-dasharray: 6 5; }
-      .arrow { fill: none; stroke: #d97706; stroke-width: 2; marker-end: url(#helpers-arrow); }
-    </style>
   </defs>
 
   <rect class="bg" x="0.5" y="0.5" width="719" height="603" rx="16"/>
+  <rect x="6.5" y="6.5" width="707" height="591" rx="12" fill="url(#help-dots)"/>
 
   <text class="region" x="16" y="34">PROGRAM</text>
   <text class="region" x="202" y="34">LOADER</text>
@@ -40,14 +25,14 @@
   <text class="m" x="28" y="186">bpf_helper_defs.h</text>
 
   <line class="arrow" x1="180" y1="150" x2="200" y2="150"/>
-  <rect class="box" x="202" y="76" width="144" height="148" rx="10"/>
+  <rect class="card" x="202" y="76" width="144" height="148" rx="10"/>
   <text class="t" x="214" y="100">passes it on</text>
   <text class="d" x="214" y="124">the ID is in the</text>
   <text class="d" x="214" y="140">instruction, with</text>
   <text class="d" x="214" y="156">nothing to resolve</text>
 
   <line class="arrow" x1="346" y1="150" x2="366" y2="150"/>
-  <rect class="box" x="368" y="76" width="160" height="148" rx="10"/>
+  <rect class="card" x="368" y="76" width="160" height="148" rx="10"/>
   <text class="t" x="380" y="100">checks the call</text>
   <text class="d" x="380" y="124">ID 16 in the program</text>
   <text class="d" x="380" y="140">type's set?</text>
@@ -58,7 +43,7 @@
   <text class="l" x="380" y="244">a failed check: EINVAL</text>
 
   <line class="arrow" x1="528" y1="150" x2="548" y2="150"/>
-  <rect class="box" x="550" y="76" width="154" height="148" rx="10"/>
+  <rect class="card" x="550" y="76" width="154" height="148" rx="10"/>
   <text class="t" x="562" y="100">dispatches</text>
   <text class="d" x="562" y="124">replaces ID 16 with</text>
   <text class="d" x="562" y="140">the helper's address;</text>
@@ -87,7 +72,7 @@
   <text class="d" x="214" y="412">into the call</text>
 
   <line class="arrow" x1="346" y1="393" x2="366" y2="393"/>
-  <rect class="box" x="368" y="300" width="160" height="186" rx="10"/>
+  <rect class="card" x="368" y="300" width="160" height="186" rx="10"/>
   <text class="t" x="380" y="324">checks the call</text>
   <text class="d" x="380" y="348">registered for this</text>
   <text class="d" x="380" y="364">program type?</text>
@@ -99,7 +84,7 @@
   <text class="m" x="380" y="472">KF_RELEASE</text>
 
   <line class="arrow" x1="528" y1="393" x2="548" y2="393"/>
-  <rect class="box" x="550" y="300" width="154" height="186" rx="10"/>
+  <rect class="card" x="550" y="300" width="154" height="186" rx="10"/>
   <text class="t" x="562" y="324">calls it</text>
   <text class="d" x="562" y="348">the BTF ID names</text>
   <text class="d" x="562" y="364">a function in</text>

@@ -12,8 +12,8 @@ head:
 
 import { Code } from 'astro-expressive-code/components';
 import { LinkCard, TabItem, Tabs } from '@astrojs/starlight/components';
-import Figure from '../../../components/Figure.astro';
-import layers from '../../../assets/diagrams/layers.svg';
+import Diagram from '../../../components/Diagram.astro';
+import layers from '../../../assets/diagrams/layers.svg?raw';
 import layerSource from '../../../../../examples/tutorial/step01/main.go?raw';
 import coreSource from '../../../../../examples/tutorial/step01/core/main.go?raw';
 
@@ -27,12 +27,9 @@ gobpfgo has two base packages, and every program can be written with either:
   `Object`, `Program`, `Map` and `Link`, and the buffer readers `RingBuffer`,
   `PerfBuffer` and `UserRingBuffer`. Each method calls one core function.
 
-<Figure
-	src={layers}
-	alt="Three stacked levels. The bpf package calls bpf.OpenFile, Object.Load, Program.AttachTracepoint, Map.Lookup and Object.Close. Each forwards to the libbpf package: BpfObjectOpenFile, BpfObjectLoad, BpfProgramAttachTracepoint, BpfMapLookupElem and BpfObjectClose. These reach the kernel as no bpf() call for the open, BPF_BTF_LOAD, BPF_MAP_CREATE and BPF_PROG_LOAD for the load, perf_event_open and BPF_LINK_CREATE for the attach, BPF_MAP_LOOKUP_ELEM for the lookup, and closing each descriptor for the close."
->
+<Diagram svg={layers}>
 	Each layer call forwards to one core call, which makes the system calls.
-</Figure>
+</Diagram>
 
 ## The same program on both
 
