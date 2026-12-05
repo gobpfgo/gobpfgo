@@ -259,7 +259,7 @@ write a single value, need the layer's `Map.Update`.
 `typed.NewRingBuffer[T](m, decode, opts)` and `typed.NewPerfBuffer[T]` read
 a ring buffer or a perf event array as a channel of `T`, or of
 `typed.PerfEvent[T]`, the CPU and the decoded record. Each wraps one
-[`bpf/stream`](/guides/stream/#the-stream-package) stream, whose goroutine
+[`bpf/stream`](/packages/stream/#the-stream-package) stream, whose goroutine
 polls the map and copies each record into a bounded raw channel, and adds a
 second goroutine that decodes each record and sends it on `Events`:
 

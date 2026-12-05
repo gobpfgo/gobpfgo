@@ -27,7 +27,7 @@ the kernel writing events to Go as they happen.
 
 The kernel side of the ring is in [Buffers](/fundamentals/buffers/): how it
 stores records, its size limit, and how records are lost. The Go side has two
-shapes, and [Streams](/guides/stream/) covers both. This example uses
+shapes, and [Streams](/packages/stream/) covers both. This example uses
 `bpf/stream`, the channel-shaped one, because it is the least code.
 
 <FileTree>
@@ -135,7 +135,7 @@ defer events.Close()
 a stream whose `Events` channel carries a copy of each record. The copy is
 what makes the channel safe to keep: the bytes behind a record belong to the
 ring and are reused for the next one as soon as the poller moves on, which
-[Streams](/guides/stream/#the-callbacks) covers. A ring buffer with no room
+[Streams](/packages/stream/#the-callbacks) covers. A ring buffer with no room
 drops the record in the kernel; a stream whose channel is full drops it in Go
 and counts it in `DroppedByChannel`, so neither side can stall the other.
 
@@ -198,7 +198,7 @@ open: pid 1173041 /etc/hostname
 ## Where to go from here
 
 - **Decode into a Go type instead of at offsets.** [Typed maps and
-  buffers](/guides/typed/) builds a codec from struct tags, and
+  buffers](/packages/typed/) builds a codec from struct tags, and
   `typed.RingBuffer[T]` wraps this stream and hands out decoded values.
 - **Add a perf buffer.** A perf buffer sends the CPU with each record and
   reports the records the kernel dropped. [The
@@ -214,5 +214,5 @@ open: pid 1173041 /etc/hostname
 <LinkCard
 	title="Typed maps and buffers"
 	description="The packed codec and its struct tags, typed maps, per-CPU maps and typed ring and perf buffers, with a program that uses them all."
-	href="/guides/typed/"
+	href="/packages/typed/"
 />

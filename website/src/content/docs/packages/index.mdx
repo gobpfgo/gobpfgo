@@ -1,0 +1,74 @@
+---
+title: Packages
+description: The five Go packages of gobpfgo, what each one owns, and the page that documents it on its own.
+head:
+  - tag: title
+    content: "gobpfgo packages | gobpfgo"
+  - tag: meta
+    attrs:
+      property: og:title
+      content: "gobpfgo packages"
+---
+
+import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+gobpfgo is five packages. They are layers: `bpf` forwards to `libbpf`,
+`bpf/stream` builds on `bpf`, and `bpf/typed` builds on both and on
+`bpf/cache`, which knows nothing about BPF. No package hides the ones below
+it, so a program can open and load with `bpf`, read events through a typed
+channel, and call a `libbpf` function the layer does not forward.
+
+Each package has a page of its own, with its import path, a complete program
+and the calls it adds. You can start from any of them.
+
+<CardGrid>
+<LinkCard
+	title="libbpf"
+	description="The core: a 1:1 port of libbpf's C API, free functions over opaque handles, libbpf's names, behavior and errnos."
+	href="/packages/libbpf/"
+/>
+<LinkCard
+	title="bpf"
+	description="The object layer: Object, Program, Map and Link with methods and explicit lifetimes, plus the three buffer readers."
+	href="/packages/bpf/"
+/>
+<LinkCard
+	title="bpf/stream"
+	description="Ring and perf buffers read into a bounded channel by a goroutine, one map per stream."
+	href="/packages/stream/"
+/>
+<LinkCard
+	title="bpf/typed"
+	description="A packed codec with struct tags, typed maps, typed buffers, and Cached, a state cache in front of a typed map."
+	href="/packages/typed/"
+/>
+<LinkCard
+	title="bpf/cache"
+	description="A generic LRU and a copy-on-write snapshot cell, with no BPF dependency."
+	href="/guides/state-cache/#bpfcache-the-parts"
+/>
+</CardGrid>
+
+## Which one
+
+`libbpf` when you are porting C code or need a call the layer does not
+forward. `bpf` for application code: it reads as Go and keeps the lifetimes
+visible. `bpf/stream` when records should arrive on a channel instead of a
+callback. `bpf/typed` when keys and values should be Go types instead of
+byte slices, or when a map is read often enough to keep a cache in front of
+it. `bpf/cache` when you want the cache without the typed layer.
+
+[Choosing an API](/guides/choosing-an-api/) compares them side by side with
+the same program in each.
+
+## Guides
+
+A few pages cross package boundaries:
+
+- [The two layers](/guides/two-layers/) is the same program on `libbpf` and
+  on `bpf`, and the call that maps between them.
+- [A minimal ring buffer example](/guides/ring-buffer-example/) is the
+  smallest complete tool, from the BPF program to the output.
+- [Production](/guides/production/) is about the tool rather than a package:
+  capabilities, destruction order, pinning across processes, loading in two
+  steps, testing.

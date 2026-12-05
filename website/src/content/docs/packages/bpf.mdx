@@ -1,0 +1,95 @@
+---
+title: bpf
+description: The object layer, Object, Program, Map, Link and the buffer readers with methods and explicit lifetimes, each forwarding one call to libbpf.
+head:
+  - tag: title
+    content: "bpf package: the object layer | gobpfgo"
+  - tag: meta
+    attrs:
+      property: og:title
+      content: "bpf package: the object layer"
+---
+
+The import path is `github.com/gobpfgo/gobpfgo/bpf`.
+
+`bpf` is the thin object layer over [`libbpf`](/packages/libbpf/). It wraps
+the same objects in Go types with methods, `Object`, `Program`, `Map` and
+`Link`, and the three buffer readers `RingBuffer`, `PerfBuffer` and
+`UserRingBuffer`. Each method forwards one core call and adds only naming and
+lifetime checks, so nothing the core can do is hidden.
+
+This is the package application code uses.
+
+## A program
+
+{/* anchors-ok: a sketch written for this page, not quoted from a file */}
+```go
+obj, err := bpf.OpenFile("open_count.bpf.o", nil)
+if err != nil {
+	return err
+}
+defer obj.Close()
+
+if err := obj.Load(); err != nil {
+	return err
+}
+
+link, err := obj.Program("handle_open").AttachTracepoint("syscalls", "sys_enter_openat")
+if err != nil {
+	return err
+}
+defer link.Destroy()
+
+counts := obj.Map("counts")
+value := make([]byte, counts.ValueSize())
+if err := counts.Lookup(key, value, 0); err != nil {
+	return err
+}
+```
+
+The four openers differ only in where the object comes from:
+
+| Call | Source |
+|---|---|
+| `bpf.OpenFile(path, opts)` | a file |
+| `bpf.OpenMem(data, opts)` | bytes already in memory |
+| `bpf.OpenFS(fsys, name, opts)` | an `fs.FS`, such as an `embed.FS` |
+
+`OpenFS` and `OpenMem` make the temp-file dance unnecessary: an object
+embedded with `go:embed` is opened straight from the binary, and the object
+is named after the path (`objs/dns.bpf.o` becomes `dns`).
+
+## Lifetimes
+
+An `Object` owns the core object: `Load` creates the descriptors and `Close`
+releases them, once. `Program` and `Map` are views into the object and own
+nothing; after `Close` their methods with an error result return
+`bpf.ErrClosed` and their accessors return a zero value. A `Link` belongs to
+the caller and survives `Close`, so the program stays attached until you call
+`Destroy`. A buffer reader owns its mappings and epoll descriptor and must be
+closed before the object.
+
+## Concurrency
+
+An `Object` is not safe for concurrent use: `Prepare`, `Load`, `Pin` and
+`Close`, and every call that changes the object or one of its maps, run one
+at a time. The element operations of its maps, `Lookup`, `Update`, `Delete`,
+`LookupAndDelete` and `NextKey`, are the exception and may run concurrently
+while the object is loaded.
+
+## Buffers
+
+`NewRingBuffer` and `NewPerfBuffer` take a map and a callback, and you run the
+poll loop. [`bpf/stream`](/packages/stream/) does the same reading into a
+channel if you would rather not own the loop, and
+[`bpf/typed`](/packages/typed/) decodes the records into Go types.
+
+## More
+
+- [Your first program](/start/first-program/) builds one of these, line by
+  line.
+- [A minimal ring buffer example](/guides/ring-buffer-example/) is the
+  smallest complete tool.
+- [The two layers](/guides/two-layers/) shows the call each method forwards.
+- [Production](/guides/production/) covers destruction order, pinning and
+  capabilities.

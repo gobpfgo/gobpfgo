@@ -98,7 +98,7 @@ the poll loop to you. `bpf/stream` runs that loop in a goroutine and sends a
 copy of each record on a bounded channel, `[]byte` for a ring and the CPU
 with the bytes for a perf buffer. When the channel is full it drops the new
 record and counts it, rather than stalling the poller. One stream reads one
-map. [The stream package](/guides/stream/#the-stream-package) section of the
+map. [The stream package](/packages/stream/#the-stream-package) section of the
 streams guide covers it.
 
 ## bpf/typed: Go types
@@ -119,7 +119,7 @@ if err != nil {
 n, err := counts.Lookup(0)
 ```
 
-[Typed maps and buffers](/guides/typed/) covers the codec, its struct tags and
+[Typed maps and buffers](/packages/typed/) covers the codec, its struct tags and
 each type.
 
 ## bpf/cache and typed.Cached: state

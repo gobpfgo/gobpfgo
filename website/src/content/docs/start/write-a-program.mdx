@@ -143,7 +143,7 @@ different questions:
   configuration Go writes before the program runs. The kernel updates it in
   place, and Go looks up, walks or deletes entries.
   [Maps](/fundamentals/maps/) covers the types, and
-  [Typed maps and buffers](/guides/typed/) turns the keys and values into Go
+  [Typed maps and buffers](/packages/typed/) turns the keys and values into Go
   types instead of byte slices.
 - **A buffer** carries events as they happen: one record per call, for as long
   as the program is attached. A ring buffer is one ring shared by every CPU,
@@ -151,7 +151,7 @@ different questions:
   perf buffer is one ring per CPU, keeps that order only within a CPU, and
   adds the CPU to each record.
   [Buffers](/fundamentals/buffers/) covers the kernel side and
-  [Streams](/guides/stream/) the Go side, with
+  [Streams](/packages/stream/) the Go side, with
   [A minimal ring buffer example](/guides/ring-buffer-example/) as the
   smallest complete program.
 
@@ -178,8 +178,8 @@ sudo env PATH="$PATH" go run .       # load, attach, print
 
 [Your first program](/start/first-program/) builds exactly this and shows the
 output. From there the [BPF fundamentals](/fundamentals/) take the kernel side
-one topic per chapter, and the [API guides](/guides/) take the Go side one
-package per guide.
+one topic per chapter, and the [packages](/packages/) take the Go side one
+package per page.
 
 ## Next
 
