@@ -1,8 +1,8 @@
-@import '@fontsource/open-sans/latin-400.css';
-@import '@fontsource/open-sans/latin-400-italic.css';
-@import '@fontsource/open-sans/latin-500.css';
-@import '@fontsource/open-sans/latin-600.css';
-@import '@fontsource/open-sans/latin-700.css';
+/* Open Sans is variable, so a weight between the named ones is available:
+ * the body text is set below 500, which is the "a bit bolder" reading
+ * without going to medium. Commit Mono ships static weights only. */
+@import '@fontsource-variable/open-sans/wght.css';
+@import '@fontsource-variable/open-sans/wght-italic.css';
 @import '@fontsource/commit-mono/latin-400.css';
 @import '@fontsource/commit-mono/latin-500.css';
 @import '@fontsource/commit-mono/latin-700.css';
@@ -17,15 +17,27 @@
 	--sl-color-accent: #d97706;
 	--sl-color-accent-high: #fcd34d;
 	/* Open Sans and Commit Mono, self-hosted by @fontsource. */
-	--sl-font: 'Open Sans', var(--sl-font-system);
+	--sl-font: 'Open Sans Variable', var(--sl-font-system);
 	--sl-font-mono: 'Commit Mono', var(--sl-font-system-mono);
 }
 
 /* Starlight sets --sl-line-height on :root after this file's block, so the
  * override needs one more level of specificity to win. 1.75 left the lines
- * too far apart at this width. */
+ * too far apart at this width; 1.35 is tighter without the descenders of one
+ * line reaching the accents of the next. Code blocks get their own, smaller
+ * value, because monospace glyphs have no descender stack to clear.
+ * The code variables live in a cascade layer, and this file is not layered,
+ * so a plain :root declaration wins over the one Expressive Code ships. */
 :root:root {
-	--sl-line-height: 1.45;
+	--sl-line-height: 1.35;
+	--ec-codeLineHt: 1.2;
+	--ec-codeFontWg: 500;
+}
+
+/* A little weight on the body text: Open Sans at 400 reads thin against this
+ * background. The variable axis makes 460 exact. */
+body {
+	font-weight: 460;
 }
 
 :root[data-theme='light'] {
