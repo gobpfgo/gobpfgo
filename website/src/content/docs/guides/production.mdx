@@ -36,26 +36,9 @@ the first one left, opens the link, and removes everything.
 
 ## Privileges
 
-Every `bpf(2)` call that creates something in the kernel is privileged.
-Since Linux 5.8, the kernel checks narrower capabilities than root's
-`CAP_SYS_ADMIN`:
-
-- **`CAP_BPF`** lets a process create maps, load BTF and load programs.
-- **`CAP_PERFMON`**, with `CAP_BPF`, lets it load and attach tracing
-  programs, such as kprobes and tracepoints, which read kernel memory, and
-  open the perf events that tracepoints and perf buffers use.
-- **`CAP_NET_ADMIN`**, with `CAP_BPF`, lets it load and attach networking
-  programs, such as XDP and tc programs.
-- **`CAP_SYS_ADMIN`** is still needed for a few operations, such as listing
-  every loaded program or map by ID, as `bpftool prog list` does.
-
-Without them, the sysctl `kernel.unprivileged_bpf_disabled` decides what is
-left. At 1 or 2, as on most distributions, a process without `CAP_BPF` can
-create no map and load no program; at 2 an administrator can lower the
-setting again, at 1 only a reboot can. At 0, a process without privilege may
-create some maps and load a few networking program types, such as socket
-filters, which tracing tools do not use. On the 6.18 host this manual uses,
-it is 2.
+The capability each `bpf()` call needs, and what
+`kernel.unprivileged_bpf_disabled` leaves an unprivileged process, are in
+[Safety and operations](/practical/safety/).
 
 The capabilities cover the `bpf()` calls, not the files a tool reads on the
 way. On 6.18, the [buffers chapter](/fundamentals/buffers/)'s program,
@@ -202,40 +185,9 @@ libbpf.LibbpfSetPrint(func(level libbpf.LibbpfPrintLevel, msg string) {
 
 ## Lifetimes and destruction order
 
-Each kernel object lives as long as something holds a reference to it: a
-descriptor in a process, a pin on bpffs, or another kernel object. A link
-holds its program, and a program holds the maps it uses. Your Go values hold
-descriptors:
-
-- **The `Object`** holds the descriptors of its maps and programs.
-  `Object.Close` closes them; its `Program` and `Map` values stop working.
-- **A `Link`** belongs to you, not to the object. Closing the object neither
-  detaches it nor destroys it: the kernel keeps the program loaded and
-  attached until you call `Destroy`.
-- **A `RingBuffer`, `PerfBuffer` or `UserRingBuffer`** belongs to you too.
-  Its memory mappings keep its map alive after the object closes. A
-  `PerfBuffer`'s `Close` removes its entries from the map through the map
-  descriptor, so it must run while the object is open.
-
-So release in this order: destroy the links, so the programs stop running;
-close the readers; close the object. With `defer`, which runs in reverse,
-register them in the opposite order: the object's `Close` right after the
-open, the readers' `Close` after they are made, each link's `Destroy` after
-its attach. The [buffers example](/fundamentals/buffers/#the-go-program) does
-exactly that.
-
-When the process exits, however it exits, the kernel closes its descriptors:
-an attached program whose only reference was the process's link is detached,
-and maps and programs that nothing else holds are freed. A pin is the
-exception, and so is what a pinned object holds. bpffs lives in memory, so
-pins do not survive a reboot.
-
-Go's default action for `SIGINT` and `SIGTERM` ends the process without
-running deferred calls. The kernel still releases the descriptors, but the
-cleanup your defers do, such as removing pins, does not happen; neither does
-the removal of the tracefs entry that a kprobe or uprobe attached in the
-Legacy mode creates. A long-running tool catches the signals, for instance
-with `signal.NotifyContext`, and returns from `main` normally.
+What keeps each kernel object alive, the order to release links, readers and
+the object, and what a killed process leaves behind are in [Safety and
+operations](/practical/safety/).
 
 ## Pinning
 
@@ -574,6 +526,10 @@ The examples in this manual are built and run as root on 6.18 before a page
 embeds them.
 
 ## Performance
+
+Sizing maps, counting per CPU and sampling a busy hook are in
+[Performance](/practical/performance/). What follows is what this page
+measured.
 
 **Choose the buffer by its costs.** A ring buffer record is written once, in
 place, and read once; a perf buffer record is built on the stack and copied

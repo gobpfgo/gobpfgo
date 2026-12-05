@@ -1,0 +1,99 @@
+---
+title: The verifier
+description: How the kernel proves a BPF program safe before it runs, what it checks, and why it refuses a program that would work
+head:
+  - tag: title
+    content: "The BPF verifier | gobpfgo"
+  - tag: meta
+    attrs:
+      property: og:title
+      content: "The BPF verifier"
+---
+
+import { LinkCard } from '@astrojs/starlight/components';
+
+The **verifier** is the part of the kernel that decides whether a program
+may load. It is a static proof engine: it reads the instructions once, at
+load, and proves properties of every path the program can take. It is not a
+sandbox, which would stop a program at run time, and not a scanner, which
+would look for known bad instructions. It never runs the program and never
+watches it afterwards. A program loads because the kernel proved what it may
+do, not because it was seen to behave.
+
+## A proof over paths
+
+The verifier starts at the first instruction and follows every branch. For
+each step it tracks the registers and the stack: what each one holds, whether
+a value is a number or a pointer, what that pointer may point to, and how much
+of it has been checked. When two paths arrive at the same instruction with
+the same conclusions, it merges them and continues once instead of exploring
+each to the end. A refusal means that some reachable path breaks a rule, so
+the proof covers the paths the program never takes at run time as well.
+
+## What it proves
+
+- **Bounds.** Every access stays inside the object it names. A read past the
+  tracepoint record fails with `invalid bpf_context access off=16384 size=8`,
+  a write past the stack with `invalid write to stack R10 off=-520 size=8`,
+  and a struct read with a known type with `access beyond struct open_how at
+  off 24 size 8`.
+- **Initialisation.** A stack slot is written before it is read, and the log
+  marks the bytes it has seen written and leaves the rest as `?`, as in
+  `fp-8=0000????`.
+- **Provenance.** A number is not followed as a pointer. A task address that
+  a helper returns as a plain number is unusable as a pointer, so the program
+  has to read through a helper with the kernel's fault handling instead.
+- **NULL checks.** A helper that may return NULL, such as
+  `bpf_map_lookup_elem`, must be tested before the result is dereferenced.
+- **Map access.** Keys and values are accessed at the sizes the map declared.
+- **Helper contracts.** Every call is checked against the set of helpers the
+  program type allows and against the helper's prototype: the ID must be in
+  the set, the license must permit a GPL-only helper, each argument must match
+  its kind, and the result must be used as its kind allows.
+
+{/* anchors-ok: text | a verifier log excerpt from an fentry program on 6.18 */}
+```text
+1: (79) r1 = *(u64 *)(r1 +24)
+access beyond struct open_how at off 24 size 8
+```
+
+The verifier knows nothing about CO-RE. It checks the instruction it
+receives, with the offset the loader wrote into it, and never whether that
+offset is the right one for the running kernel, so a relocation applied
+wrongly gives a wrong value rather than a refusal.
+
+## Loops must be bounded
+
+A backward jump needs a bound the verifier can compute before the program
+runs. The verifier also counts the instructions it processes against a limit,
+so a loop whose bound is too large, or a program with too many states to
+follow, is refused even when it would terminate. The last line of the log
+reports that count against the limit.
+
+## When it refuses
+
+The load fails, and the error carries the verifier's log. The errno says what
+kind of failure it was: `EACCES` for a program the verifier proved unsafe,
+`EINVAL` for one it could not accept as written. The log names the offending
+instruction by number and the reason, which is why the first useful line is
+near the bottom.
+
+## After it accepts
+
+The kernel's **JIT compiler** translates the bytecode to native machine code
+for the CPU, x86-64 or arm64, so the program runs at the speed of compiled
+kernel code. On a kernel built without the JIT, or with it switched off, an
+interpreter runs the bytecode instead. This happens once, at load, before the
+program runs.
+
+The instruction number in a refusal is where the fix starts;
+[Debugging the verifier](/practical/debugging-the-verifier/) takes it from
+there.
+
+## Next
+
+<LinkCard
+	title="Maps"
+	description="Kernel-resident state with a shape fixed at declaration: types, flags, global data, pinning and ownership."
+	href="/fundamentals/maps/"
+/>

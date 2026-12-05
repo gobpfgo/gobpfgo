@@ -1,0 +1,105 @@
+---
+title: Safety and operations
+description: Least privilege and capability splits, the unprivileged switch, pin-name collisions, cleanup order, memory limits, and the helpers a production tool avoids
+head:
+  - tag: title
+    content: "Running an eBPF tool safely | gobpfgo"
+  - tag: meta
+    attrs:
+      property: og:title
+      content: "Running an eBPF tool safely"
+---
+
+import { LinkCard } from '@astrojs/starlight/components';
+
+A BPF tool holds privilege over the machine, so give it the smallest
+capability set that works and leave nothing behind when it exits.
+
+## Least privilege
+
+Since Linux 5.8 the kernel checks capabilities narrower than root's
+`CAP_SYS_ADMIN`:
+
+- **`CAP_BPF`** creates maps, loads BTF and loads programs.
+- **`CAP_PERFMON`**, with `CAP_BPF`, loads and attaches tracing programs,
+  such as kprobes and tracepoints, and opens their perf events.
+- **`CAP_NET_ADMIN`**, with `CAP_BPF`, does the same for XDP and tc programs.
+
+Listing every loaded program by ID still needs `CAP_SYS_ADMIN`. A tool that
+both traces and filters packets can split into two processes, one with
+`CAP_PERFMON`, one with `CAP_NET_ADMIN`; a service manager grants each set
+with `AmbientCapabilities=`.
+
+The capabilities cover `bpf()` calls, not the files a tool reads on the
+way: on 6.18 a program with `cap_bpf,cap_perfmon` failed to attach a
+tracepoint until it could read the tracepoint's ID under
+`/sys/kernel/tracing`, which is mode `0700` and owned by root, so it needed
+`CAP_DAC_READ_SEARCH` or a tracefs mount for the tool's group. Pinning needs
+write access to the bpffs directory too.
+
+## The unprivileged switch
+
+Without those capabilities, `kernel.unprivileged_bpf_disabled` decides what is
+left. At 1 or 2, a process without `CAP_BPF` can create no map and load no
+program; at 1 only a reboot can lower the setting, at 2 an administrator can.
+At 0, it may create some maps and load a few networking program types, such
+as socket filters, which tracing tools do not use. On the 6.18 host this
+manual uses it is 2, so an unprivileged tool in a user namespace needs a
+**BPF token**, since Linux 6.9, from a bpffs mount delegated to that
+namespace.
+
+## Pin names collide
+
+`LIBBPF_PIN_BY_NAME` pins a map at `<pin root>/<map name>`, with `/sys/fs/bpf`
+as the root unless `BpfObjectOpenOpts.PinRootPath` says otherwise. Two tools
+that both declare a map named `counts` therefore meet at the same path: the
+second load reuses the first map when the definitions match, and fails with
+`couldn't reuse pinned map ... parameter mismatch` when they do not. Name each
+map for its tool and give each tool its own `PinRootPath`.
+
+## Cleanup order and what leaks
+
+Release in this order: destroy the links so the programs stop running; close
+the readers; close the object. A `Link` belongs to you, not to the object, and
+closing the object neither detaches it nor destroys it. A `PerfBuffer` must
+close before its `Object`: its `Close` removes the map's entries through the
+map descriptor.
+
+When the process exits, the kernel closes its descriptors, detaches a program
+whose only reference was the process's link, and frees what nothing else
+holds. Pins are the exception: they keep a map, program or attached link
+alive. Go ends the process on `SIGINT` and `SIGTERM` without running deferred
+calls, so pins a defer would remove stay, and so does a Legacy kprobe's
+tracefs entry; catch the signals and return from `main` normally. bpffs lives
+in memory, so pins do not survive a reboot.
+
+## Memory limits
+
+Before Linux 5.11 the kernel charges BPF maps and programs to
+`RLIMIT_MEMLOCK`. gobpfgo raises the limit to infinity before its first load
+there, unless `libbpf.LibbpfSetMemlockRlim` sets another value, which 0 turns
+off. A process without `CAP_SYS_RESOURCE` cannot raise it past its hard limit,
+and the load then fails with `EPERM`. From 5.11 the memory is charged to the
+memory cgroup instead, so a container's limit is what stops a large map.
+
+## Helpers that change another process
+
+Two helpers act on a process other than the traced one.
+`bpf_probe_write_user` writes into another process's user memory, and
+`bpf_override_return` makes the probed kernel function return a value the
+program supplies. Both are useful for experiments and dangerous in
+production: they change the behavior of a program the tool does not own, a
+write can corrupt it, and an override can hide or fake a syscall's result. A
+production tool reads and records instead.
+
+## Next
+
+The kernel side ends here. [Packages](/packages/) is the Go side, one page
+per package, starting with the `bpf` layer that owns the objects these pages
+describe.
+
+<LinkCard
+	title="Packages"
+	description="The five Go packages of gobpfgo, what each owns, and the page that documents each."
+	href="/packages/"
+/>

@@ -37,7 +37,7 @@ and the output of a run.
 The `bpf` layer has one reader for each kind. `bpf.NewRingBuffer(m, sample)`
 reads a ring buffer map. `bpf.NewPerfBuffer(m, pageCnt, sample, lost, opts)`
 reads a perf event array, with a ring of `pageCnt` pages for each CPU, as the
-[buffers chapter](/fundamentals/buffers/#the-perf-buffer) describes. The
+[buffers chapter](/fundamentals/buffers/#three-buffers) describes. The
 caller owns each reader and closes it; a `PerfBuffer` is closed before its
 `Object`, because its `Close` removes the perf events from the map through the
 map's descriptor. The step08 example creates one of each and polls them in

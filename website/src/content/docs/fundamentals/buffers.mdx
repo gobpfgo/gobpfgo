@@ -11,30 +11,17 @@ head:
 ---
 
 import { Code } from 'astro-expressive-code/components';
-import { FileTree, LinkCard, Steps } from '@astrojs/starlight/components';
+import { LinkCard } from '@astrojs/starlight/components';
 import Diagram from '../../../components/Diagram.astro';
 import buffers from '../../../assets/diagrams/buffers.svg?raw';
 import bpfSource from '../../../../../examples/tutorial/step08-buffers/open_events.bpf.c?raw';
 import goSource from '../../../../../examples/tutorial/step08-buffers/main.go?raw';
 
-The maps so far hold state: a count or a table that Go reads when it wants,
-as a snapshot. Many tools need the events themselves instead: one record for
-each open, in the order the opens happened, delivered while they happen. A
-program sends such records through a **buffer**, memory the kernel shares
-with user space, where the program writes records and Go reads them. This
-chapter covers the two buffers that carry records from programs to Go, the
-**ring buffer** and the **perf buffer**, and the **user ring buffer**, which
-carries them from Go to a program. The example attaches two programs to
-`sys_enter_openat` that send the same record, one through each of the first
-two, so their output can be compared.
-
-<FileTree>
-
-- examples/tutorial/step08-buffers/
-  - open_events.bpf.c the two tracepoint programs
-  - main.go the Go program
-
-</FileTree>
+The maps so far hold state that Go reads as a snapshot. Many tools need the
+events themselves, delivered as they happen. This chapter covers the two
+buffers that carry records from programs to Go, the **ring buffer** and the
+**perf buffer**, and the **user ring buffer**, which carries them from Go to
+a program. The example sends one record per open through the first two.
 
 ## Three buffers
 
@@ -44,235 +31,92 @@ two, so their output can be compared.
 	program.
 </Diagram>
 
-### The ring buffer
+| Buffer | Who writes | Order | Where a record lives | Cost | When to use |
+|---|---|---|---|---|---|
+| **Ring buffer**, `BPF_MAP_TYPE_RINGBUF` | Programs on every CPU; Go reads. | Reservations take a lock in turn; Go reads in reservation order and stops at a record whose busy bit is set. | One `max_entries` buffer for all CPUs; a declared size is rounded up at open to a power of 2 multiple of the page size; the pages are mapped twice so a record crossing the end stays contiguous; an 8-byte header carries the length and busy/discard bits. | A lock per reservation; reserve, fill, submit or discard, releasing the reservation on every path; `bpf_ringbuf_output` copies. | Default; records kept from the load on. |
+| **Perf buffer**, `BPF_MAP_TYPE_PERF_EVENT_ARRAY` | A program, into the ring of its own CPU. | Only within a CPU; sort by a timestamp across CPUs. | One slot per CPU; Go maps `pageCnt` pages per online CPU; an 8-byte header, a 4-byte length and padding, so a 72-byte struct takes 88. | `pageCnt` pages per CPU, used or not; no lock; a full ring drops and reports `PERF_RECORD_LOST`; a record written before a reader exists is gone. | A program that already writes to one, or CPUs kept apart. |
+| **User ring buffer**, `BPF_MAP_TYPE_USER_RINGBUF` | Go with `Reserve` and `Submit`; a program drains. | Go's reservations; the drain calls back once per record. | A ring that Go maps; a sample's `Data`; the program reads a dynptr. | Runs only when the program runs, so it needs a firing hook; `ENOSPC` when full, `E2BIG` for an impossible size. | A stream to a program; a single setting is a map update. |
 
-A **ring buffer** is a map of type `BPF_MAP_TYPE_RINGBUF`: one buffer of
-`max_entries` bytes that programs on every CPU write into. The size must be a
-power of 2 and a multiple of the page size, 4096 bytes on x86-64; at open,
-the loader rounds a declared size up to the next such value. The kernel keeps
-two positions in it: the **producer position**, where the next record goes,
-and the **consumer position**, up to which Go has read. When the producer
-reaches the end of the buffer, records continue at the start. The kernel
-maps the buffer's pages twice, one copy after the other, so a record that
-crosses the end is still contiguous in memory, for the program and for Go.
+- **Ring buffer** by default: one buffer, reservation order, filled in place,
+  on every supported kernel.
+- **Perf buffer** for a program that already writes to one, or when each CPU's
+  records should stay apart; it takes no lock.
+- **User ring buffer** to send a stream of records to a program; for one
+  setting, a map update is simpler.
 
-A program writes a record in three steps:
-
-1. `bpf_ringbuf_reserve(&map, size, 0)` takes `size` bytes at the producer
-   position and returns a pointer to them, or NULL when the ring has no room.
-   The verifier needs `size` to be a constant.
-2. The program fills the record in place, through the pointer.
-3. `bpf_ringbuf_submit(ptr, 0)` hands the record to Go, or
-   `bpf_ringbuf_discard(ptr, 0)` drops it.
-
-Each record starts with an 8-byte header that the kernel writes: the
-record's length, a **busy** bit, set from the reserve until the submit or the
-discard, and a discard bit. The record takes its length plus the header in
-the ring, rounded up to 8 bytes. The verifier treats a reservation as a
-reference that the program must give back on every path. Without the
-`bpf_ringbuf_discard` call on its error path, the example's `ring_openat`
-fails to load on 6.18 with `EINVAL`, and the log ends with:
-
-```text
-52: (95) exit
-Unreleased reference id=3 alloc_insn=14
-BPF_EXIT instruction in main prog would lead to reference leak
-```
-
-`bpf_ringbuf_output(&map, data, size, 0)` is the other way to write: it
-reserves, copies `size` bytes from `data` and submits, in one call. Its
-`size` may vary at run time, at the cost of building the record somewhere
-else first and copying it.
-
-Reservations from all CPUs take a lock in turn, so records lie in the ring in
-the order they were reserved, and Go reads them in that order. Go stops at a
-record whose busy bit is set and waits for it: a program that reserves early
-and submits late holds back the records that other CPUs reserved after it,
-even submitted ones.
-
-### The perf buffer
-
-The **perf buffer** is older and is built on perf events, the kernel
-subsystem behind `perf(1)`. Its map is a `BPF_MAP_TYPE_PERF_EVENT_ARRAY`, an
-array with one slot per CPU that holds no records itself. With `max_entries`
-left out, as in the example, the loader sizes it to the number of possible
-CPUs. The Go reader, `bpf.NewPerfBuffer`, opens one perf event per online
-CPU, of the software type `PERF_COUNT_SW_BPF_OUTPUT`, maps a ring of
-`pageCnt` pages for each, plus a page that holds the ring's positions, and
-writes each event's descriptor into its CPU's slot.
-
-`bpf_perf_event_output(ctx, &map, BPF_F_CURRENT_CPU, data, size)` copies
-`size` bytes from the program's memory, usually its stack, into the ring of
-the CPU the program runs on. The record gets a perf header in front, 8 bytes
-with its type and size, then the 4-byte size of the data, and the kernel pads
-the data so the whole record is a multiple of 8 bytes. For the example's
-72-byte struct, the record takes 88 bytes, and the data Go receives is 76:
-the struct and 4 bytes of padding.
-
-Each CPU has its own ring, so records keep their order only within a CPU.
-Go reads the rings one after another, in the order epoll reports them, so a
-tool that needs one order across CPUs puts a timestamp in the record and
-sorts.
-
-The program can write only into a slot that a reader filled. Before
-`NewPerfBuffer`, or after the reader's `Close` emptied the slots,
-`bpf_perf_event_output` fails and the record is gone. A ring buffer keeps
-records from the load on, reader or not. On 6.18, with both of the example's
-programs attached before either reader existed, a ring reader created after
-three opens read 5 records, the 3 opens and 2 files the Go program opened
-itself after the first attach, and a perf reader created at the same point
-read none.
-
-### The user ring buffer
-
-A **user ring buffer**, `BPF_MAP_TYPE_USER_RINGBUF`, carries records the
-other way: Go writes them and a BPF program reads them. [The user ring
-buffer, from Go](#the-user-ring-buffer-from-go) covers it.
+A program writes a ring record in three steps: `bpf_ringbuf_reserve(&map,
+size, 0)` takes `size` bytes or returns NULL; the program fills it in place;
+`bpf_ringbuf_submit(ptr, 0)` hands it to Go or `bpf_ringbuf_discard(ptr, 0)`
+drops it. The verifier needs `size` to be a constant. A reservation is a
+reference: without `bpf_ringbuf_discard` on the error path, the example's
+`ring_openat` fails to load on 6.18 with `EINVAL` and
+`Unreleased reference id=3 alloc_insn=14`, `BPF_EXIT instruction in main prog
+would lead to reference leak`.
 
 ## Reading records in Go
 
 Go reads a ring buffer with `bpf.NewRingBuffer` and a perf buffer with
 `bpf.NewPerfBuffer`, readers that call a function of yours for each record
 while your code runs the poll loop, or with the
-[`bpf/stream`](https://github.com/gobpfgo/gobpfgo/tree/main/bpf/stream)
-package, which runs the loop in a goroutine and sends a copy of each record
-on a channel. The [Streams](/packages/stream/) guide covers both: `Poll`,
-`Consume` and epoll, the callbacks and how long their data is valid, the
-stream package and wakeups. The example at the end of this page uses the
-callback readers; [A minimal ring buffer example](/guides/ring-buffer-example/)
-is the same tool in its smallest form, read with the stream package.
+[`bpf/stream`](/packages/stream/) package, which runs the loop in a goroutine
+and sends a copy of each record on a channel. The example uses the callback
+readers; [A minimal ring buffer example](/guides/ring-buffer-example/) is the
+same tool with the stream package.
 
 ## Sizes, limits and lost records
 
 **Ring buffer.** A record and its 8-byte header, rounded up to 8 bytes, must
-be smaller than the ring. In a 4096-byte ring the largest reservation is 4080
-bytes: on 6.18 one of 4081 bytes returned NULL. There is no page limit: an
-8192-byte record fit in a 16 KiB ring. A reservation also fails when the free
-space between the consumer and the producer is too small, because Go is
-behind and the ring is full. On 6.18, 100 opens into a 4096-byte ring, with
-no `Poll` in between, stored 51 of the example's 80-byte records, and the
-other reservations returned NULL. The ring keeps no trace of a failed
-reservation: what happens to that event is up to the program, and a tool
-that must know counts the failures in a map or a global variable.
+be smaller than the ring. A 4096-byte ring takes at most 4080 bytes: on 6.18
+one of 4081 returned NULL. There is no page limit: an 8192-byte record fit in
+16 KiB. A reservation also fails when Go is behind and the free space between
+consumer and producer is too small. On 6.18, 100 opens into a 4096-byte ring,
+with no `Poll`, stored 51 of the example's 80-byte records; the rest returned
+NULL. A failed reservation leaves no trace, so a tool that must know counts
+the failures in a map or a global variable.
 
-**Perf buffer.** The perf header stores the record's size in 16 bits, so a
-record, headers and padding included, must be smaller than 64 KiB, which
-makes 65516 bytes the largest sample. The kernel does not refuse a larger
-one: on 6.18 `bpf_perf_event_output` returned 0 for a 65524-byte sample, the
-record's size wrapped to 0, and the reader's next read failed with `EINVAL`.
-A record must also fit in its CPU's ring of `pageCnt` pages. When the ring of
-a CPU is full, the kernel drops the record and counts it; once there is room
-again, it writes a lost record, `PERF_RECORD_LOST`, holding the count, before
-the next sample from that CPU. The reader passes the count to `lost`, so the
-report comes late, with the first record after the gap. On 6.18, with a ring
-of one page and 100 opens before the first read, libbpf in C and gobpfgo both
-read 46 samples and, after one more open, reported 54 lost and read the 47th
-sample. The lost record is 24 bytes, the header, the event ID and the count;
-a kernel that appends a sample ID writes 32, which the reader also accepts.
-The example never fills its rings, so its lost count is 0.
+**Perf buffer.** The perf header stores the size in 16 bits, so a record,
+headers and padding included, must be under 64 KiB, which makes 65516 bytes
+the largest sample. The kernel does not refuse a larger one: on 6.18
+`bpf_perf_event_output` returned 0 for 65524 bytes, the size wrapped to 0,
+and the next read failed with `EINVAL`. A record must also fit in its CPU's
+`pageCnt` pages. When a CPU's ring is full the kernel drops the record and
+counts it; once there is room it writes `PERF_RECORD_LOST`, holding the
+count, before the next sample, so the report comes late with the first record
+after the gap. On 6.18, with one page and 100 opens before the first read,
+libbpf in C and gobpfgo both read 46 samples and, after one more open,
+reported 54 lost and read the 47th. The lost record is 24 bytes, header,
+event ID and count; a kernel that appends a sample ID writes 32, which the
+reader accepts. The example's lost count is 0.
 
-**Backpressure.** The kernel never waits for the reader: when Go falls
-behind, the program loses events, whichever buffer it uses. Size the ring for
-the bursts you expect, the rate of records times the longest time between
-two reads, with room to spare, and keep the callbacks short, since the next
-records wait while one runs. A ring buffer's memory is shared by all CPUs,
-so one busy CPU can fill all of it; a perf buffer gives every CPU `pageCnt`
-pages, used or not.
+**Backpressure.** The kernel never waits: when Go falls behind, the program
+loses events, whichever buffer it uses. Size the ring for the rate of records
+times the longest time between reads, with room to spare, and keep callbacks
+short, since the next records wait. A ring buffer is shared by all CPUs, so
+one busy CPU can fill it; a perf buffer gives every CPU `pageCnt` pages, used
+or not.
 
 ## The user ring buffer, from Go
 
-In a user ring buffer, Go is the producer, through the layer's
-`UserRingBuffer`:
+Go is the producer, through the layer's `UserRingBuffer`:
 
-- `bpf.NewUserRingBuffer(m)` maps the ring of the loaded map `m` for
-  writing.
+- `bpf.NewUserRingBuffer(m)` maps the ring of the loaded map `m` for writing.
 - `Reserve(size)` returns a `*libbpf.UserRingBufferSample` whose `Data` is
-  `size` bytes in the ring. It fails with `ENOSPC` when the ring has no room
-  now and with `E2BIG` for a size that can never fit.
-  `ReserveBlocking(size, timeoutMS)` waits up to `timeoutMS` milliseconds for
-  the program to free room.
+  `size` bytes; it fails with `ENOSPC` when the ring is full and `E2BIG` for
+  a size that can never fit. `ReserveBlocking(size, timeoutMS)` waits up to
+  `timeoutMS` milliseconds.
 - `Submit(sample)` publishes the record and `Discard(sample)` gives it back
   unused. Every reserved sample goes to exactly one of the two.
 - `Close` unmaps the ring; the map stays with its `Object`.
 
 The program reads with `bpf_user_ringbuf_drain(&map, callback, ctx, flags)`,
-which calls `callback` once for each record, with the record as a
-**dynptr**: a pointer whose size the verifier learns only at run time, read
-through helpers such as `bpf_dynptr_read`. The callback returns 0 to go on
-and 1 to stop. The drain runs only when the program runs, so the program
-needs a hook that fires when records may be waiting: a tracepoint that Go
-triggers, a timer, or a regular event.
+which calls `callback` once per record with the record as a **dynptr**, whose
+size the verifier learns at run time and reads with helpers such as
+`bpf_dynptr_read`. The callback returns 0 to go on and 1 to stop. The drain
+runs only when the program runs, so the hook must fire when records may be
+waiting: a tracepoint Go triggers, a timer, or a regular event.
 
-:::caution[A sketch, not a tested example]
-The code below is not in `examples/`, and no Go program in this manual runs
-it. A copy loaded and ran on 6.18 when this page was written: Go submitted
-one command, called `getppid(2)`, and read 42 back from `settings`.
-:::
-
-{/* anchors-ok: a sketch written for this page and run on 6.18, not quoted from a file */}
-
-```c
-// Sketch: not in examples/.
-struct command {
-	__u32 pid;
-	__u32 value;
-};
-
-struct {
-	__uint(type, BPF_MAP_TYPE_USER_RINGBUF);
-	__uint(max_entries, 64 * 1024);
-} commands SEC(".maps");
-
-struct {
-	__uint(type, BPF_MAP_TYPE_HASH);
-	__uint(max_entries, 1024);
-	__type(key, __u32);
-	__type(value, __u32);
-} settings SEC(".maps");
-
-// handle_command runs once per record: 0 goes on, 1 stops the drain.
-static long handle_command(struct bpf_dynptr *dynptr, void *ctx) {
-	struct command cmd;
-
-	if (bpf_dynptr_read(&cmd, sizeof(cmd), dynptr, 0, 0) < 0)
-		return 1; // shorter than a command
-	bpf_map_update_elem(&settings, &cmd.pid, &cmd.value, BPF_ANY);
-	return 0;
-}
-
-// The drain runs when something calls getppid(2).
-SEC("tracepoint/syscalls/sys_enter_getppid")
-int drain_commands(void *ctx) {
-	bpf_user_ringbuf_drain(&commands, handle_command, NULL, 0);
-	return 0;
-}
-```
-
-{/* anchors-ok: a sketch written for this page and run on 6.18, not quoted from a file */}
-
-```go
-// Sketch: not in examples/. obj is loaded and drain_commands attached.
-producer, err := bpf.NewUserRingBuffer(obj.Map("commands"))
-if err != nil {
-	return err
-}
-defer producer.Close()
-
-sample, err := producer.Reserve(8)
-if err != nil {
-	return err // ENOSPC: full until the program drains it
-}
-binary.NativeEndian.PutUint32(sample.Data[0:], uint32(os.Getpid()))
-binary.NativeEndian.PutUint32(sample.Data[4:], 42)
-if err := producer.Submit(sample); err != nil {
-	return err
-}
-unix.Getppid() // the program runs and drains the ring
-```
-
-The callback reads a fixed size with `bpf_dynptr_read`. For records of
-varying sizes, the kfunc `bpf_dynptr_size` returns a record's size; the
-gobpfgo tests use it.
+For records of varying sizes, the kfunc `bpf_dynptr_size` returns a record's
+size; the gobpfgo tests use it.
 
 ## Kernel support
 
@@ -281,19 +125,9 @@ gobpfgo tests use it.
 - **User ring buffer:** Linux 6.1. The kfunc `bpf_dynptr_size` needs 6.4.
 
 The minimums for amd64 and arm64 are in [Kernel
-support](/reference/kernel-support/).
-To check a map type on the running kernel, probe it, as the [production
-chapter](/guides/production/#feature-probes-and-kernel-support) shows.
-
-## Which one to use
-
-Use the **ring buffer** by default: one buffer for all CPUs, records in
-reservation order, filled in place, and every kernel gobpfgo supports has it.
-Use the **perf buffer** for programs that already write to one, or when you
-want each CPU's records kept apart: the ring buffer serializes reservations
-with a lock, and the perf buffer has none. Use the **user ring buffer** to
-send a stream of records to a program; for one setting, a map update is
-simpler.
+support](/reference/kernel-support/). To check a map type, probe it, as the
+[production chapter](/guides/production/#feature-probes-and-kernel-support)
+shows.
 
 ## The example: one record per open, twice
 
@@ -306,33 +140,30 @@ simpler.
 	mark={['__uint(max_entries, 256 * 1024);', 'e = bpf_ringbuf_reserve(&events, sizeof(*e), 0);', 'bpf_ringbuf_discard(e, 0);', 'bpf_ringbuf_submit(e, 0);', 'bpf_perf_event_output(ctx, &perf_events, BPF_F_CURRENT_CPU, &rec, sizeof(rec));']}
 />
 
-**The record.** `struct event` is the record both programs send: a
-timestamp from `bpf_ktime_get_ns`, the process and thread IDs from the two
-halves of `bpf_get_current_pid_tgid`, the user and group IDs from the two
-halves of `bpf_get_current_uid_gid`, the task's 16-byte comm, and the file
-name, copied from user memory with `bpf_probe_read_user_str` and cut to 32
-bytes with its NUL. Each field sits at a multiple of its size, so the struct
-has no padding, and the `_Static_assert` stops the build if it is ever not
-72 bytes. The record has a fixed size, so the program reserves exactly
-`sizeof(*e)`, a constant the verifier accepts.
+**The record.** `struct event` is the record both programs send: a timestamp
+from `bpf_ktime_get_ns`, the process and thread IDs from the two halves of
+`bpf_get_current_pid_tgid`, the user and group IDs from the two halves of
+`bpf_get_current_uid_gid`, the task's 16-byte comm, and the file name, copied
+from user memory with `bpf_probe_read_user_str` and cut to 32 bytes with its
+NUL. No field needs padding, and a `_Static_assert` stops the build if the
+struct is ever not 72 bytes.
 
 **The maps.** `events` is a 256 KiB ring buffer, room for 3276 of these
-records, 80 bytes each with the header, when none is read. `perf_events` leaves `max_entries` out, so the loader gives it
-one slot per possible CPU. `target_tgid` is a `.rodata` constant, as in the
-[maps chapter](/fundamentals/maps/#global-data), that Go sets to its own
-process ID before the load, so both programs send only the Go program's
-opens.
+records, 80 bytes each with the header. `perf_events`
+leaves `max_entries` out, so the loader gives it one slot per possible CPU.
+`target_tgid` is a `.rodata` constant that Go sets to its own process ID
+before the load, as in the [maps chapter](/fundamentals/maps/#global-data).
 
-**Filling a record.** `fill_event` first zeroes the whole record. Reserved
-ring memory holds the bytes of older records, and `bpf_probe_read_user_str`
-writes only up to the NUL, so without the `memset` old bytes would follow
-each file name to user space. On the stack, the zeroing also gives every byte
-of `rec` a value before `bpf_perf_event_output` reads it.
+**Filling a record.** `fill_event` zeroes the whole record: reserved ring
+memory holds older bytes, and `bpf_probe_read_user_str` stops at the NUL, so
+without the `memset` old bytes would follow each file name to user space; on
+the stack, the zeroing also gives every byte of `rec` a value before
+`bpf_perf_event_output` reads it.
 
-**`ring_openat`** reserves a record in `events` and returns when the ring is
-full. If the file name cannot be read, it discards the reservation;
-otherwise it submits it. **`perf_openat`** builds the same record on its
-stack and copies it into the perf ring of its CPU.
+**`ring_openat`** reserves a record and returns when the ring is full,
+discards it if the file name cannot be read, otherwise submits it.
+**`perf_openat`** builds the same record on its stack and copies it into its
+CPU's perf ring.
 
 ### The Go program
 
@@ -343,87 +174,43 @@ stack and copies it into the perf ring of its CPU.
 	mark={['bpf.NewRingBuffer(obj.Map("events"), func(data []byte) int {', 'bytes.Clone(data)', 'bpf.NewPerfBuffer(obj.Map("perf_events"), perfPages,', 'defer perf.Close()', 'ring.Poll(100)', 'perf.Poll(100)', '!errors.Is(err, unix.EINTR)']}
 />
 
-The program opens the object, writes its process ID into `target_tgid`
-with `SetInitialValue`, and loads.
+The program opens the object, writes its process ID into `target_tgid`, and
+loads. It creates both readers before attaching: the perf reader must exist
+before `perf_openat` writes, or records are lost. The callbacks copy each
+record with `bytes.Clone`, because `data` belongs to the ring; the perf
+reader uses 8 pages, 32 KiB, per CPU, and its `lost` callback adds the
+counts.
 
-**The readers.** It creates both readers before attaching the programs.
-The perf reader must exist before `perf_openat` writes, or the records are
-lost; the ring reader could come later, but creating both first keeps the
-order simple. The callbacks append a copy of each record with `bytes.Clone`,
-because `data` belongs to the ring. The perf reader uses 8 pages, 32 KiB, per
-CPU, and its `lost` callback adds up the counts.
+The deferred calls run in reverse: the links, so the programs stop writing;
+`perf.Close`, which removes the perf events through the map descriptor the
+object holds; `ring.Close`; `obj.Close`. A `PerfBuffer` must be closed before
+its `Object`.
 
-**Order of destruction.** The deferred calls run in reverse: the two links
-are destroyed first, so the programs stop writing; then `perf.Close` removes
-the perf events from the map, through the map descriptor that the object
-still holds; then `ring.Close`, then `obj.Close`. A `PerfBuffer` must be
-closed before its `Object` for that reason.
-
-**The poll loop.** The program opens three files, then polls both readers,
-100 milliseconds at most each, until each has its records or 5 seconds have
-passed, treating `EINTR` as an empty poll. It expects 4 ring records and 3
-perf records. The ring program, attached first, also sees the second attach:
-`AttachTracepoint` reads the tracepoint's ID from
-`/sys/kernel/tracing/events/syscalls/sys_enter_openat/id`, an open made by
-this process.
-
-**The output.** `printRecords` decodes each record with `binary.Decode` into
-`event`, whose fields mirror the C struct. For a perf record of 76 bytes,
-`Decode` reads the first 72 and ignores the padding. Times are in
-microseconds after the earliest record.
+The program opens three files and polls both readers, 100 milliseconds at
+most each, until each has its records or 5 seconds pass, treating `EINTR` as
+empty. It expects 4 ring and 3 perf records; the ring program, attached
+first, also sees the second attach's read of the tracepoint ID from
+`/sys/kernel/tracing/events/syscalls/sys_enter_openat/id`. `printRecords`
+decodes each record with `binary.Decode`; a perf record of 76 bytes reads 72.
 
 ### Build and run
 
-<Steps>
-
-1. Build the BPF objects from the `examples` directory:
-
-   ```sh
-   cd examples
-   make
-   ```
-
-2. Run the Go program as root, from the example's directory:
-
-   ```sh
-   cd tutorial/step08-buffers
-   sudo env PATH="$PATH" go run .
-   ```
-
-</Steps>
-
-On 6.18 the output is:
-
-```text
-READER CPU +TIME us     PID     TID  UID  GID SIZE  COMM             FILE
-ring     -        0 1715265 1715265    0    0   72  step08-buffers   /sys/kernel/tracing/events/sysc
-ring     -       48 1715265 1715265    0    0   72  step08-buffers   /etc/hostname
-ring     -       60 1715265 1715265    0    0   72  step08-buffers   /etc/hosts
-ring     -       68 1715265 1715265    0    0   72  step08-buffers   /etc/passwd
-perf     8       48 1715265 1715265    0    0   76  step08-buffers   /etc/hostname
-perf     8       60 1715265 1715265    0    0   76  step08-buffers   /etc/hosts
-perf     8       68 1715265 1715265    0    0   76  step08-buffers   /etc/passwd
-perf records lost: 0
-```
-
-The ring delivered 4 records and the perf buffer 3, as expected. The first
-ring record is the attach's own read of the tracepoint ID, its path cut to
-31 bytes and a NUL; the perf program was not attached yet. Both programs saw
-the three opens, within a microsecond of each other, and the ring records are 72 bytes
-where the perf records are 76, the struct and its padding. The ring record
-does not say which CPU wrote it; the perf reader does, and all three opens
-ran on CPU 8, because the goroutine stayed on one thread. That thread is the
-process's main thread, so the thread ID equals the process ID. The IDs and
-the CPU change from run to run.
+Build the objects from `examples` with `make`, then run the program as root
+from `tutorial/step08-buffers` with `sudo env PATH="$PATH" go run .`. On 6.18
+the ring delivered 4 records and the perf buffer 3. The first ring record is
+the attach's own read of the tracepoint ID, cut to 31 bytes and a NUL,
+because the perf program was not attached yet. Both saw the three opens
+within a microsecond; ring records are 72 bytes, perf 76. Only the perf
+reader names the CPU, all 8, because the goroutine stayed on the main thread.
+The IDs and the CPU change from run to run.
 
 ## Next
 
-The BPF fundamentals end here. The packages move up from bytes: which
-package fits which job, the two layers, event channels, typed maps and
-buffers, and a cache for map state.
+The concepts end here. The walkthroughs build two of these programs end to
+end, starting with a tracepoint on the same call.
 
 <LinkCard
-	title="Packages"
-	description="The five Go packages of gobpfgo, from the libbpf port to typed maps and a state cache, and the page that documents each."
-	href="/packages/"
+	title="Tracepoints"
+	description="Read a tracepoint's record, copy a string from user memory and count opens per file name."
+	href="/fundamentals/tracepoints/"
 />

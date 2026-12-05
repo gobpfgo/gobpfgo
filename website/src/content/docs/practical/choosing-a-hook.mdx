@@ -1,0 +1,106 @@
+---
+title: Choosing a hook
+description: How to pick a hook from the event you need, and what stability, coverage and kernel support each choice costs
+head:
+  - tag: title
+    content: "Choosing an eBPF hook in Go | gobpfgo"
+  - tag: meta
+    attrs:
+      property: og:title
+      content: "Choosing an eBPF hook in Go"
+---
+
+import { LinkCard } from '@astrojs/starlight/components';
+import Diagram from '../../../components/Diagram.astro';
+import hookChoice from '../../../assets/diagrams/hook-choice.svg?raw';
+
+Pick the hook from the event you need: the hook fixes the context, so the
+choice decides the code. The [hooks chapter](/fundamentals/hooks/) describes
+each hook; this page chooses.
+
+## Start from the event
+
+Ask what has to happen for the program to run: a system call, a packet, a
+security decision, an action by one cgroup, or a call into a subsystem. The
+answer picks the family.
+
+<Diagram svg={hookChoice}>
+	From the event to the hook family; a badge marks the hooks that need
+	BTF.
+</Diagram>
+
+## What each choice costs
+
+A **tracepoint** is the first choice where one covers the event: its record
+is stable, and it needs nothing from the kernel build. The limit is
+coverage: tracepoints exist only where a kernel developer placed one, and
+hold only the fields that developer chose.
+
+**fentry and fexit** reach functions with no tracepoint, with typed
+arguments instead of raw registers. The kernel checks the target and its
+types at load, so the program does not depend on the calling convention, and
+a trampoline call costs less than a kprobe. The price is BTF: without it, the
+loader cannot look the function up.
+
+A **kprobe** reaches almost any kernel symbol, at a price. Nothing promises
+that the function exists, keeps its name or keeps its arguments:
+`do_sys_openat2` returns a `long` on 5.10 and an `int` on 6.18. Reading its
+arguments also means reading registers, with the register macros that the
+[kprobe chapter](/fundamentals/kprobes/) shows. Use it for what no tracepoint
+or fentry reaches.
+
+A **kretprobe** gives you a return value where fexit cannot, and nothing
+else: at the return the argument registers may hold other values. To connect
+a return to its call, save what you need at the entry in a map keyed by the
+thread's ID.
+
+**LSM** is the hook for enforcement: its return value is the verdict, 0 lets
+the operation go ahead, and a negative errno refuses it, failing the system
+call with that errno. It needs BTF and `bpf` among the active security
+modules, which `cat /sys/kernel/security/lsm` prints.
+
+For packets, **XDP** runs in the driver, before the socket buffer exists,
+and drops or redirects cheaply. **tcx** runs later on the socket buffer, in
+both directions; gobpfgo attaches tc programs through tcx only, from 6.6.
+**netfilter** runs where firewall rules do.
+
+A **cgroup** program applies to one cgroup and its descendants, for
+sockets, sysctls and devices. For a function in a user program, a **uprobe**
+is the only choice.
+
+## Check the kernel first
+
+Check the kernel floor on your architecture first: fentry, fexit, LSM and
+struct_ops need BPF trampolines, which arm64 has from 6.0, while tracepoints,
+kprobes, XDP and cgroup links run from 5.10 on both. [Kernel
+support](/reference/kernel-support/) has the full table.
+
+Then check BTF. fentry, fexit, LSM and struct_ops need
+`CONFIG_DEBUG_INFO_BTF=y` and fail with `ESRCH` when neither
+`/sys/kernel/btf/vmlinux` nor a vmlinux image on disk has it. Check for the
+file first.
+
+Distribution kernels backport features, so probe the feature on the kernel
+you run, as [Kernel support](/reference/kernel-support/) describes.
+
+## The decision
+
+| If you need | Use | Because |
+|---|---|---|
+| an event a tracepoint covers | tracepoint | the record is stable and needs no BTF |
+| a function no tracepoint covers, with BTF | fentry or fexit | typed arguments, checked at load, and a cheaper call |
+| the same function without BTF | kprobe | it reaches almost any symbol, but breaks with the function |
+| the return value and the arguments | fexit | it sees both, which a kretprobe cannot |
+| the return value only, without BTF | kretprobe | it reaches the return; the arguments take a map |
+| to refuse an operation | LSM | the return value is the verdict: 0 allows, an errno refuses |
+| to drop or redirect packets cheaply | XDP | it runs in the driver, before the socket buffer exists |
+| packets with the socket buffer, in both directions | tcx | it sees `struct __sk_buff` in both directions |
+| one group of processes | cgroup | it applies to that cgroup and its descendants |
+
+## Next
+
+<LinkCard
+	title="Debugging the verifier"
+	description="Read a refusal, raise the level and the buffer, and change the program until it loads."
+	href="/practical/debugging-the-verifier/"
+/>

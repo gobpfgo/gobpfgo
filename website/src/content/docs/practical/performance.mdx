@@ -1,0 +1,101 @@
+---
+title: Performance
+description: Counting per CPU and adding up in Go, sizing maps and buffers, sampling a busy hook, batching reads, and the three numbers to measure
+head:
+  - tag: title
+    content: "eBPF tool performance in Go | gobpfgo"
+  - tag: meta
+    attrs:
+      property: og:title
+      content: "eBPF tool performance in Go"
+---
+
+import { LinkCard } from '@astrojs/starlight/components';
+
+A program pays for its work on the CPU that took the hook, on every event,
+and Go pays again for every record it reads.
+
+## Count per CPU, aggregate in Go
+
+An `__atomic_fetch_add` on one counter makes every CPU that runs the program
+write the same cache line. A per-CPU array or hash gives each CPU its own
+value with no atomic: the program sees the value of the CPU it runs on, and
+Go reads all the copies and adds them. The buffer holds one slot per possible
+CPU, each value rounded up to 8 bytes; `typed.NewPerCPUMap` returns them in
+CPU order, one per `PossibleCPUs()`.
+
+{/* anchors-ok: go | an aggregation loop written for this page, not quoted from a file */}
+```go
+values, err := counters.Lookup(key)
+if err != nil {
+	return err
+}
+var total uint64
+for _, v := range values {
+	total += v
+}
+```
+
+## Size maps to the working set
+
+An array allocates every slot at creation and zero-fills it, and a hash
+allocates all `max_entries` elements unless `BPF_F_NO_PREALLOC` defers each
+one to its insert. Size for the keys that actually arrive: a full hash fails
+inserts and the event is lost, while an LRU map evicts the least recently
+used element. A table sized for a million connections costs that memory on
+machines that see a hundred.
+
+## Keep the hook small, and sample the busiest
+
+Record the event; do not compute over it. Sorting, formatting or joining in
+the hook pays that cost on every event and holds the CPU; copy the fields
+into a record and let Go aggregate. A per-CPU value needs no atomic
+operation, which is what a shared counter pays on every update.
+
+When a hook fires far more often than anyone reads the output, count every
+event in a per-CPU map and emit one record in N, with N a `const volatile`
+global that Go sets before the load. The totals stay exact and the record
+path costs a fraction.
+
+## Size buffers and read the lost counts
+
+A ring buffer's size must be a power of 2 and a multiple of the page size,
+and the loader rounds up. Size it for the burst: record rate times the
+longest time between reads. On 6.18, 100 opens into a 4096-byte ring with no
+`Poll` in between stored 51 of the example's 80-byte records, and the other
+reservations returned NULL with no trace. A perf buffer reports the drops
+instead: with one page per CPU, the same 100 opens read 46 samples and then
+reported 54 lost.
+
+Read the count. A failed ring reservation is up to the program, so count
+failures in a map or a global; a perf reader's `lost` callback reports the
+drops late, with the first record after the gap. A ring buffer shares one
+memory area among all CPUs; a perf buffer gives every CPU its pages whether
+used or not.
+
+## Batch the Go side
+
+Each `Lookup`, `Update` and `NextKey` is one `bpf()` call: walking a hash of
+10000 entries is 20000 calls, and on this project's benchmark host a lookup
+took 732 ns from Go against 611 ns from C. Stream events through a buffer
+rather than polling a big map. `ConsumeN` limits how many records one call
+takes, `PerfBufferOpts.SamplePeriod` wakes the perf reader every so many
+records, `BPF_RB_NO_WAKEUP` and `BPF_RB_FORCE_WAKEUP` let a ring program
+choose when to wake Go, and `Map.InitialValue` reads a global from mapped
+memory with no system call.
+
+## Measure first
+
+Measure three numbers first: events lost, from the program's own counter and
+the perf reader's lost callback; time per event, with the counter alone and
+with the work added; and the Go side, the read loop and the aggregation.
+Change one at a time, and keep the version that added the cost, so the next
+comparison is like for like.
+
+## Next
+
+<LinkCard
+	title="Safety and operations"
+	description="Least privilege, the unprivileged switch, pin collisions, cleanup order and the helpers a tool avoids."
+	href="/practical/safety/"
+/>
