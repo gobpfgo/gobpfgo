@@ -12,8 +12,8 @@ head:
 
 import { Code } from 'astro-expressive-code/components';
 import { FileTree, LinkCard, Steps } from '@astrojs/starlight/components';
-import Figure from '../../../components/Figure.astro';
-import core from '../../../assets/diagrams/core.svg';
+import Diagram from '../../../components/Diagram.astro';
+import core from '../../../assets/diagrams/core.svg?raw';
 import bpfSource from '../../../../../examples/tutorial/step07-core/open_uid.bpf.c?raw';
 import goSource from '../../../../../examples/tutorial/step07-core/main.go?raw';
 import makefile from '../../../../../examples/Makefile?raw';
@@ -220,14 +220,11 @@ to the kernel, as libbpf does:
 
 </Steps>
 
-<Figure
-	src={core}
-	alt="Top lane, field found: clang compiles BPF_CORE_READ(task, cred, uid.val) against vmlinux.h, whose structs carry preserve_access_index. The object holds r1 = 3360 and a relocation in .BTF.ext: byte_off of task_struct::cred, access path 0:131. The loader reads the running kernel's BTF from /sys/kernel/btf/vmlinux or a BtfCustomPath file, finds task_struct, then the member cred by name, and patches the instruction: r1 = 3360 on 6.18, r1 = 2720 on 5.10; the verifier then checks the patched program. Bottom lane, field missing: the program reads state through struct task_struct___old; the relocation names task_struct___old::state; the kernel's task_struct has __state and no state, so the loader replaces the instruction with a call to the invalid helper 0xbad2310; if the verifier can reach it, the load fails with EINVAL and failed to resolve CO-RE relocation, and behind bpf_core_field_exists the branch is dropped and the program loads."
->
+<Diagram svg={core}>
 	A field access becomes a relocation that the loader resolves by name in
 	the running kernel's BTF. A field the kernel lacks leaves a poisoned
 	instruction, which fails the load only if it can run.
-</Figure>
+</Diagram>
 
 On 6.18, the kernel this page was checked on, the offset is the one the
 object already holds, and `sudo bpftool prog dump xlated name count_uid`,

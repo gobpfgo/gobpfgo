@@ -12,8 +12,8 @@ head:
 
 import { Code } from 'astro-expressive-code/components';
 import { FileTree, LinkCard, Steps } from '@astrojs/starlight/components';
-import Figure from '../../../components/Figure.astro';
-import hookChoice from '../../../assets/diagrams/hook-choice.svg';
+import Diagram from '../../../components/Diagram.astro';
+import hookChoice from '../../../assets/diagrams/hook-choice.svg?raw';
 import bpfSource from '../../../../../examples/tutorial/step04-fentry/open_fentry.bpf.c?raw';
 import goSource from '../../../../../examples/tutorial/step04-fentry/main.go?raw';
 
@@ -31,13 +31,10 @@ function call, a packet or socket data, a security decision, an action by
 the processes of one cgroup, or a call into a kernel subsystem. Each answer
 leads to a family of hooks.
 
-<Figure
-	src={hookChoice}
-	alt="A decision tree from the question 'What event do I need?' to five categories. A system call or a function: tracepoint, fentry and fexit (BTF), kprobes, uprobes. A packet or socket data: XDP, tc and tcx, netfilter, sockmap. A security decision: LSM (BTF). The processes in a cgroup: cgroup programs. A kernel subsystem: struct_ops (BTF). A note says: for an event in the kernel, prefer a tracepoint, then fentry and fexit when the kernel has BTF, then kprobes; XDP runs first and sees raw frames, tc and tcx see the socket buffer in both directions."
->
+<Diagram svg={hookChoice}>
 	From the event to the hook family. A BTF badge marks the hooks that need
 	a kernel built with BTF.
-</Figure>
+</Diagram>
 
 For a **system call or a kernel function**, prefer a tracepoint when one
 covers the event: its record is stable and needs nothing from the kernel

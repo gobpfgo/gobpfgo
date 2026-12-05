@@ -12,8 +12,8 @@ head:
 
 import { Code } from 'astro-expressive-code/components';
 import { FileTree, LinkCard, Steps } from '@astrojs/starlight/components';
-import Figure from '../../../components/Figure.astro';
-import tracepointRecord from '../../../assets/diagrams/tracepoint-record.svg';
+import Diagram from '../../../components/Diagram.astro';
+import tracepointRecord from '../../../assets/diagrams/tracepoint-record.svg?raw';
 import bpfSource from '../../../../../examples/tutorial/step02-tracepoint/open_names.bpf.c?raw';
 import goSource from '../../../../../examples/tutorial/step02-tracepoint/main.go?raw';
 
@@ -91,13 +91,10 @@ gives as `int`: the system call tracepoints store each argument as an
 declares. The layout is the same on the four amd64 kernels this was checked
 on: 5.10, 6.18, 7.3.6 and 7.4-rc4.
 
-<Figure
-	src={tracepointRecord}
-	alt="The record of sys_enter_openat as six 8-byte rows. ctx points at offset 0, the common header. Offset 8 holds int syscall_nr and 4 bytes of padding. Offsets 16, 24, 32 and 40 hold long dfd, const char *filename, long flags and long mode; filename is highlighted. filename points into the calling process's memory, at /etc/hostname followed by a NUL byte. bpf_probe_read_user_str copies at most 32 bytes of it into char name[32] on the BPF stack, which is the key of the counts hash map."
->
+<Diagram svg={tracepointRecord}>
 	The record the tracepoint passes as `ctx`, and the path from its
 	`filename` field to a key in the `counts` map.
-</Figure>
+</Diagram>
 
 ## The BPF program
 

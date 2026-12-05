@@ -1,27 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 392" width="720" height="392" role="img" aria-labelledby="layers-title layers-desc">
+<svg class="dgm" style="--dgm-marker:url(#lay-arrow)" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 392" width="720" height="392" role="img" aria-labelledby="layers-title layers-desc">
   <title id="layers-title">The bpf layer over the libbpf core over the bpf() system call</title>
   <desc id="layers-desc">Five operations on three levels. Open: bpf.OpenFile, BpfObjectOpenFile, no bpf() call. Load: Object.Load, BpfObjectLoad, BPF_BTF_LOAD, BPF_MAP_CREATE and BPF_PROG_LOAD. Attach: Program.AttachTracepoint, BpfProgramAttachTracepoint, perf_event_open and BPF_LINK_CREATE. Map lookup: Map.Lookup, BpfMapLookupElem, BPF_MAP_LOOKUP_ELEM. Close: Object.Close, BpfObjectClose, closing each descriptor.</desc>
-  <defs>
-    <marker id="layers-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#d97706"/>
+  <defs><pattern id="lay-dots" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="1.6" cy="1.6" r="1" fill="#16110c" opacity="0.14"/></pattern>
+    <marker id="layers-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" class="arrowhead"/>
     </marker>
-    <style>
-      text { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; fill: #0f172a; }
-      .bg { fill: #f8fafc; stroke: #e2e8f0; }
-      .op { font-size: 13px; font-weight: 700; fill: #475569; }
-      .t { font-size: 14px; font-weight: 700; }
-      .s { font-size: 12px; fill: #475569; }
-      .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 11.5px; fill: #92400e; }
-      .d { font-size: 12px; fill: #334155; }
-      .layer { fill: #fffbeb; stroke: #d97706; stroke-width: 1.5; }
-      .core { fill: #ffffff; stroke: #94a3b8; stroke-width: 1.5; }
-      .kern { fill: #f1f5f9; stroke: #94a3b8; stroke-width: 1.5; }
-      .cell { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.25; }
-      .arrow { fill: none; stroke: #d97706; stroke-width: 2; marker-end: url(#layers-arrow); }
-    </style>
   </defs>
 
   <rect class="bg" x="0.5" y="0.5" width="719" height="391" rx="16"/>
+  <rect x="6.5" y="6.5" width="707" height="379" rx="12" fill="url(#lay-dots)"/>
 
   <!-- Operation headers, one per column. Column centers: 89, 226, 363, 500, 637. -->
   <text class="op" x="89" y="34" text-anchor="middle">Open</text>

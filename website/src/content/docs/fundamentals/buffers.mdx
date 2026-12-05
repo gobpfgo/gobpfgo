@@ -12,8 +12,8 @@ head:
 
 import { Code } from 'astro-expressive-code/components';
 import { FileTree, LinkCard, Steps } from '@astrojs/starlight/components';
-import Figure from '../../../components/Figure.astro';
-import buffers from '../../../assets/diagrams/buffers.svg';
+import Diagram from '../../../components/Diagram.astro';
+import buffers from '../../../assets/diagrams/buffers.svg?raw';
 import bpfSource from '../../../../../examples/tutorial/step08-buffers/open_events.bpf.c?raw';
 import goSource from '../../../../../examples/tutorial/step08-buffers/main.go?raw';
 
@@ -38,14 +38,11 @@ two, so their output can be compared.
 
 ## Three buffers
 
-<Figure
-	src={buffers}
-	alt="Three panels. Ring buffer, BPF_MAP_TYPE_RINGBUF, Linux 5.8: programs on CPU 0, 1 and 2 reserve records at the producer position of one buffer and submit them; the records have any size, 72, 24 and 120 bytes, each behind an 8-byte header; one record is still reserved, marked busy; Go's RingBuffer.Poll reads from the consumer position, in reservation order, and waits at the busy record. For order and records filled in place; the cost is one ring for all CPUs, and when it is full, reserve returns NULL. Perf buffer, BPF_MAP_TYPE_PERF_EVENT_ARRAY: one ring per CPU, each record a header, a size, the event and padding; the program copies the record from its stack into the ring of its CPU; Go's sample callback gets the CPU and the data and the lost callback the number of dropped records; order holds within one CPU only. For every kernel and no contention; the cost is memory per CPU and a copy. User ring buffer, BPF_MAP_TYPE_USER_RINGBUF, Linux 6.1: the Go program reserves, submits or discards records; the BPF program reads them with bpf_user_ringbuf_drain, each through a dynptr, only when it runs. For commands and data sent to a program; the cost is that a hook must run the drain."
->
+<Diagram svg={buffers}>
 	A ring buffer is one buffer for all CPUs, read in order; a perf buffer is
 	one ring per CPU; a user ring buffer carries records from Go to a
 	program.
-</Figure>
+</Diagram>
 
 ### The ring buffer
 

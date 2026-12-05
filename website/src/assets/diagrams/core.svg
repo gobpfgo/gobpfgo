@@ -1,28 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 548" width="720" height="548" role="img" aria-labelledby="core-title core-desc">
+<svg class="dgm" style="--dgm-marker:url(#core-arrow)" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 548" width="720" height="548" role="img" aria-labelledby="core-title core-desc">
   <title id="core-title">A CO-RE relocation, from clang to the kernel</title>
   <desc id="core-desc">Two lanes, from clang through the object and the loader to the kernel. Field found: clang compiles BPF_CORE_READ(task, cred, uid.val) against vmlinux.h, whose structs carry preserve_access_index, with the offset from the header. The object holds instruction 3, r1 = 3360, and a relocation in .BTF.ext: byte_off of task_struct::cred, access path 0:131, a name rather than an offset. The loader reads the target BTF, finds task_struct and then cred by name, and writes the kernel's offset into instruction 3. In the kernel the instruction is r1 = 3360 on 6.18 and r1 = 2720 on 5.10, and the verifier checks the patched program. The target BTF is /sys/kernel/btf/vmlinux or a BtfCustomPath file. Field missing: clang compiles BPF_CORE_READ(old, state) with a local task_struct___old that declares state. The relocation names task_struct___old::state, path 0:0, and the flavor ___old is ignored. The loader finds task_struct, which on 6.18 has __state and no state, and puts a call to helper 0xbad2310 in the instruction's place. If the call can run, the verifier fails the load with EINVAL and failed to resolve CO-RE relocation; behind an exists test the call cannot run, and the load succeeds.</desc>
-  <defs>
-    <marker id="core-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#d97706"/>
+  <defs><pattern id="core-dots" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="1.6" cy="1.6" r="1" fill="#16110c" opacity="0.14"/></pattern>
+    <marker id="core-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" class="arrowhead"/>
     </marker>
-    <style>
-      text { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; fill: #0f172a; }
-      .bg { fill: #f8fafc; stroke: #e2e8f0; }
-      .region { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; fill: #475569; }
-      .lane { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; fill: #92400e; }
-      .t { font-size: 14px; font-weight: 600; }
-      .d { font-size: 12.5px; fill: #334155; }
-      .l { font-size: 12px; fill: #334155; }
-      .m { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; font-size: 11.5px; fill: #92400e; }
-      .box { fill: #ffffff; stroke: #94a3b8; stroke-width: 1.5; }
-      .hot { fill: #fef3c7; stroke: #d97706; stroke-width: 1.5; }
-      .src { fill: #f1f5f9; stroke: #94a3b8; stroke-width: 1.25; }
-      .mark { fill: #fef3c7; stroke: #d97706; stroke-width: 1.5; }
-      .arrow { fill: none; stroke: #d97706; stroke-width: 2; marker-end: url(#core-arrow); }
-    </style>
   </defs>
 
   <rect class="bg" x="0.5" y="0.5" width="719" height="547" rx="16"/>
+  <rect x="6.5" y="6.5" width="707" height="535" rx="12" fill="url(#core-dots)"/>
 
   <text class="region" x="16" y="34">CLANG</text>
   <text class="region" x="206" y="34">OBJECT</text>
@@ -32,7 +17,7 @@
   <!-- Field found. -->
   <text class="lane" x="16" y="64">FIELD FOUND</text>
 
-  <rect class="box" x="16" y="76" width="168" height="176" rx="10"/>
+  <rect class="card" x="16" y="76" width="168" height="176" rx="10"/>
   <text class="t" x="26" y="100">clang compiles</text>
   <text class="m" x="26" y="124">BPF_CORE_READ(task,</text>
   <text class="m" x="54" y="140">cred, uid.val)</text>
@@ -65,7 +50,7 @@
   <text class="d" x="390" y="224">into instruction 3</text>
 
   <line class="arrow" x1="532" y1="164" x2="552" y2="164"/>
-  <rect class="box" x="554" y="76" width="150" height="176" rx="10"/>
+  <rect class="card" x="554" y="76" width="150" height="176" rx="10"/>
   <text class="t" x="566" y="100">the kernel</text>
   <rect class="mark" x="564" y="112" width="130" height="26" rx="13"/>
   <text class="l" x="576" y="129">6.18</text>
@@ -88,7 +73,7 @@
   <!-- Field missing. -->
   <text class="lane" x="16" y="342">FIELD MISSING</text>
 
-  <rect class="box" x="16" y="352" width="168" height="176" rx="10"/>
+  <rect class="card" x="16" y="352" width="168" height="176" rx="10"/>
   <text class="t" x="26" y="376">clang compiles</text>
   <text class="m" x="26" y="400">BPF_CORE_READ(old,</text>
   <text class="m" x="54" y="416">state)</text>
@@ -117,7 +102,7 @@
   <text class="d" x="390" y="484">in its place</text>
 
   <line class="arrow" x1="532" y1="440" x2="552" y2="440"/>
-  <rect class="box" x="554" y="352" width="150" height="176" rx="10"/>
+  <rect class="card" x="554" y="352" width="150" height="176" rx="10"/>
   <text class="t" x="566" y="376">the verifier</text>
   <text class="d" x="566" y="400">if the call can run:</text>
   <text class="m" x="566" y="418">EINVAL</text>

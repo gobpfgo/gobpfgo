@@ -1,0 +1,17 @@
+---
+// An inline SVG diagram with a caption. The SVG is passed as raw text and
+// lands in the page, so it inherits the site's fonts and CSS variables; an
+// <img> would be an isolated document and could not. Only use this with
+// class-based SVGs that carry no <style> block, since an inline style block
+// would restyle the whole page.
+interface Props {
+	svg: string;
+}
+
+const { svg } = Astro.props;
+---
+
+<figure class="diagram">
+	<div class="diagram-body" set:html={svg} />
+	<figcaption><slot /></figcaption>
+</figure>

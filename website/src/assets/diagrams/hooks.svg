@@ -1,22 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 440" width="720" height="440" role="img" aria-labelledby="hooks-title hooks-desc">
+<svg class="dgm" style="--dgm-marker:url(#hook-arrow)" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 440" width="720" height="440" role="img" aria-labelledby="hooks-title hooks-desc">
   <title id="hooks-title">Kinds of eBPF hooks and what fires them</title>
   <desc id="hooks-desc">Static hooks: tracepoints, fentry and fexit, LSM and struct_ops. Dynamic hooks: kprobes and uprobes. Networking hooks: XDP, tc and tcx, netfilter, cgroup and sockmap. Each item says which event runs the program.</desc>
-  <defs>
-    <style>
-      text { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; fill: #0f172a; }
-      .bg { fill: #f8fafc; stroke: #e2e8f0; }
-      .h { font-size: 15px; font-weight: 700; }
-      .hs { font-size: 12px; fill: #92400e; }
-      .t { font-size: 14px; font-weight: 600; }
-      .d { font-size: 12.5px; fill: #334155; }
-      .head { fill: #fef3c7; stroke: #d97706; stroke-width: 1.5; }
-      .card { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.25; }
-      .note { fill: #f8fafc; stroke: #94a3b8; stroke-width: 1.25; stroke-dasharray: 5 4; }
-      .bar { fill: #d97706; }
-    </style>
+  <defs><pattern id="hook-dots" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="1.6" cy="1.6" r="1" fill="#16110c" opacity="0.14"/></pattern>
   </defs>
 
   <rect class="bg" x="0.5" y="0.5" width="719" height="439" rx="16"/>
+  <rect x="6.5" y="6.5" width="707" height="427" rx="12" fill="url(#hook-dots)"/>
 
   <!-- Static hooks. -->
   <rect class="head" x="16" y="16" width="220" height="44" rx="10"/>

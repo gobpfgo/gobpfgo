@@ -10,12 +10,12 @@ head:
       content: "What is eBPF"
 ---
 
-import Figure from '../../../components/Figure.astro';
+import Diagram from '../../../components/Diagram.astro';
 import { LinkCard } from '@astrojs/starlight/components';
-import architecture from '../../../assets/diagrams/architecture.svg';
-import hooks from '../../../assets/diagrams/hooks.svg';
-import lifecycle from '../../../assets/diagrams/lifecycle.svg';
-import layers from '../../../assets/diagrams/layers.svg';
+import architecture from '../../../assets/diagrams/architecture.svg?raw';
+import hooks from '../../../assets/diagrams/hooks.svg?raw';
+import lifecycleComic from '../../../assets/diagrams/lifecycle-comic.svg?raw';
+import layers from '../../../assets/diagrams/layers.svg?raw';
 
 {/*
 <!-- anchors-ok: syscalls/sys_enter_openat | a tracepoint name, not a citation -->
@@ -73,14 +73,11 @@ verifier refuses any program it cannot prove safe, even one that would behave
 correctly, so writing eBPF programs includes shaping the code until the
 verifier can follow it.
 
-<Figure
-	src={architecture}
-	alt="The Go process makes three bpf() calls: BPF_PROG_LOAD sends the program through the verifier and the JIT compiler, BPF_LINK_CREATE attaches it to a hook, and BPF_MAP_LOOKUP_ELEM reads the maps the program writes when the hook fires."
->
+<Diagram svg={architecture}>
 	The Go process and the kernel. Loading passes the program through the
 	verifier and the JIT; attaching connects it to a hook; when the hook fires,
 	the program runs and writes to maps, which the Go process reads.
-</Figure>
+</Diagram>
 
 ## Hooks
 
@@ -124,13 +121,10 @@ runs:
   table, such as a TCP congestion control algorithm, and the kernel calls them
   like a built-in implementation.
 
-<Figure
-	src={hooks}
-	alt="Three columns of hooks. Static: tracepoints, fentry and fexit, LSM, struct_ops. Dynamic: kprobes, uprobes. Networking: XDP, tc and tcx, netfilter, cgroup, sockmap. Each card says what event fires it."
->
+<Diagram svg={hooks}>
 	The hooks this manual covers, grouped as static, dynamic and networking
 	hooks, with the event that runs the program.
-</Figure>
+</Diagram>
 
 The figure groups the hooks the way the guide does. **Static hooks** have
 arguments the kernel describes: a tracepoint's record format, or the types of
@@ -192,13 +186,10 @@ each step is one call:
    kernel frees each map and program once nothing references it any more. In
    Go, this is `Object.Close`.
 
-<Figure
-	src={lifecycle}
-	alt="Six steps in two rows: 1 Open with bpf.OpenFile, 2 Load with Object.Load, 3 Attach with Program.AttachTracepoint, 4 Events with Map.Lookup, repeated once per event, 5 Detach with Link.Destroy, 6 Close with Object.Close. Steps 3 and 4 are shaded: the program is attached and runs on every event."
->
+<Diagram svg={lifecycleComic}>
 	The lifecycle of an object, with the gobpfgo call for each step. Between
 	attach and detach, the program runs on every event.
-</Figure>
+</Diagram>
 
 Loading and attaching are privileged. The kernel requires root, or the
 `CAP_BPF` capability together with `CAP_PERFMON` for tracing programs or
@@ -243,13 +234,10 @@ It is written in Go only: no cgo, no `unsafe`, and no libbpf shared library,
 so `CGO_ENABLED=0 go build` produces a static binary for amd64 or arm64. It
 has two packages, a 1:1 port of libbpf and a thin layer of Go types over it:
 
-<Figure
-	src={layers}
-	alt="Three stacked levels. The bpf package calls bpf.OpenFile, Object.Load, Program.AttachTracepoint, Map.Lookup and Object.Close. Each forwards to the libbpf package: BpfObjectOpenFile, BpfObjectLoad, BpfProgramAttachTracepoint, BpfMapLookupElem and BpfObjectClose. These reach the kernel as no bpf() call for the open, BPF_BTF_LOAD, BPF_MAP_CREATE and BPF_PROG_LOAD for the load, perf_event_open and BPF_LINK_CREATE for the attach, BPF_MAP_LOOKUP_ELEM for the lookup, and closing each descriptor for the close."
->
+<Diagram svg={layers}>
 	The two packages and the kernel interface, with the call each level makes
 	for open, load, attach, map lookup and close.
-</Figure>
+</Diagram>
 
 Each layer call forwards to one core call, and the core makes the system
 calls. `Object.Load` calls `BpfObjectLoad`, which loads the object's BTF with

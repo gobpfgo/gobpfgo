@@ -12,8 +12,8 @@ head:
 
 import { Code } from 'astro-expressive-code/components';
 import { FileTree, LinkCard, Steps } from '@astrojs/starlight/components';
-import Figure from '../../../components/Figure.astro';
-import helpers from '../../../assets/diagrams/helpers.svg';
+import Diagram from '../../../components/Diagram.astro';
+import helpers from '../../../assets/diagrams/helpers.svg?raw';
 import bpfSource from '../../../../../examples/tutorial/step06-helpers/comm_stats.bpf.c?raw';
 import goSource from '../../../../../examples/tutorial/step06-helpers/main.go?raw';
 
@@ -128,14 +128,11 @@ program type's set and checks the call against the prototype:
   the verifier refuses a dereference before the NULL check, as the first
   program showed.
 
-<Figure
-	src={helpers}
-	alt="Two lanes. Helper: the program holds call 16, bpf_get_current_comm, an ID from bpf_helper_defs.h; the loader passes it on unchanged; the verifier checks that the program type allows ID 16, that the license allows a GPL-only helper, and that the arguments match the prototype; the kernel replaces ID 16 with the helper's address and the call goes straight to the function. kfunc: the program calls bpf_task_from_pid, declared as an extern __ksym with no ID; the loader finds the function by name in vmlinux BTF or a module's BTF and writes its BTF ID into the call; the verifier checks that the kfunc is registered for the program type, checks the arguments against the BTF prototype, and enforces the KF_ flags such as KF_ACQUIRE, KF_RET_NULL and KF_RELEASE; the kernel calls the function in vmlinux or in the module."
->
+<Diagram svg={helpers}>
 	A helper is called by a fixed ID that the verifier checks against the
 	program type. A kfunc is called by name, which the loader resolves to a
 	BTF ID in the running kernel.
-</Figure>
+</Diagram>
 
 Once the program passes, the kernel rewrites each `call`: the operand stops
 being the ID and becomes the helper function's distance from a fixed base
