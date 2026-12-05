@@ -1,0 +1,99 @@
+---
+title: Debugging the verifier
+description: How to read a verifier refusal, raise the level and the buffer, and change a program until the verifier accepts it
+head:
+  - tag: title
+    content: "Debugging the eBPF verifier in Go | gobpfgo"
+  - tag: meta
+    attrs:
+      property: og:title
+      content: "Debugging the eBPF verifier in Go"
+---
+
+import { LinkCard } from '@astrojs/starlight/components';
+
+A refusal is a failed proof, not a bug report. The kernel prints the
+instruction it could not prove safe and the reason, and the work is to change
+the program until that proof exists. Everything below starts from the log.
+
+## Get the log first
+
+Raise the level and the buffer before you change the program. By default a
+program load asks for no log; when the kernel refuses the program, the loader
+loads it again at level 1, into a buffer of its own that starts at 16 MiB and
+doubles until the log fits, and puts the log in the error's `Log` field. That
+is enough for the first look.
+
+To go past it, or to keep the log of a load that succeeds, set the level
+before the load: `BpfObjectOpenOpts.KernelLogLevel` for the object,
+`Program.SetLogLevel` for one program, 1 for the instructions the verifier
+walked and 2 for more. If you give the kernel a buffer of your own, with
+`BpfObjectOpenOpts.KernelLogBuf` and `KernelLogSize` or `Program.SetLogBuf`,
+size it for the worst case: too small a buffer fails the load with `ENOSPC`,
+even for a program the verifier accepted.
+
+## Read the instruction, not the last line
+
+The log starts with the program's name and ends with the summary,
+`processed N insns (limit 1000000) max_states_per_insn ...`. The refusal is
+the instruction just above the summary, with its number, its source line and
+the registers' state at that point. Read that line and the reason on it, then
+read upward through the instructions that led there.
+
+The errno says what kind of failure it is: `EACCES` for a program the
+verifier proved unsafe, `EINVAL` for one it could not accept as written, and
+`EPERM` for missing privilege.
+
+## The refusals you will meet
+
+- **An access out of bounds.** A read past the tracepoint record is
+  `invalid bpf_context access off=16384 size=8`; a stack slot past the
+  512-byte limit is `invalid write to stack R10 off=-520 size=8`. The
+  verifier lost the bounds, so add the check it can follow instead of a
+  cast.
+- **A pointer that may be NULL.** `R0 invalid mem access 'map_value_or_null'`
+  is a map lookup whose result was used before the check. Check the pointer,
+  and keep the check even where a newer kernel could prove it unnecessary, so
+  the program loads on 5.10 too.
+- **Uninitialized memory.** A stack slot read before anything was written to
+  it. Zero the buffer when you declare it: the tracepoint program starts its
+  key with `= {}`, so the bytes after the name are zero and equal names build
+  equal keys.
+- **An unbounded loop.** Every loop needs a bound the kernel can check before
+  the program runs, so make the bound a constant it can count, not a value
+  from a map or from the context.
+- **A reference leak.** `Unreleased reference id=3 alloc_insn=14` with
+  `BPF_EXIT instruction in main prog would lead to reference leak` means a
+  kfunc marked `KF_ACQUIRE` returned a reference that a path never gave back
+  with a `KF_RELEASE` call.
+- **A helper the program type does not allow.** The load fails with
+  `program of this type cannot use helper bpf_skb_load_bytes#26`: the helper
+  is not in this type's set, so change the hook or the helper. For a GPL-only
+  helper, the log says
+  `cannot call GPL-restricted function from non-GPL compatible program`, and
+  the license string is the fix.
+
+## Cut it down
+
+When the reason is not clear, delete statements until the program loads, then
+add them back one at a time. The first version that fails again holds the
+statement the verifier refused, and deleting is safe: the program either
+loads or fails for a reason you can read.
+
+## Change the C, not the Go
+
+A refusal comes from the object the loader passes to the kernel, not from the
+Go call that loaded it, so a change in Go cannot fix it. Change the C source
+and rebuild the object, and read what clang emitted with
+`llvm-objdump -d --no-show-raw-insn <object>.bpf.o` before touching a line of
+Go. After a load that succeeds, `sudo bpftool prog dump xlated name <program>` shows the
+instructions the verifier accepted and the ones it rewrote. [Your first
+program](/start/first-program/) has the build steps.
+
+## Next
+
+<LinkCard
+	title="Performance"
+	description="Where the cost of a running program goes, and how to measure it and bring it down."
+	href="/practical/performance/"
+/>

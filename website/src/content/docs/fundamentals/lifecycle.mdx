@@ -1,0 +1,109 @@
+---
+title: Objects and lifetime
+description: What open, load and attach each create in the kernel, what keeps an object alive, and the order to release it in
+head:
+  - tag: title
+    content: "Objects and lifetime | gobpfgo"
+  - tag: meta
+    attrs:
+      property: og:title
+      content: "Objects and lifetime"
+---
+
+import Diagram from '../../../components/Diagram.astro';
+import { LinkCard } from '@astrojs/starlight/components';
+import lifecycleComic from '../../../assets/diagrams/lifecycle-comic.svg?raw';
+
+An eBPF object becomes a running program in three separate steps, and each
+one creates kernel state with its own lifetime. Opening reads a file and makes
+no `bpf()` call; loading creates the maps and the programs; attaching creates
+the link that makes a program run. The three are independent, so a tool can
+undo them in the wrong order and leak what it made or break what it still
+needs.
+
+## Open reads, load creates, attach runs
+
+| Step | What happens | gobpfgo call |
+|---|---|---|
+| Open | Parses the ELF: sections, programs, map definitions and types. No `bpf()` call. | `bpf.OpenFile` |
+| Load | Creates each map with `BPF_MAP_CREATE`, writes the map descriptors into the program's instructions, loads the BTF with `BPF_BTF_LOAD` and each program with `BPF_PROG_LOAD`. The verifier and the JIT run here. | `Object.Load` |
+| Attach | For a tracepoint, opens a perf event and links the program to it with `BPF_LINK_CREATE`. The result is a link, the kernel object that keeps the program attached. | `Program.AttachTracepoint` |
+| Detach | Destroys the link, so the hook stops running the program. | `Link.Destroy` |
+| Close | Closes the object's map and program descriptors. | `Object.Close` |
+
+Until the load there is nothing in the kernel to work with: a map from an
+opened object has no descriptor, and an update on it fails with `ENOENT`.
+Until the attach, a loaded program does nothing, because no hook calls it.
+
+<Diagram svg={lifecycleComic}>
+	The lifecycle of an object, with the gobpfgo call for each step. Between
+	attach and detach, the program runs on every event.
+</Diagram>
+
+## What keeps an object alive
+
+The kernel refers to maps, programs and links by file descriptors and keeps
+each object while something holds a reference to it: a descriptor in a
+process, a link, a pin on bpffs, or another kernel object. A link holds its
+program, and a program holds the maps it uses. A program array map holds the
+descriptors of the programs it can reach with a tail call, so those programs
+stay loaded while the map does.
+
+When the process exits, however it exits, the kernel closes its descriptors.
+A program whose only reference was the process's link is then detached, and
+maps and programs that nothing else holds are freed. A pin is the exception,
+and so is what a pinned object holds.
+
+## Detach is not unload
+
+Destroying the link disconnects the program from its hook, and that is the
+detach. It does not unload the program: the object still holds the program's
+descriptor, and only when the last reference is gone does the kernel free it.
+Closing the object does not detach anything either. A **link** belongs to the
+caller, not to the object, so the kernel keeps the program loaded and
+attached until you call `Destroy`.
+
+## A pin outlives the process
+
+A **pin** is a file on bpffs, usually mounted at `/sys/fs/bpf`, that holds a
+reference to a map, a program or a link. A pinned object survives the process
+that pinned it, and a second process finds it by path: a load with the same
+pin path reuses the map, provided its type, sizes and flags match, and
+`OpenLink` opens a pinned link. `Map.Pin`, `Program.Pin` and `Link.Pin` pin an
+object, `LIBBPF_PIN_BY_NAME` asks the loader to pin a map at load, and `Unpin`
+removes the pin. Destroying a descriptor removes no pin; removing the pin
+drops its reference. bpffs lives in memory, so a pin does not survive a
+reboot.
+
+## The order to release in
+
+Release in this order: destroy the links, so the programs stop running; close
+the readers; close the object. With `defer`, which runs in reverse, register
+them the other way round:
+
+{/* anchors-ok: go | an ordering sketch, not quoted from an example */}
+```go
+obj, err := bpf.OpenFile("open_count.bpf.o", nil)
+defer obj.Close() // registered first, runs last
+
+prog := obj.Program("handle_open")
+link, err := prog.AttachTracepoint("syscalls", "sys_enter_openat")
+defer link.Destroy() // runs before obj.Close
+```
+
+The wrong order has two failure modes. A reader closed after its object
+cannot do its last job: `PerfBuffer.Close` removes the reader's perf events
+from the map through the descriptor it was created with, and the object,
+which owned that descriptor, has already released it. A link destroyed after
+the object is not an error, because the link holds the program, which is the
+trap: the program stays attached after the object is gone, `Close` never
+detaching it, and any later `Link.UpdateProgram` with a program from the
+closed object returns `ErrClosed`.
+
+## Next
+
+<LinkCard
+	title="Hooks and context"
+	description="The hooks a program can attach to, what triggers each one, and what its context holds."
+	href="/fundamentals/hooks/"
+/>

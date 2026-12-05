@@ -1,6 +1,6 @@
 ---
 title: What is eBPF
-description: The concepts behind every eBPF tool, and where gobpfgo fits. Programs, the verifier and the JIT, hooks, maps, the bpf() system call, BTF and CO-RE.
+description: How an eBPF program runs in the kernel, what fixes its attach points and allowed calls, and where the loader and gobpfgo sit
 head:
   - tag: title
     content: "What is eBPF | gobpfgo"
@@ -13,214 +13,105 @@ head:
 import Diagram from '../../../components/Diagram.astro';
 import { LinkCard } from '@astrojs/starlight/components';
 import architecture from '../../../assets/diagrams/architecture.svg?raw';
-import hooks from '../../../assets/diagrams/hooks.svg?raw';
-import lifecycleComic from '../../../assets/diagrams/lifecycle-comic.svg?raw';
-import layers from '../../../assets/diagrams/layers.svg?raw';
 
-{/*
-<!-- anchors-ok: syscalls/sys_enter_openat | a tracepoint name, not a citation -->
-*/}
-
-eBPF lets you run small programs inside the Linux kernel, at points you
-choose, without changing the kernel source or loading a kernel module. This
-page explains the pieces that every eBPF tool is made of and where gobpfgo
-fits among them. The chapters after it take each piece in turn, each with a
-program; [Install](/start/install/) and [Your first
-program](/start/first-program/) set up the tools they need.
+eBPF runs small programs inside the Linux kernel, at points you choose,
+without changing the kernel source or loading a module. The kernel
+decides when one runs, what it may read and which kernel functions it may
+call, and proves all of it before the first run. This page covers the
+execution model and the object that carries a program from the compiler to
+the kernel; [Objects and lifetime](/fundamentals/lifecycle/) follows one
+object through the calls.
 
 ## Programs and where they run
 
 An **eBPF program** is a function written in a restricted subset of C. clang
 compiles it to **BPF bytecode**, the instruction set of a small virtual
-machine defined by the kernel, with eleven 64-bit registers and a 512-byte
-stack. The compiled program is stored in an **ELF object file**, by convention
-named `*.bpf.o`, together with the definitions of the maps it uses and a
+machine the kernel defines, with eleven 64-bit registers and a 512-byte
+stack. The bytecode goes into an **ELF object file**, by convention
+`*.bpf.o`, beside the definitions of the maps the program uses and a
 description of its types.
 
-The program runs in the kernel. It does not run as a process: the kernel calls
-it when an event happens, on the CPU and in the context of that event, such as
-the thread making a system call or the CPU receiving a packet. The program
-must always finish, so every loop needs a bound the kernel can check before
-the program runs, and it reaches the rest of the kernel only through **helpers**, a fixed set of
-kernel functions that BPF programs may call, and **kfuncs**, kernel functions
-exported to BPF on newer kernels.
+The program does not run as a process. The kernel calls it when an event
+happens, on the CPU and in the context of that event, such as the thread
+making a system call or the CPU receiving a packet. It reaches the rest of
+the kernel only through **helpers**, a fixed set of kernel functions that BPF
+programs may call, and **kfuncs**, kernel functions exported to BPF on newer
+kernels; [helpers](/fundamentals/helpers/) covers both.
 
-Each program has a **program type**, such as tracepoint, kprobe or XDP. The
-type decides which events the program can attach to, what its argument (the
-**context**) points to, and which helpers it may call. In C, you choose the
-type through the name of the ELF section that holds the function, set with the
-`SEC()` macro, for example `SEC("tracepoint/syscalls/sys_enter_openat")`. The
-loader maps the section name to a type, following libbpf's conventions.
+Each program has a **program type**, such as tracepoint, kprobe or XDP, and
+the type fixes what the program may do: the events it can attach to, what its
+argument (the **context**) points to, and the helpers it may call. In C, you
+choose the type through the name of the ELF section that holds the function,
+set with the `SEC()` macro:
 
-## The verifier and the JIT
+{/* anchors-ok: c | a section name as the first program writes it */}
+```c
+SEC("tracepoint/syscalls/sys_enter_openat")
+```
 
-A user-space program, the **loader**, hands the bytecode to the kernel. Before
-the kernel accepts it, the **verifier**, part of the kernel, walks every path
-through the program. It checks that every memory access stays inside memory
-the program may touch, that a pointer that can be NULL is checked before it is
-used, that every loop ends, and that the program calls only helpers its type
-allows. If one check fails, the load fails, and the kernel returns the
-verifier's log, which names the instruction and the reason.
+The loader maps that section name to a type, following libbpf's conventions.
 
-When the verifier accepts the program, the kernel's **JIT compiler**
-translates the bytecode to native machine code for the CPU, x86-64 or arm64,
-so the program runs at the speed of compiled kernel code. On a kernel built
-without the JIT, or with it switched off, an interpreter runs the bytecode
-instead.
+Because the program interrupts something that is already running, it must
+finish. Every loop needs a bound the kernel can check before the program
+runs, and every path ends in a return. [The
+verifier](/fundamentals/verifier/) enforces both.
 
-All of this happens once, at load, before the program ever runs. The
-verifier refuses any program it cannot prove safe, even one that would behave
-correctly, so writing eBPF programs includes shaping the code until the
-verifier can follow it.
+## From object to running program
+
+A user-space program, the **loader**, takes the object the rest of the way.
+Open reads the ELF file: sections, programs, map definitions and types, with
+no call into the kernel. Load asks the kernel to create the maps and load
+the programs; each program passes the verifier before the kernel returns its
+descriptor. Attach connects a loaded program to a hook and returns a
+**link**, the kernel object that keeps it attached; until then the program
+does nothing. [Objects and lifetime](/fundamentals/lifecycle/) takes the
+steps apart with the gobpfgo call for each.
 
 <Diagram svg={architecture}>
 	The Go process and the kernel. Loading passes the program through the
 	verifier and the JIT; attaching connects it to a hook; when the hook fires,
-	the program runs and writes to maps, which the Go process reads.
+	the program runs and writes to maps, which Go reads.
 </Diagram>
+
+## The verifier and the JIT
+
+The **verifier** proves the program safe before the kernel accepts it: it
+walks every reachable path, checks that every access stays inside memory the
+program may touch, that every pointer is checked before use and that every
+loop ends, and refuses any program it cannot prove, even one that would
+behave correctly. A refusal returns a log that names the instruction and the
+reason. When the verifier accepts the program, the kernel's **JIT
+compiler** translates the bytecode to native machine code for the CPU,
+x86-64 or arm64, so the program runs at the speed of compiled kernel code; a
+kernel built without the JIT, or with it switched off, runs the bytecode in
+an interpreter. All of this happens once, at load. [The
+verifier](/fundamentals/verifier/) explains the proof and the code that
+satisfies it.
 
 ## Hooks
 
 A **hook** is a point in the kernel, or in a user program, where an attached
-program runs. **Attaching** connects a loaded program to a hook. Until it is
-attached, a loaded program does nothing. Each hook decides when the program
-runs:
+program runs; it decides when the program runs and what its context holds.
+Tracepoints, kprobes, fentry, LSM, XDP and cgroup programs differ in what
+triggers them and what the program may do with the event. [Hooks and
+context](/fundamentals/hooks/) has the catalogue.
 
-- **Tracepoints** are instrumentation points that kernel developers placed in
-  the kernel source. Each has a name and a fixed record format. For example,
-  `syscalls/sys_enter_openat` fires at the start of every `openat(2)` system
-  call. The list is under `/sys/kernel/tracing/events`.
-- **kprobes** attach at run time to the entry of almost any kernel function,
-  and **kretprobes** to its return. They reach functions no tracepoint covers,
-  but they depend on how the running kernel was built: a function that was
-  renamed or inlined cannot be probed.
-- **uprobes** and **uretprobes** do the same for functions in user-space
-  programs and libraries.
-- **fentry** and **fexit** run at the entry and return of a kernel function,
-  like kprobes, but the kernel passes the function's arguments with their
-  types, so the program reads them directly. fexit also sees the return value.
-  They need the kernel's type information, described below under BTF.
-- **LSM** programs attach to Linux Security Module hooks, the points where the
-  kernel asks its security modules whether an operation may go ahead, such as
-  opening a file or executing a program. The program can refuse the operation
-  by returning an error.
-- **XDP** programs run for each packet a network driver receives, before the
-  rest of the network stack sees it. They can drop, pass, redirect or send
-  back the packet.
-- **tc** programs, and **tcx** programs, their newer link-based form, run when
-  a packet enters or leaves a network device, in the traffic control layer,
-  with the kernel's full socket buffer.
-- **netfilter** programs run at the netfilter hooks, such as pre-routing,
-  where firewall rules also run.
-- **cgroup** programs run for the processes in a control group (cgroup) when
-  they create, bind or connect a socket, send or receive traffic, read or
-  write a sysctl, or access a device.
-- **sockmap** programs run on the data sent or received by the sockets in a
-  sockmap or sockhash map, and can redirect it to another socket.
-- **struct_ops** programs implement the functions of a kernel operations
-  table, such as a TCP congestion control algorithm, and the kernel calls them
-  like a built-in implementation.
+## Maps
 
-<Diagram svg={hooks}>
-	The hooks this manual covers, grouped as static, dynamic and networking
-	hooks, with the event that runs the program.
-</Diagram>
+A program cannot print or return data to user space, so it writes to
+**maps**, key-value stores in kernel memory that user space reads and writes
+through a `bpf()` system call. Programs also share state through them.
+[Maps](/fundamentals/maps/) covers the types, the flags, the global variables
+that become maps, and pinning.
 
-The figure groups the hooks the way the guide does. **Static hooks** have
-arguments the kernel describes: a tracepoint's record format, or the types of
-the function or operation the hook belongs to. **Dynamic hooks** are placed at
-attach time on a symbol or address, and the program reads the raw CPU
-registers to find the arguments.
+## CO-RE and BTF
 
-## Maps: the data path
-
-A program cannot print or return data to user space. It writes to **maps**,
-key-value stores in kernel memory. The kernel creates each map at load, from
-the definitions in the object, and gives the loader a file descriptor for it.
-Programs read and write maps through helpers, and user space reads and writes
-them through the `bpf()` system call, using that descriptor. Maps are also how
-programs share state between runs and with each other: a counter a program
-increments stays in the map until the map is freed.
-
-The common kinds are **arrays**, a fixed number of slots indexed by number;
-**hash maps**, keyed by any fixed-size value; their **per-CPU** forms, which
-keep one value per CPU so programs on different CPUs never contend; and the
-**ring buffer** and **perf buffer**, which stream records to user space
-instead of storing them. Global variables in BPF C are maps too, created from
-the object's `.data`, `.bss` and `.rodata` sections.
-
-## How user space loads and attaches
-
-Every step between user space and the kernel goes through one system call,
-`bpf(2)`. Its first argument is a command, such as `BPF_MAP_CREATE`,
-`BPF_PROG_LOAD`, `BPF_LINK_CREATE` or `BPF_MAP_LOOKUP_ELEM`. The kernel refers
-to maps, programs and links by file descriptors, and keeps each one alive
-while something holds a reference to it: a descriptor in a process, a link, a
-pin in the BPF file system (bpffs), or another program.
-
-The life of an eBPF tool follows the same steps every time. With gobpfgo,
-each step is one call:
-
-1. **Compile.** clang compiles the C source into an ELF object. This happens
-   before your Go program runs.
-2. **Open.** The loader, gobpfgo in your Go process, reads the object: its
-   sections, programs, map definitions and types. It makes no `bpf()` call.
-   In Go, this is `bpf.OpenFile`.
-3. **Load.** The loader asks the kernel to create each map with
-   `BPF_MAP_CREATE`, writes the map descriptors into the program's
-   instructions, and loads each program with `BPF_PROG_LOAD`. The kernel runs
-   the verifier and the JIT and returns a program descriptor. In Go, this is
-   `Object.Load`.
-4. **Attach.** The loader connects a program to its hook. For a tracepoint,
-   it opens a perf event for the tracepoint and links the program to it with
-   `BPF_LINK_CREATE`, or, on kernels older than 5.15, with an `ioctl` on the
-   perf event. The result is a **link**, the kernel object that keeps the
-   program attached. In Go, this is `Program.AttachTracepoint`.
-5. **Events.** The kernel runs the program each time the hook fires. The
-   program updates its maps; the loader reads them with
-   `BPF_MAP_LOOKUP_ELEM`, or reads a ring buffer through shared memory. In Go,
-   this is `Map.Lookup`.
-6. **Detach.** Destroying the link disconnects the program from the hook. In
-   Go, this is `Link.Destroy`.
-7. **Close.** Closing the object closes its map and program descriptors. The
-   kernel frees each map and program once nothing references it any more. In
-   Go, this is `Object.Close`.
-
-<Diagram svg={lifecycleComic}>
-	The lifecycle of an object, with the gobpfgo call for each step. Between
-	attach and detach, the program runs on every event.
-</Diagram>
-
-Loading and attaching are privileged. The kernel requires root, or the
-`CAP_BPF` capability together with `CAP_PERFMON` for tracing programs or
-`CAP_NET_ADMIN` for networking programs. The [install page](/start/install/)
-covers the details.
-
-## BTF and CO-RE
-
-**BTF**, the BPF Type Format, is a compact description of C types: structs
-and their fields, with sizes and offsets, enums, and function signatures.
-clang writes BTF for your program into the object's `.BTF` and `.BTF.ext`
-sections when it compiles with `-g`. A kernel built with
-`CONFIG_DEBUG_INFO_BTF=y` publishes BTF for all of its own types at
-`/sys/kernel/btf/vmlinux`.
-
-The kernel and the loader use BTF in several ways. Maps declared in the
-`.maps` section describe their key and value types in BTF. The verifier uses
-the program's BTF to check functions and to put source lines in its log.
-fentry, fexit, LSM and struct_ops programs need the kernel's BTF to find the
-function or table they attach to and its argument types.
-
-**CO-RE**, short for Compile Once, Run Everywhere, solves a portability
-problem. The layout of kernel structs changes between kernel versions and
-configurations, so a program compiled against one kernel's headers can read
-the wrong offset on another. With CO-RE, clang records each access to a kernel
-struct field as a **relocation** that names the type and the field instead of
-fixing the offset. At load, the loader looks the field up in the running
-kernel's BTF and writes the real offset into the instruction. One object then
-runs on many kernels. gobpfgo applies these relocations as libbpf does. The
-first program reads no kernel structs, so it needs neither CO-RE nor kernel
-BTF.
+**BTF** is a compact description of C types: structs and their fields with
+sizes and offsets, enums and function signatures. **CO-RE**, Compile Once,
+Run Everywhere, keeps one compiled object working across kernel versions:
+clang records each access to a kernel struct field as a **relocation** naming
+the type and the field, and the loader writes in the running kernel's offset.
+[CO-RE and BTF](/fundamentals/core-and-btf/) covers both.
 
 ## What gobpfgo does
 
@@ -231,14 +122,8 @@ running kernel, as libbpf does, and adapts the object to what the kernel
 supports, for example by rewriting BTF kinds an older kernel does not know.
 
 It is written in Go only: no cgo, no `unsafe`, and no libbpf shared library,
-so `CGO_ENABLED=0 go build` produces a static binary for amd64 or arm64. It
-has two packages, a 1:1 port of libbpf and a thin layer of Go types over it:
-
-<Diagram svg={layers}>
-	The two packages and the kernel interface, with the call each level makes
-	for open, load, attach, map lookup and close.
-</Diagram>
-
+so `CGO_ENABLED=0 go build` produces a static amd64 or arm64 binary. It
+has two packages, a 1:1 port of libbpf and a thin layer of Go types over it.
 Each layer call forwards to one core call, and the core makes the system
 calls. `Object.Load` calls `BpfObjectLoad`, which loads the object's BTF with
 `BPF_BTF_LOAD`, creates its maps with `BPF_MAP_CREATE` and loads its programs
@@ -263,13 +148,13 @@ layers](/guides/two-layers/) compares them.
   `bpftool gen skeleton`: you open an object by path or from bytes and look up
   its programs and maps by name.
 
-The full list of unsupported features and of intentional differences from
-libbpf is in [Differences from libbpf](/reference/differences/).
+The full list of unsupported features and intentional differences is in
+[Differences from libbpf](/reference/differences/).
 
 ## Next
 
 <LinkCard
-	title="Tracepoints"
-	description="Read the tracepoint's record and count opens per file name in a hash map."
-	href="/fundamentals/tracepoints/"
+	title="Objects and lifetime"
+	description="What each step creates, what keeps it alive, and the order to release it in."
+	href="/fundamentals/lifecycle/"
 />

@@ -67,14 +67,32 @@ export default defineConfig({
 					label: 'BPF fundamentals',
 					items: [
 						'fundamentals',
-						'fundamentals/what-is-ebpf',
-						'fundamentals/tracepoints',
-						'fundamentals/kprobes',
-						'fundamentals/hooks',
-						'fundamentals/maps',
-						'fundamentals/helpers',
-						'fundamentals/core-and-btf',
-						'fundamentals/buffers',
+						{
+							label: 'Concepts',
+							items: [
+								'fundamentals/what-is-ebpf',
+								{ label: 'Objects and lifetime', slug: 'fundamentals/lifecycle' },
+								{ label: 'Hooks and context', slug: 'fundamentals/hooks' },
+								{ label: 'The verifier', slug: 'fundamentals/verifier' },
+								'fundamentals/maps',
+								'fundamentals/helpers',
+								{ label: 'CO-RE and BTF', slug: 'fundamentals/core-and-btf' },
+								'fundamentals/buffers',
+							],
+						},
+						{
+							label: 'Walkthroughs',
+							items: ['fundamentals/tracepoints', 'fundamentals/kprobes'],
+						},
+						{
+							label: 'Practical',
+							items: [
+								{ label: 'Choosing a hook', slug: 'practical/choosing-a-hook' },
+								{ label: 'Debugging the verifier', slug: 'practical/debugging-the-verifier' },
+								{ label: 'Performance', slug: 'practical/performance' },
+								{ label: 'Safety and operations', slug: 'practical/safety' },
+							],
+						},
 					],
 				},
 				{

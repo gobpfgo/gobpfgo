@@ -202,7 +202,7 @@ open: pid 1173041 /etc/hostname
   `typed.RingBuffer[T]` wraps this stream and hands out decoded values.
 - **Add a perf buffer.** A perf buffer sends the CPU with each record and
   reports the records the kernel dropped. [The
-  example](/fundamentals/buffers/#the-perf-buffer) sends the same event
+  example](/fundamentals/buffers/#three-buffers) sends the same event
   through both, side by side.
 - **Run it in production.** Records are dropped when the reader falls behind,
   so a real tool watches `DroppedByChannel`, sizes the ring for its event

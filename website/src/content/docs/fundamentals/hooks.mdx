@@ -1,123 +1,128 @@
 ---
-title: Choosing a hook
-description: Which hook to attach to for an event, what each hook passes the program and which kernels have it, with a tested fentry example and sketches of LSM, XDP, tcx and cgroup programs.
+title: Hooks and context
+description: How a hook decides whether a program runs and what its context points to, the hook catalogue as a table, and a tested fentry program on do_sys_openat2
 head:
   - tag: title
-    content: "Choosing an eBPF hook in Go | gobpfgo"
+    content: "eBPF hooks and context | gobpfgo"
   - tag: meta
     attrs:
       property: og:title
-      content: "Choosing an eBPF hook in Go"
+      content: "eBPF hooks and context"
 ---
 
 import { Code } from 'astro-expressive-code/components';
-import { FileTree, LinkCard, Steps } from '@astrojs/starlight/components';
+import { LinkCard } from '@astrojs/starlight/components';
 import Diagram from '../../../components/Diagram.astro';
-import hookChoice from '../../../assets/diagrams/hook-choice.svg?raw';
+import hooks from '../../../assets/diagrams/hooks.svg?raw';
 import bpfSource from '../../../../../examples/tutorial/step04-fentry/open_fentry.bpf.c?raw';
 import goSource from '../../../../../examples/tutorial/step04-fentry/main.go?raw';
 
-The last two chapters attached to the same event, the start of an open,
-through a tracepoint and through a kprobe. The kernel has many more hooks,
-and the choice among them decides what the program receives, what it can do
-with the event, and which kernels it runs on. This chapter starts from the
-event you need and ends at a hook, runs an fentry program on
-`do_sys_openat2`, and shows what four other kinds of program look like.
+The same open of a file arrives at a tracepoint as a record with a `filename`
+field, and at a kprobe as a `struct pt_regs` of saved registers. The hook, not
+the program, decided which. A **hook** is a point where an event runs an
+attached program, and attaching fixes which events run it and what `ctx`
+points to. [Tracepoints](/fundamentals/tracepoints/) and
+[kprobes](/fundamentals/kprobes/) build those two programs.
 
-## Start from the event
+A program does not choose its context, and it does not declare it. The
+section name in its source picks the **program type**, and the type fixes the
+size and the meaning of the context:
+the same `void *ctx` parameter receives a tracepoint record in one program and
+a `struct pt_regs` in another. The verifier knows that shape before the
+program runs and enforces it. On a tracepoint it records the highest offset
+the program reads, and at attach the kernel compares it with the record's
+size and refuses a read past the end. A mistake inside the record is
+not caught: nothing knows which field you meant to read, which is why the
+tracepoint program asserts its offsets with `_Static_assert`.
 
-Ask first what has to happen for the program to run: a system call or a
-function call, a packet or socket data, a security decision, an action by
-the processes of one cgroup, or a call into a kernel subsystem. Each answer
-leads to a family of hooks.
+## Static and dynamic hooks
 
-<Diagram svg={hookChoice}>
-	From the event to the hook family. A BTF badge marks the hooks that need
-	a kernel built with BTF.
-</Diagram>
+Hooks divide by how much the kernel knows about the event's data.
 
-For a **system call or a kernel function**, prefer a tracepoint when one
-covers the event: its record is stable and needs nothing from the kernel
-build. When none does, use fentry or fexit if the kernel has BTF, and a
-kprobe if it does not, or if the function is missing from the kernel's BTF.
-For a function in a **user program** or library, use a uprobe.
+**Static hooks** carry data the kernel describes: a tracepoint has a
+published record format, and fentry, fexit, LSM and struct_ops programs
+receive typed arguments. **Dynamic hooks**, kprobe and uprobe, are placed at
+attach time on a symbol or address; their context is `struct pt_regs`, and
+the program reads the arguments out of the CPU's registers. **Networking
+hooks** expose packets and sockets: `struct xdp_md *` for a frame in the
+driver, `struct __sk_buff *` for the socket buffer at tcx, and an
+attach-point-specific struct for a cgroup program, such as
+`struct bpf_sock_addr *`. An XDP program gets `data` and `data_end` in that
+context and must check the bounds before every read of the frame, and it ends
+in a verdict such as `XDP_PASS`, `XDP_DROP` or `XDP_TX` rather than in a
+return value of its own.
 
-For a **packet**, XDP runs first, in the network driver, before the kernel
-has built its socket buffer, and is the place to drop or redirect traffic
-cheaply. tc and tcx run later, on the socket buffer, for traffic entering
-and leaving a device; netfilter runs at the same hooks as firewall rules;
-sockmap programs see the data of sockets held in a map.
-
-For a **security decision**, an LSM program runs where the kernel asks its
-security modules whether an operation may go ahead, and can refuse it. For
-everything the processes of a **cgroup** do with sockets, sysctls and
-devices, a cgroup program applies to that group only. To change how a
-**kernel subsystem** behaves, such as TCP congestion control, a struct_ops
-map replaces an operations table with BPF programs.
+Of these, fentry, fexit, LSM and struct_ops need the kernel's BTF, the type
+information at `/sys/kernel/btf/vmlinux`. The loader looks the target
+function or operation up there and passes its BTF ID to the kernel, so the
+verifier knows every argument's type. Tracepoints, kprobes, XDP, tcx and
+cgroup programs do not need it. [CO-RE and BTF](/fundamentals/core-and-btf/)
+covers what BTF is; here the rule is that a hook with typed arguments is a
+hook that needs it.
 
 ## The hooks side by side
 
-The table lists, for each hook, what fires it, what `ctx` points to, whether
-it needs kernel BTF, and the oldest kernel where gobpfgo uses it, from
-[Kernel support](/reference/kernel-support/), which has the details
-and the kernel configuration.
+Each row gives what fires the hook, what `ctx` holds, whether the hook needs
+BTF, the section name the program uses, and the attach call in the `bpf`
+layer. The kernel floor for each feature, on amd64 and arm64, is on [Kernel
+support](/reference/kernel-support/).
 
-| Hook | Fires when | Context | BTF | amd64 | arm64 |
+<Diagram svg={hooks}>
+	Static hooks, dynamic hooks and networking hooks, with the event that
+	runs the program in each family.
+</Diagram>
+
+| Hook | Fires when | Context | BTF | Section | Attach |
 |---|---|---|---|---|---|
-| Tracepoint | the kernel reaches a tracepoint in its source | the record its format file describes | no | 5.10 | 5.10 |
-| kprobe, kretprobe | a kernel function is entered or returns | `struct pt_regs *`, the saved registers | no | 5.10 | 5.10 |
-| uprobe, uretprobe | a function in a user program or library is entered or returns | `struct pt_regs *` | no | 5.10 | 5.10 |
-| fentry, fexit | a kernel function is entered or returns, through a trampoline | the function's typed arguments, and for fexit its return value | yes | 5.10 | 6.0 |
-| LSM | a security check runs, such as on a file open | the LSM hook's typed arguments | yes | 5.10 | 6.0 |
-| XDP | the driver receives a packet | `struct xdp_md *` | no | 5.10 | 5.10 |
-| tcx | a packet enters or leaves a device | `struct __sk_buff *` | no | 6.6 | 6.6 |
-| netfilter | a packet reaches a netfilter hook | `struct bpf_nf_ctx *` | no | 6.4 | 6.4 |
-| cgroup | a process in the cgroup uses a socket, a sysctl or a device | depends on the attach point, such as `struct bpf_sock_addr *` | no | 5.10 | 5.10 |
-| sockmap | data is sent or received on a socket in a sockmap | `struct __sk_buff *` or `struct sk_msg_md *` | no | 6.10 | 6.10 |
-| struct_ops | the kernel calls an operation the map implements | the operation's typed arguments | yes | 5.10 | 6.0 |
+| Tracepoint | the kernel reaches a tracepoint in its source | the record its format file describes | no | `tracepoint/<category>/<name>` | `Program.AttachTracepoint` |
+| kprobe | a kernel function is entered | `struct pt_regs *`, the saved registers | no | `kprobe/<function>` | `Program.AttachKprobe(false, name)` |
+| kretprobe | a kernel function returns | `struct pt_regs *` at the return | no | `kretprobe/<function>` | `Program.AttachKprobe(true, name)` |
+| uprobe | a function in a user-space binary is entered | `struct pt_regs *` of that process | no | `uprobe/<binary>:<symbol>` | `Program.AttachUprobe(pid, path, offset)` |
+| uretprobe | that function returns | `struct pt_regs *` at the return | no | `uretprobe/<binary>:<symbol>` | `Program.AttachUprobeOpts(pid, path, offset, &libbpf.BpfUprobeOpts{Retprobe: true})` |
+| fentry | a kernel function is entered, through a trampoline | the function's typed arguments | yes | `fentry/<function>` | `Program.AttachTrace` |
+| fexit | a kernel function returns, through a trampoline | the function's typed arguments and its return value | yes | `fexit/<function>` | `Program.AttachTrace` |
+| LSM | a security check runs, such as on a file open | the LSM hook's typed arguments | yes | `lsm/<hook>`, such as `lsm/file_open` | `Program.AttachLsm` |
+| XDP | the driver receives a packet | `struct xdp_md *` | no | `xdp` | `Program.AttachXDP(ifindex)` |
+| tcx | a packet enters or leaves a device | `struct __sk_buff *` | no | `tcx/ingress` or `tcx/egress` | `Program.AttachTcx(ifindex, nil)` |
+| cgroup | a process in the cgroup uses a socket, a sysctl or a device | depends on the attach point, such as `struct bpf_sock_addr *` | no | `cgroup/<attach point>`, such as `cgroup/connect4` | `Program.AttachCgroup(cgroupFD)` |
+| netfilter | a packet reaches a netfilter hook | `struct bpf_nf_ctx *` | no | `netfilter` | `Program.AttachNetfilter(opts)` |
+| sockmap | a socket operation reaches the verdict program | `struct sk_msg_md *` for `sk_msg`, `struct __sk_buff *` for `sk_skb` | no | `sk_msg` or `sk_skb` | `Program.AttachSockmap(mapFD)` |
+| struct_ops | the subsystem calls the operation the program registered | the operation's typed arguments | yes | `struct_ops/<name>` | `Program.Attach` |
 
-A few rows need a note. On arm64, fentry, fexit, LSM and struct_ops programs
-need BPF trampolines, which arrived in 6.0. LSM programs also need `bpf` in
-the kernel's list of active security modules, which
-`cat /sys/kernel/security/lsm` prints. struct_ops links, and swapping the map
-behind one, need 6.4. The sockmap row is for links. For tc,
-gobpfgo attaches through tcx links only: it has no port of libbpf's netlink
-calls, such as `bpf_tc_attach`, which older kernels use.
+In Go, `AttachTrace` takes no target, because the load already resolved the
+function from the section name.
+
+Two of these carry a condition at load rather than at attach. An **LSM**
+program must be GPL, and the `bpf` LSM must be enabled at boot: it is listed
+in the kernel's `lsm=` parameter, and `cat /sys/kernel/security/lsm` shows
+whether it is. A **struct_ops** program registers the kernel's operations
+instead of attaching to a hook, so it has no target to name at attach.
 
 ## fentry and fexit
 
 An **fentry** program runs at the entry of a kernel function, like a kprobe,
 and an **fexit** program runs when the function returns. Two kernel features
-make them different from kprobes.
+make them different.
 
-**BTF** gives the kernel the function's prototype. At load, the loader looks
-the function up in the kernel's BTF, at `/sys/kernel/btf/vmlinux`, and passes
-its BTF ID to the kernel with the program. The verifier then knows the type
-of every argument, so the program reads arguments by position as typed
-values, not by reading registers, and a pointer argument keeps its type:
-the program can read the fields of a kernel struct it receives directly.
+**BTF** gives the kernel the function's prototype. At load, the loader finds
+the function in `/sys/kernel/btf/vmlinux` and passes its BTF ID to the
+kernel; the verifier then knows the type of every argument. The program reads
+arguments by position as typed values, not by reading registers, and a
+pointer argument keeps its type, so the program can read the fields of a
+kernel struct it receives directly.
 
-A **trampoline** is a short piece of machine code the kernel generates when
-the program is attached. The kernel patches the function's first
-instruction to call the trampoline, which saves the arguments, calls the
-fentry programs, and, when an fexit program is attached, calls the function
-itself and then the fexit programs with the arguments and the return value.
-A call through a trampoline costs less than a kprobe, and fexit sees the
-arguments and the result together, which a kretprobe cannot.
+A **trampoline** is a short piece of machine code the kernel generates at
+attach. The kernel patches the function's first instruction to call the
+trampoline, which saves the arguments and calls the fentry programs. With an
+fexit program attached, it calls the function itself and then the fexit
+programs with the arguments and the return value. A call through a trampoline
+costs less than a kprobe, and fexit sees the arguments and the result
+together, which a kretprobe cannot.
 
-For a function with a known prototype, that makes fentry the safer choice:
-the kernel checks the target and its argument types when it loads the
-program, and the program's code does not depend on the CPU's calling
-convention. The price is the dependence on BTF: without it, the loader has
-nothing to look the function up in.
-
-<FileTree>
-
-- examples/tutorial/step04-fentry/
-  - open_fentry.bpf.c the fentry program
-  - main.go the Go program
-
-</FileTree>
+The example is `examples/tutorial/step04-fentry`, `open_fentry.bpf.c` and
+`main.go` beside it; [Your first program](/start/first-program/) has the
+build steps. On 6.18 it prints `do_sys_openat2 calls counted: 4`, and other
+processes opening files while it is attached can only raise the count.
 
 <Code
 	code={bpfSource}
@@ -128,19 +133,20 @@ nothing to look the function up in.
 
 `SEC("fentry/do_sys_openat2")` makes the function an fentry program and names
 its target. The kernel passes an fentry program its arguments as an array of
-64-bit values, one per argument. `BPF_PROG`, from `bpf_tracing.h`, writes
-the function that receives that array and unpacks it into the parameters you
+64-bit values, one per argument. `BPF_PROG`, from `bpf_tracing.h`, writes the
+function that receives that array and unpacks it into the parameters you
 declare: `dfd`, `filename` and `how` are plain C variables in the body, with
 no register macro and no architecture flag. The declared types match the
 prototype in the kernel's BTF; the verifier tracks each argument with the
 kernel's type for it.
 
 The program needs only a declaration of `struct open_how`, since it does not
-read the struct. The verifier knows `how` points to a kernel `struct
-open_how` and would let the program read its fields directly, given the
-struct's definition. `filename` is still a pointer into the calling process,
+read the struct. The verifier knows `how` points to a kernel
+`struct open_how` and would let the program read its fields directly, given
+the struct's definition. `filename` is still a pointer into the calling process,
 and reading the string still takes `bpf_probe_read_user_str`, as in the
-kprobe chapter. The body counts calls in slot 0 of an array map.
+[kprobe chapter](/fundamentals/kprobes/). The body counts calls in slot 0 of
+an array map.
 
 <Code
 	code={goSource}
@@ -150,182 +156,30 @@ kprobe chapter. The body counts calls in slot 0 of an array map.
 />
 
 The Go side follows the first program; the attach is the call that changes.
-`obj.Load()` resolves the target: the loader finds `do_sys_openat2` in the kernel's BTF before it
-loads the program. `prog.AttachTrace()` takes no target, because the load
-already fixed it, and creates the trampoline link.
+`obj.Load()` resolves the target: the loader finds `do_sys_openat2` in the
+kernel's BTF before it loads the program. `prog.AttachTrace()` takes no
+target, because the load already fixed it, and creates the trampoline link.
 
-If the kernel has no function by that name, the load fails before the
-kernel sees the program. Misspelled as `do_sys_openat3`:
+If the kernel has no function by that name, the load fails before the kernel
+sees the program. Misspelled as `do_sys_openat3`:
 
+{/* anchors-ok: text | output of the example run on 6.18, not a quote from a repository file */}
 ```text
 step04: bpf_object__load: no such process: prog 'fentry_openat2': failed to find kernel BTF type ID of 'do_sys_openat3': no such process
 ```
 
-A kernel built without BTF fails the same load with the same errno, `ESRCH`.
-[Install](/start/install/#check-your-kernel) shows how to check for
-`/sys/kernel/btf/vmlinux`.
-
-<Steps>
-
-1. Build the BPF objects from the `examples` directory:
-
-   ```sh
-   cd examples
-   make
-   ```
-
-2. Run the Go program as root, from the example's directory:
-
-   ```sh
-   cd tutorial/step04-fentry
-   sudo env PATH="$PATH" go run .
-   ```
-
-</Steps>
-
-On 6.18 the output is:
-
-```text
-do_sys_openat2 calls counted: 4
-```
-
-As with the first program, opens by other processes while the program is
-attached raise the count, and it is never below 4. The example needs a
-kernel with BTF, and on arm64 a kernel from 6.0.
-
-## Sketches of other hooks
-
-{/*
-<!-- anchors-ok: cgroup/connect4 tcx/egress tcx/ingress | BPF section names, not citations -->
-*/}
-
-:::caution[Sketches, not tested examples]
-The programs in this section are short sketches that show what each kind of
-program receives and returns. They are not in `examples/`, and this manual
-does not build, load or run them.
-:::
-
-### LSM
-
-An LSM program attaches to one LSM hook, named after `lsm/`, and receives
-the hook's arguments, typed from BTF. `file_open` runs when a file is opened,
-with the `struct file` being opened. The
-program's return value is its verdict: 0 lets the operation go ahead, and a
-negative errno refuses it, and the system call fails with that errno in the
-calling process. BPF LSM programs also receive, as a last argument, the
-verdict of the BPF LSM program that ran before them, or 0.
-
-{/* anchors-ok: a sketch written for this page, not built or run, not quoted from a file */}
-
-```c
-// Sketch: not built or run by this manual.
-SEC("lsm/file_open")
-int BPF_PROG(check_open, struct file *file, int ret)
-{
-	if (ret != 0)
-		return ret;     // keep an earlier refusal
-	return 0;           // or -EPERM to refuse the open
-}
-```
-
-The kernel loads LSM programs only with a GPL-compatible license. In Go,
-`prog.AttachLsm()` attaches the program to the hook its section names.
-
-### XDP
-
-An XDP program receives a `struct xdp_md *` with the packet's bounds,
-`data` and `data_end`, as 32-bit values the program converts to pointers.
-Every read of packet bytes must be preceded by a check against `data_end`,
-or the verifier refuses the program. The return value is the packet's fate:
-`XDP_PASS` hands it to the network stack, `XDP_DROP` drops it, `XDP_TX` sends
-it back out of the same device, `XDP_REDIRECT` sends it to another device,
-CPU or socket, and `XDP_ABORTED` drops it as an error.
-
-{/* anchors-ok: a sketch written for this page, not built or run, not quoted from a file */}
-
-```c
-// Sketch: not built or run by this manual.
-SEC("xdp")
-int xdp_pass(struct xdp_md *ctx)
-{
-	void *data = (void *)(long)ctx->data;
-	void *data_end = (void *)(long)ctx->data_end;
-
-	if (data + 14 > data_end)   // shorter than an Ethernet header
-		return XDP_DROP;
-	return XDP_PASS;
-}
-```
-
-In Go, `prog.AttachXDP(ifindex)` attaches it to the interface with that
-index, the `Index` field of the `net.Interface` that `net.InterfaceByName`
-returns.
-
-### tc and tcx
-
-A tc program receives a `struct __sk_buff *`, the BPF view of the kernel's
-socket buffer, with fields such as `len`, `protocol`, `ifindex` and `mark`,
-and the packet bytes between `data` and `data_end`. It runs as the packet
-enters (`tcx/ingress`) or leaves (`tcx/egress`) a device. Several programs
-can share a device; `TCX_NEXT` passes the packet to the next one, and
-`TCX_PASS`, `TCX_DROP` and `TCX_REDIRECT` decide.
-
-{/* anchors-ok: a sketch written for this page, not built or run, not quoted from a file */}
-
-```c
-// Sketch: not built or run by this manual.
-SEC("tcx/ingress")
-int tcx_ingress(struct __sk_buff *skb)
-{
-	// skb->len, skb->protocol, skb->ifindex, skb->mark ...
-	return TCX_NEXT;
-}
-```
-
-In Go, `prog.AttachTcx(ifindex, nil)` attaches it, from Linux 6.6.
-
-### cgroup
-
-A cgroup program applies to the processes in one cgroup and its
-descendants, and what it receives depends on its attach point. A
-`cgroup/connect4` program runs when one of them calls `connect(2)` on an
-IPv4 socket, with a `struct bpf_sock_addr *` that holds the destination
-address and port, which it may rewrite. It returns 1 to let the call go on;
-0 makes the call fail with `EPERM`.
-
-{/* anchors-ok: a sketch written for this page, not built or run, not quoted from a file */}
-
-```c
-// Sketch: not built or run by this manual.
-SEC("cgroup/connect4")
-int connect4(struct bpf_sock_addr *ctx)
-{
-	// ctx->user_ip4 and ctx->user_port, in network byte order
-	return 1;
-}
-```
-
-In Go, `prog.AttachCgroup(cgroupFD)` attaches it to the cgroup v2 directory
-open on `cgroupFD`, such as a directory under `/sys/fs/cgroup`.
-
-### Where these are covered
-
-No chapter of this guide covers LSM, XDP, tc or cgroup programs. Reading
-kernel structs such as the `struct file` an LSM program receives is the
-subject of [CO-RE and BTF](/fundamentals/core-and-btf/). The attach calls
-are documented in the `bpf` package, which `go doc
-github.com/gobpfgo/gobpfgo/bpf Program` lists and the [API
-reference](/reference/api/#attach) indexes, and the minimum kernels
-are in the table above and on the [support
-page](/reference/kernel-support/).
+A kernel built without BTF fails the same load with the same errno, `ESRCH`,
+and on arm64 these programs need a kernel from 6.0, where BPF trampolines
+arrived.
 
 ## Next
 
-Every program so far kept its results in a map. The next chapter covers the
-map types, how to declare them, and how Go reads and writes them.
+Every program on this page passed the verifier before it ran. The next
+chapter covers how the verifier walks the program, what it checks on each
+path, and why it can refuse a program that would behave correctly.
 
 <LinkCard
-	title="Maps"
-	description="Map declarations and types, flags, global data and pinning, with a config map that Go writes before the program runs."
-	href="/fundamentals/maps/"
+	title="The verifier"
+	description="How the verifier proves every path safe before a program runs, what it checks, and the log and JIT."
+	href="/fundamentals/verifier/"
 />

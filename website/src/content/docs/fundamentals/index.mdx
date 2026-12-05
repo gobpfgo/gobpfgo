@@ -1,6 +1,6 @@
 ---
 title: BPF fundamentals
-description: The kernel side of an eBPF tool, one topic per chapter. Programs and the verifier, hooks, maps, helpers, BTF and CO-RE, and buffers, each with a program in C and the Go program that loads it.
+description: The kernel side of an eBPF tool in three parts. Concepts, one to a page; two walkthroughs that build a program; and the practical choices and debugging that follow.
 head:
   - tag: title
     content: "BPF fundamentals in Go | gobpfgo"
@@ -12,80 +12,56 @@ head:
 
 import { LinkCard } from '@astrojs/starlight/components';
 
-These chapters teach the kernel side of an eBPF tool: what runs in the
-kernel, where it attaches, how it keeps and sends data, and how one object
-runs on many kernels. After the first, which is about concepts only, each
-chapter builds one example in
-[`examples/tutorial`](https://github.com/gobpfgo/gobpfgo/tree/main/examples/tutorial):
-a BPF program in C, which clang compiles, and a Go program that loads it with
-gobpfgo, attaches it and prints what it found, with the output of a real run.
+An eBPF tool is a C program in the kernel and a Go program that loads it. This
+track covers the kernel half in three parts, in the order you need them.
 
-They build on [Your first program](/start/first-program/), its tracepoint
-and its build steps, so read [Install](/start/install/) and that page first.
-The Go programs use the `bpf` layer with byte slices and keep their Go side
-as small as the example allows; the [packages](/packages/) cover the Go
-packages.
+**Concepts.** One page per idea, each one only assuming the pages before it.
+The first says what the kernel runs; the rest take objects and lifetime,
+hooks and context, the verifier, maps, helpers, types at load, and records on
+their way out.
 
-## What the track covers
+**Walkthroughs.** Two complete programs, a tracepoint and a kprobe, with the C
+and the Go side by side and the output of a real run. They live in
+[`examples/tutorial`](https://github.com/gobpfgo/gobpfgo/tree/main/examples/tutorial)
+and build on [Your first program](/start/first-program/).
 
-**Programs and the verifier.** An eBPF program is a C function that clang
-compiles to BPF bytecode in an ELF object. The kernel runs it when an event
-happens, not as a process. Before the kernel accepts a program, the verifier
-walks every path through it and refuses any program it cannot prove safe;
-then the JIT compiles the bytecode to machine code. [What is
-eBPF](/fundamentals/what-is-ebpf/) covers these concepts and where gobpfgo
-fits.
+**Practical.** What to do rather than what is true: which hook to pick, how to
+read a verifier refusal, how to keep the cost down, and how to run a tool
+without handing it the machine.
 
-**Hooks.** A loaded program runs only once it is attached to a hook, a point
-in the kernel that decides when the program runs and what its context holds.
-A tracepoint is a point a kernel developer placed, with a fixed record
-format; a kprobe attaches at run time to almost any kernel function and reads
-its arguments from the saved registers; fentry and fexit get the function's
-arguments with their types. [Tracepoints](/fundamentals/tracepoints/),
-[kprobes](/fundamentals/kprobes/) and [Choosing a hook](/fundamentals/hooks/)
-cover them in that order.
+## Concepts
 
-**Maps.** A program cannot return data to user space. It writes to maps,
-key-value stores in kernel memory that Go reads and writes through the
-`bpf()` system call. Global variables in BPF C are maps too, and a pinned map
-outlives the process that created it. [Maps](/fundamentals/maps/) covers
-declarations, types, flags, global data and pinning.
+| Page | What it settles |
+|---|---|
+| [What is eBPF](/fundamentals/what-is-ebpf/) | A C function compiled to bytecode that the kernel runs at an event, never as a process; the program type, the ELF object, and where gobpfgo sits. |
+| [Objects and lifetime](/fundamentals/lifecycle/) | Open parses, load creates, attach links; what keeps a program alive, and why detach is not unload. |
+| [Hooks and context](/fundamentals/hooks/) | The hook decides when the program runs and what its context points to; which hooks exist and which of them need BTF. |
+| [The verifier](/fundamentals/verifier/) | A proof over every path that refuses anything it cannot show safe, and the log it leaves behind. |
+| [Maps](/fundamentals/maps/) | Kernel-resident state with a shape fixed at declaration: types, flags, global data, pinning, and who owns the descriptor. |
+| [Helpers](/fundamentals/helpers/) | The only way out of a program into the rest of the kernel, its contracts, and the program-type allowlist. |
+| [CO-RE and BTF](/fundamentals/core-and-btf/) | Type information the loader reads at load, so one object runs on kernels whose structs differ. |
+| [Buffers](/fundamentals/buffers/) | Ring, perf and user ring buffers: how records are ordered, how they are lost, and which one a job needs. |
 
-**Helpers.** A program reaches the rest of the kernel only through helpers,
-the functions the kernel offers to BPF programs, and kfuncs, kernel functions
-exported to BPF on newer kernels. The program type decides which helpers a
-program may call, and the verifier checks each call.
-[Helpers](/fundamentals/helpers/) covers both.
+## Walkthroughs
 
-**BTF and CO-RE.** BTF describes C types: structs and their fields, with
-sizes and offsets. With CO-RE, clang records each access to a kernel struct
-field by name, and the loader writes the field's offset in the running
-kernel's BTF at load, so one object runs on many kernels. [CO-RE and
-BTF](/fundamentals/core-and-btf/) reads a field three pointers deep.
-
-**Buffers.** Maps hold state that Go reads when it wants; buffers carry
-records while the events happen. A ring buffer is one buffer for all CPUs,
-read in order; a perf buffer is one ring per CPU; a user ring buffer carries
-records from Go to a program. [Buffers](/fundamentals/buffers/) covers how
-each stores its records, their limits and how records are lost.
-
-## The chapters
-
-| Chapter | Example | What it adds |
+| Page | Example | What it builds |
 |---|---|---|
-| [What is eBPF](/fundamentals/what-is-ebpf/) | None | Programs, the verifier and the JIT, hooks, maps, the `bpf()` system call, BTF and CO-RE, and where gobpfgo fits. |
-| [Tracepoints](/fundamentals/tracepoints/) | [`step02-tracepoint`](https://github.com/gobpfgo/gobpfgo/tree/main/examples/tutorial/step02-tracepoint) | The tracepoint's record, a string copied from user memory, and a hash map keyed by file name. |
-| [kprobes](/fundamentals/kprobes/) | [`step03-kprobe`](https://github.com/gobpfgo/gobpfgo/tree/main/examples/tutorial/step03-kprobe) | A kprobe and a kretprobe on `do_sys_openat2`, arguments from the saved registers, and the 512-byte stack. |
-| [Choosing a hook](/fundamentals/hooks/) | [`step04-fentry`](https://github.com/gobpfgo/gobpfgo/tree/main/examples/tutorial/step04-fentry) | What fires each hook and what it receives, an fentry program, and sketches of LSM, XDP, tcx and cgroup programs. |
-| [Maps](/fundamentals/maps/) | [`step05-maps`](https://github.com/gobpfgo/gobpfgo/tree/main/examples/tutorial/step05-maps) | Map declarations and types, flags, global data and pinning, and a config map that Go writes before the program runs. |
-| [Helpers](/fundamentals/helpers/) | [`step06-helpers`](https://github.com/gobpfgo/gobpfgo/tree/main/examples/tutorial/step06-helpers) | What a helper is, what the verifier checks, which helpers a program may call, and kfuncs. |
-| [CO-RE and BTF](/fundamentals/core-and-btf/) | [`step07-core`](https://github.com/gobpfgo/gobpfgo/tree/main/examples/tutorial/step07-core) | BTF, `vmlinux.h`, how a field access becomes a relocation, a missing field, and global data. |
-| [Buffers](/fundamentals/buffers/) | [`step08-buffers`](https://github.com/gobpfgo/gobpfgo/tree/main/examples/tutorial/step08-buffers) | Ring, perf and user ring buffers, their sizes and limits, lost records, and which one to use. |
+| [Tracepoints](/fundamentals/tracepoints/) | [`step02-tracepoint`](https://github.com/gobpfgo/gobpfgo/tree/main/examples/tutorial/step02-tracepoint) | Read a tracepoint's record, copy a user-space string, and count opens per file name in a hash map. |
+| [kprobes](/fundamentals/kprobes/) | [`step03-kprobe`](https://github.com/gobpfgo/gobpfgo/tree/main/examples/tutorial/step03-kprobe) | Attach a kprobe and a kretprobe to a kernel function, read its arguments from the saved registers, and stay inside the 512-byte stack. |
+
+## Practical
+
+| Page | What it answers |
+|---|---|
+| [Choosing a hook](/practical/choosing-a-hook/) | Which hook for this event, and what it costs in stability, reach and kernel floor. |
+| [Debugging the verifier](/practical/debugging-the-verifier/) | Why a program was refused, starting from the instruction number in the log. |
+| [Performance](/practical/performance/) | Per-CPU counters, sizing, sampling, and how to notice lost records. |
+| [Safety and operations](/practical/safety/) | Least privilege, pin collisions, cleanup order, and the helpers a tool should not use. |
 
 ## Next
 
 <LinkCard
 	title="What is eBPF"
-	description="The concepts behind every eBPF tool, and where gobpfgo fits. Programs, the verifier and the JIT, hooks, maps, the bpf() system call, BTF and CO-RE."
+	description="The execution model behind every eBPF tool, and where gobpfgo fits."
 	href="/fundamentals/what-is-ebpf/"
 />
