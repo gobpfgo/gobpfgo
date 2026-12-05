@@ -14,6 +14,9 @@ are fixes only.
 
 - `bpf/typed`: `Cached.Wait` joins the refreshes `GetAsync` started, so the
   Object can be closed once they have finished.
+- `bpf`: `OpenFS` opens an object from an `fs.FS`, so an object embedded
+  with `go:embed` is loaded without a file on disk, and names it after the
+  path.
 - `bpf/stream`: a `RingBuffer` and a `PerfBuffer` that read one map into a
   bounded channel from a poller goroutine. `DroppedByChannel` counts the
   records the stream drops, `PerfBuffer.Lost` the records the kernel reports

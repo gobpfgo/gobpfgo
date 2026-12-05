@@ -10,6 +10,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -17,6 +18,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/fstest"
 
 	"github.com/gobpfgo/gobpfgo/bpf"
 	"github.com/gobpfgo/gobpfgo/libbpf"
@@ -349,6 +351,62 @@ func TestOpenMem(t *testing.T) {
 			t.Error("OpenMem object is missing handle_open or counts")
 		}
 		obj.Close()
+	}
+}
+
+// TestOpenFS opens the kprobe object from an fs.FS, with the name derived
+// from the path, an explicit name, a missing entry, and the caller's
+// options left untouched.
+func TestOpenFS(t *testing.T) {
+	t.Parallel()
+
+	data, err := os.ReadFile(kprobeObject)
+	if err != nil {
+		t.Fatalf("read %s: %v", kprobeObject, err)
+	}
+	fsys := fstest.MapFS{
+		"objs/kprobe.bpf.o": {Data: data},
+		"objs/named.bpf.o":  {Data: data},
+	}
+
+	name := "explicit"
+	opts := libbpf.NewBpfObjectOpenOpts()
+	opts.ObjectName = &name
+
+	for _, tc := range []struct {
+		path string
+		opts *libbpf.BpfObjectOpenOpts
+		want string
+	}{
+		{"objs/kprobe.bpf.o", nil, "kprobe"},
+		{"objs/named.bpf.o", opts, name},
+	} {
+		obj, err := bpf.OpenFS(fsys, tc.path, tc.opts)
+		if err != nil {
+			t.Fatalf("OpenFS(%q): %v", tc.path, err)
+		}
+		if got := obj.Name(); got != tc.want {
+			t.Errorf("OpenFS(%q) Name = %q, want %q", tc.path, got, tc.want)
+		}
+		if obj.Program("handle_open") == nil || obj.Map("counts") == nil {
+			t.Errorf("OpenFS(%q) is missing handle_open or counts", tc.path)
+		}
+		obj.Close()
+	}
+
+	// The options are copied: the derived name never reaches the caller.
+	plain := libbpf.NewBpfObjectOpenOpts()
+	obj, err := bpf.OpenFS(fsys, "objs/kprobe.bpf.o", plain)
+	if err != nil {
+		t.Fatalf("OpenFS with plain options: %v", err)
+	}
+	if plain.ObjectName != nil {
+		t.Error("OpenFS wrote the derived object name into the caller's options")
+	}
+	obj.Close()
+
+	if _, err := bpf.OpenFS(fsys, "objs/missing.bpf.o", nil); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("OpenFS of a missing name = %v, want fs.ErrNotExist", err)
 	}
 }
 
