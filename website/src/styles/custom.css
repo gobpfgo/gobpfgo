@@ -40,6 +40,72 @@ body {
 	font-weight: 460;
 }
 
+/*
+ * Type: text and code, one scale.
+ *
+ * Prose is Open Sans at 460 on a 1.35 line height; code is Commit Mono at
+ * 500, a notch smaller, on the line height the block needs. What follows
+ * sets the geometry and the small details. The Expressive Code variables sit
+ * in a cascade layer, so a plain :root rule wins over the ones it ships.
+ */
+:root:root {
+	--ec-brdRad: 12px;
+	--ec-codeFontSize: 0.875rem;
+	--ec-codePadBlk: 0.85rem;
+	--ec-codePadInl: 1.1rem;
+}
+
+/* Headings: one tracking for all levels, and a tighter staircase than
+ * Starlight's default margins. */
+.sl-markdown-content :is(h1, h2, h3, h4) {
+	letter-spacing: -0.012em;
+}
+
+.sl-markdown-content h2 {
+	margin-top: 2.75rem;
+}
+
+.sl-markdown-content h3 {
+	margin-top: 2rem;
+}
+
+/* Paragraph rhythm, one value, so a page reads as one column. */
+.sl-markdown-content p {
+	margin-block: 1em;
+}
+
+/* Inline code sits in the prose without shouting: mono, a notch smaller, a
+ * tint of the text colour and the same radius as the blocks. */
+.sl-markdown-content :not(pre) > code {
+	font-size: 0.88em;
+	font-weight: 500;
+	padding: 0.14em 0.36em;
+	border-radius: 5px;
+	background: color-mix(in srgb, currentColor 9%, transparent);
+}
+
+/* Links: the accent, with the underline off the glyphs. */
+.sl-markdown-content a {
+	text-underline-offset: 0.18em;
+	text-decoration-thickness: 1px;
+}
+
+/* Tables: a tinted head, and the same size as the prose so a table does not
+ * read as a different document. */
+.sl-markdown-content table {
+	font-size: 0.94rem;
+}
+
+.sl-markdown-content thead th {
+	background: color-mix(in srgb, var(--sl-color-accent-low) 55%, transparent);
+}
+
+/* Quotes carry the accent rather than a grey bar. */
+.sl-markdown-content blockquote {
+	border-inline-start: 3px solid var(--sl-color-accent);
+	color: var(--sl-color-gray-2);
+}
+
 :root[data-theme='light'] {
 	--sl-color-accent-low: #fef3c7;
 	--sl-color-accent: #b45309;
@@ -50,13 +116,14 @@ body {
  * Layout: the left navigation and the right "On this page" column share
  * --sl-sidebar-width. Starlight's 18.75rem is generous for the short page
  * titles, and narrowing both columns gives the text the room instead. The
- * content cap goes from 45rem to 50rem so the extra width is used rather
- * than left as margin. The variable sizes the sidebar pane only from 50rem
- * up, so a phone's drawer is unchanged.
+ * content cap goes from 45rem to 46rem: at Open Sans 16px that is close to
+ * 70 characters a line, which is where the tight line height stays
+ * comfortable. The variable sizes the sidebar pane only from 50rem up, so a
+ * phone's drawer is unchanged.
  */
 :root {
 	--sl-sidebar-width: 15rem;
-	--sl-content-width: 50rem;
+	--sl-content-width: 46rem;
 }
 
 /* Diagrams: hand-written SVGs, with a caption below. Figure.astro renders an
