@@ -16,6 +16,13 @@ import Diagram from '../../../components/Diagram.astro';
 import core from '../../../assets/diagrams/core.svg?raw';
 import bpfSource from '../../../../../examples/tutorial/step07-core/open_uid.bpf.c?raw';
 import goSource from '../../../../../examples/tutorial/step07-core/main.go?raw';
+import Banner from '../../../components/Banner.astro';
+import coreArt from '../../../assets/banners/core-and-btf.webp';
+
+<Banner src={coreArt} alt="A teal machined block with bolts beside its own technical drawing on a board, dashed lines joining the two, and one bolt glowing amber where the part and the drawing meet.">
+	A part and its drawing, matched field by field: the loader rewrites each
+	offset to where the running kernel put it.
+</Banner>
 
 {/*
 <!-- anchors-ok: 195896080 | a helper ID in a verifier error, not a commit -->

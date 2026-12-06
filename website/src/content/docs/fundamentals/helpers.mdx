@@ -16,6 +16,13 @@ import Diagram from '../../../components/Diagram.astro';
 import helpers from '../../../assets/diagrams/helpers.svg?raw';
 import bpfSource from '../../../../../examples/tutorial/step06-helpers/comm_stats.bpf.c?raw';
 import goSource from '../../../../../examples/tutorial/step06-helpers/main.go?raw';
+import Banner from '../../../components/Banner.astro';
+import helpersArt from '../../../assets/banners/helpers.webp';
+
+<Banner src={helpersArt} alt="A riveted teal hull with one hatch standing open, and a red robotic arm passing a golden tool through the opening into the dark interior.">
+	One hatch, one arm, one tool: a program reaches the kernel only through
+	the helpers its type may call.
+</Banner>
 
 {/*
 <!-- anchors-ok: encoding/binary | a Go standard library package path, not a citation -->
