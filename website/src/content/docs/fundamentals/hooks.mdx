@@ -16,6 +16,13 @@ import Diagram from '../../../components/Diagram.astro';
 import hooks from '../../../assets/diagrams/hooks.svg?raw';
 import bpfSource from '../../../../../examples/tutorial/step04-fentry/open_fentry.bpf.c?raw';
 import goSource from '../../../../../examples/tutorial/step04-fentry/main.go?raw';
+import Banner from '../../../components/Banner.astro';
+import hooksArt from '../../../assets/banners/hooks.webp';
+
+<Banner src={hooksArt} alt="A wall of sockets of different shapes with matching plugs hanging above it, a gloved hand pushing one plug toward a keyhole-shaped socket, drawn as an inked comic panel.">
+	Only one plug fits each socket, and only one socket fits each plug: the
+	hook decides what reaches the program and what the program may read.
+</Banner>
 
 The same open of a file arrives at a tracepoint as a record with a `filename`
 field, and at a kprobe as a `struct pt_regs` of saved registers. The hook, not
