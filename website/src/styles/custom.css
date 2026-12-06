@@ -106,6 +106,18 @@ body {
 	color: var(--sl-color-gray-2);
 }
 
+/* A single emblem centred above the opening paragraph of a page. */
+.sl-markdown-content .page-mark {
+	display: flex;
+	justify-content: center;
+	margin-block: 0.25rem 2rem;
+}
+
+.sl-markdown-content .page-mark img {
+	width: 168px;
+	height: auto;
+}
+
 :root[data-theme='light'] {
 	--sl-color-accent-low: #fef3c7;
 	--sl-color-accent: #b45309;
