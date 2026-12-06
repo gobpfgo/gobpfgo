@@ -16,6 +16,13 @@ import Diagram from '../../../components/Diagram.astro';
 import buffers from '../../../assets/diagrams/buffers.svg?raw';
 import bpfSource from '../../../../../examples/tutorial/step08-buffers/open_events.bpf.c?raw';
 import goSource from '../../../../../examples/tutorial/step08-buffers/main.go?raw';
+import Banner from '../../../components/Banner.astro';
+import buffersArt from '../../../assets/banners/buffers.webp';
+
+<Banner src={buffersArt} alt="Two conveyor belts side by side, one wide belt shared by several workers loading boxes in strict order and narrow belts serving one worker each, a hand holding a stopwatch, drawn as an inked comic panel.">
+	One belt everybody shares and keeps in order, or one belt each and no
+	order across them: the ring buffer and the perf buffer.
+</Banner>
 
 The maps so far hold state that Go reads as a snapshot. Many tools need the
 events themselves, delivered as they happen. This chapter covers the two

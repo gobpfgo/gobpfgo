@@ -79,6 +79,27 @@ body {
 	border-radius: 12px;
 }
 
+/* Drawn banner panels: a printed plate, paper in both themes. The border and
+ * the solid offset shadow are the same ink treatment the diagrams use. */
+.sl-markdown-content figure.banner {
+	margin-block: 2rem;
+}
+
+.sl-markdown-content figure.banner img {
+	display: block;
+	width: 100%;
+	height: auto;
+	border-radius: 12px;
+	border: 2px solid #16110c;
+	box-shadow: 5px 5px 0 #16110c;
+}
+
+.sl-markdown-content figure.banner figcaption {
+	margin-top: 0.65rem;
+	font-size: var(--sl-text-sm);
+	color: var(--sl-color-gray-2);
+}
+
 .diagram-body svg {
 	display: block;
 	width: 100%;

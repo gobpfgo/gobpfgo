@@ -13,6 +13,13 @@ head:
 import Diagram from '../../../components/Diagram.astro';
 import { LinkCard } from '@astrojs/starlight/components';
 import lifecycleComic from '../../../assets/diagrams/lifecycle-comic.svg?raw';
+import Banner from '../../../components/Banner.astro';
+import lifetimeArt from '../../../assets/banners/lifecycle.webp';
+
+<Banner src={lifetimeArt} alt="A gloved hand holding a lit match under a glass bell jar that contains a running brass machine, with a second empty jar beside it, drawn as an inked comic panel.">
+	The machine runs inside the jar and the hand holds the jar: a pinned
+	object outlives the process that made it.
+</Banner>
 
 An eBPF object becomes a running program in three separate steps, and each
 one creates kernel state with its own lifetime. Opening reads a file and makes

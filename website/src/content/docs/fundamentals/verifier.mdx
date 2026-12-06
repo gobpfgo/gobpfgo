@@ -11,6 +11,13 @@ head:
 ---
 
 import { LinkCard } from '@astrojs/starlight/components';
+import Banner from '../../../components/Banner.astro';
+import verifierArt from '../../../assets/banners/verifier.webp';
+
+<Banner src={verifierArt} alt="A customs officer in a booth stamping papers on a conveyor belt, accepted items rolling into a lit corridor behind and rejected ones dropping through a hatch, drawn as an inked comic panel.">
+	The checkpoint before the first run: what the kernel cannot prove safe
+	does not load, and the bin is the refusal with its log.
+</Banner>
 
 The **verifier** is the part of the kernel that decides whether a program
 may load. It is a static proof engine: it reads the instructions once, at
