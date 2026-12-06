@@ -44,7 +44,7 @@ export default defineConfig({
 			title: 'gobpfgo',
 			description:
 				'A manual for writing eBPF tools in Go with gobpfgo, a pure-Go port of libbpf that loads, attaches and manages programs compiled from C.',
-			logo: { src: './src/assets/chip.png', alt: 'gobpfgo chip logo' },
+			logo: { src: './src/assets/brand/chip-comic.png', alt: 'gobpfgo logo: a microchip with an inked shield' },
 			favicon: '/favicon.png',
 			customCss: ['./src/styles/custom.css'],
 			// src/pages/404.astro replaces Starlight's default 404 page.
