@@ -12,7 +12,13 @@ head:
 
 import Diagram from '../../../components/Diagram.astro';
 import { LinkCard } from '@astrojs/starlight/components';
+import { Image } from 'astro:assets';
 import architecture from '../../../assets/diagrams/architecture.svg?raw';
+import ebpfMark from '../../../assets/ebpf.png';
+
+<div class="page-mark">
+	<Image src={ebpfMark} alt="A honey jar with a bee on the label, drawn as a flat icon." width={168} />
+</div>
 
 eBPF runs small programs inside the Linux kernel, at points you choose,
 without changing the kernel source or loading a module. The kernel
