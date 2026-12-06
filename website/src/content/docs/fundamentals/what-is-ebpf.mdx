@@ -12,13 +12,14 @@ head:
 
 import Diagram from '../../../components/Diagram.astro';
 import { LinkCard } from '@astrojs/starlight/components';
-import { Image } from 'astro:assets';
 import architecture from '../../../assets/diagrams/architecture.svg?raw';
-import ebpfMark from '../../../assets/ebpf.png';
+import Banner from '../../../components/Banner.astro';
+import ebpfArt from '../../../assets/banners/what-is-ebpf.webp';
 
-<div class="page-mark">
-	<Image src={ebpfMark} alt="A honey jar with a bee on the label, drawn as a flat icon." width={168} />
-</div>
+<Banner src={ebpfArt} alt="A running machine wall in amber, with three round ports, each holding a small module clamped into place, and a broad beam of light leaving each module into the machinery beyond.">
+	The machine keeps running while a program is clamped to one port and
+	streams what it sees from there.
+</Banner>
 
 eBPF runs small programs inside the Linux kernel, at points you choose,
 without changing the kernel source or loading a module. The kernel
