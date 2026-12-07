@@ -14,9 +14,8 @@ import { LinkCard } from '@astrojs/starlight/components';
 import Banner from '../../../components/Banner.astro';
 import conceptsArt from '../../../assets/banners/fundamentals.webp';
 
-<Banner src={conceptsArt} alt="A gloved hand clipping a copper alligator clip onto one cable in a dense bundle plugged into a running rack server, a laptop beside it showing an oscilloscope trace, drawn as an inked comic panel.">
-	The machine keeps running while the tool clips onto one cable: eBPF
-	observes what the kernel is already doing, without stopping it.
+<Banner src={conceptsArt} alt="A long dark machine hall in perspective, pipes with small sensor clamps bolted along them, each clamp joined by a thin pale line that runs down to one collector box on the floor.">
+	Every clamp reports to one collector: eBPF reads what the kernel is already doing, from as many points as the job needs.
 </Banner>
 
 An eBPF tool is a C program in the kernel and a Go program that loads it. This
