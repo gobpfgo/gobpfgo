@@ -19,9 +19,7 @@ import goSource from '../../../../../examples/tutorial/step04-fentry/main.go?raw
 import Banner from '../../../components/Banner.astro';
 import hooksArt from '../../../assets/banners/hooks.webp';
 
-<Banner src={hooksArt} alt="A row of pale green pipes carrying bright fluid on a dark ground, with a single clamp-on sensor bolted over one pipe and a thin beam reading the fluid through a window.">
-	The fluid keeps moving and one clamp reads a single pipe: the hook is the point, and what the beam returns is the context.
-</Banner>
+<Banner src={hooksArt} alt="A row of pale green pipes carrying bright fluid on a dark ground, with a single clamp-on sensor bolted over one pipe and a thin beam reading the fluid through a window." />
 
 The same open of a file arrives at a tracepoint as a record with a `filename`
 field, and at a kprobe as a `struct pt_regs` of saved registers. The hook, not

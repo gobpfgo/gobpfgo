@@ -16,9 +16,7 @@ import architecture from '../../../assets/diagrams/architecture.svg?raw';
 import Banner from '../../../components/Banner.astro';
 import ebpfArt from '../../../assets/banners/what-is-ebpf.webp';
 
-<Banner src={ebpfArt} alt="The cross-section of a huge dark machine with its gears turning, and a small machined module being lowered on a cable toward a narrow slot in its casing, an open gauge gate standing between them.">
-	The machine is already turning; the module is lowered into one slot in it. A program joins the kernel at load and runs only where it is attached.
-</Banner>
+<Banner src={ebpfArt} alt="The cross-section of a huge dark machine with its gears turning, and a small machined module being lowered on a cable toward a narrow slot in its casing, an open gauge gate standing between them." />
 
 eBPF runs small programs inside the Linux kernel, at points you choose,
 without changing the kernel source or loading a module. The kernel
