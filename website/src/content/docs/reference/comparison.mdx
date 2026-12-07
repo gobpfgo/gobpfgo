@@ -14,6 +14,12 @@ head:
 <!-- anchors-ok: LGPL-2 cmd/bpf2go | a license identifier and a module path, not citations -->
 */}
 
+import Banner from '../../../components/Banner.astro';
+import artLight from '../../../assets/banners/comparison.avif';
+import artDark from '../../../assets/banners/comparison-dark.avif';
+
+<Banner light={artLight} dark={artDark} alt="A brass balance scale with two empty pans hanging level." />
+
 Three Go libraries load and attach eBPF programs. They are not three
 implementations of one thing: two are libraries of their own design, and one
 is a port of libbpf's API. The facts below about the other two come from their

@@ -10,6 +10,13 @@ head:
       content: "gobpfgo vs libbpf"
 ---
 
+
+import Banner from '../../../components/Banner.astro';
+import artLight from '../../../assets/banners/differences.avif';
+import artDark from '../../../assets/banners/differences-dark.avif';
+
+<Banner light={artLight} dark={artDark} alt="Two keys of different shapes lying side by side." />
+
 gobpfgo follows libbpf 1.9 development at the pinned
 [`4f05fb0`](https://github.com/libbpf/libbpf/commit/4f05fb027a08a8a66d03916cf6a68a91e2c720ea)
 commit, with the same names, load steps, CO-RE relocations and errnos. This

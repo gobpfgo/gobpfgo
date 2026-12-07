@@ -10,7 +10,13 @@ head:
       content: "How to write an eBPF program in Go"
 ---
 
+import Banner from '../../../components/Banner.astro';
+import artLight from '../../../assets/banners/write-a-program.avif';
+import artDark from '../../../assets/banners/write-a-program-dark.avif';
 import { LinkCard } from '@astrojs/starlight/components';
+
+<Banner light={artLight} dark={artDark} alt="A vintage typewriter with a blank sheet of paper in its roller." />
+
 
 {/*
 <!-- anchors-ok: syscalls/sys_enter_openat do_sys_openat2 | hook names, not citations -->

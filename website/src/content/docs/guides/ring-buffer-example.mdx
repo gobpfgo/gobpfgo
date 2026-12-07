@@ -10,10 +10,16 @@ head:
       content: "A minimal eBPF ring buffer example in Go"
 ---
 
+import Banner from '../../../components/Banner.astro';
+import artLight from '../../../assets/banners/ring-buffer-example.avif';
+import artDark from '../../../assets/banners/ring-buffer-example-dark.avif';
 import { Code } from 'astro-expressive-code/components';
 import { FileTree, LinkCard, Steps } from '@astrojs/starlight/components';
 import bpfSource from '../../../../../examples/tutorial/step11-ringbuffer/open_ring.bpf.c?raw';
 import goSource from '../../../../../examples/tutorial/step11-ringbuffer/main.go?raw';
+
+<Banner light={artLight} dark={artDark} alt="A thick coil of rope lying on the ground in a closed ring." />
+
 
 {/*
 <!-- anchors-ok: bpf/stream | a package path, not a citation -->

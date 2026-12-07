@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/chip.png" alt="gobpfgo" width="160">
+  <img src="docs/gobpfgo.png" alt="gobpfgo" width="160">
 </p>
 
 <h1 align="center">gobpfgo</h1>
@@ -150,7 +150,7 @@ LGPL-2.1-only. Derived from libbpf, dual-licensed BSD-2-Clause OR LGPL-2.1; this
 <br>
 
 <p align="center">
-  <a href="https://github.com/gobpfgo"><img src="docs/honey.png" alt="gobpfgo organization" width="72"></a>
+  <a href="https://github.com/gobpfgo"><img src="docs/organization.png" alt="gobpfgo organization" width="72"></a>
   <br>
   <sub><a href="https://github.com/gobpfgo">A gobpfgo organization project</a></sub>
 </p>

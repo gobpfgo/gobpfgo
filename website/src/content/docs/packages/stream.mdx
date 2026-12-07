@@ -10,7 +10,13 @@ head:
       content: "Reading eBPF records from Go"
 ---
 
+import Banner from '../../../components/Banner.astro';
+import artLight from '../../../assets/banners/stream.avif';
+import artDark from '../../../assets/banners/stream-dark.avif';
 import { LinkCard } from '@astrojs/starlight/components';
+
+<Banner light={artLight} dark={artDark} alt="A brass wall tap pouring water into a metal trough." />
+
 
 A BPF program sends records to Go through a ring buffer or a perf buffer.
 The [buffers chapter](/fundamentals/buffers/) covers the kernel side: how

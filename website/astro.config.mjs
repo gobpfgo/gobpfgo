@@ -1,6 +1,8 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
+import markLight from './src/assets/brand/gobpfgo-light.png';
+import markDark from './src/assets/brand/gobpfgo-dark.png';
 
 // https://astro.build/config
 export default defineConfig({
@@ -44,7 +46,7 @@ export default defineConfig({
 			title: 'gobpfgo',
 			description:
 				'A manual for writing eBPF tools in Go with gobpfgo, a pure-Go port of libbpf that loads, attaches and manages programs compiled from C.',
-			logo: { src: './src/assets/chip.png', alt: 'gobpfgo chip logo' },
+			logo: { light: markLight, dark: markDark },
 			favicon: '/favicon.png',
 			customCss: ['./src/styles/custom.css'],
 			// src/pages/404.astro replaces Starlight's default 404 page.

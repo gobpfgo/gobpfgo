@@ -8,14 +8,14 @@
 @import '@fontsource/commit-mono/latin-700.css';
 
 /*
- * gobpfgo theme: Starlight's defaults with a honey amber accent, taken from
- * the chip's pads and the honey jar. Dark is Starlight's default theme; the
- * light values keep link text at AA contrast on white.
+ * gobpfgo theme: Starlight's defaults with a dusty blue accent, the same
+ * family the drawings use. Dark is Starlight's default theme; the light
+ * values keep link text at AA contrast on the paper.
  */
 :root {
-	--sl-color-accent-low: #3d2408;
-	--sl-color-accent: #d97706;
-	--sl-color-accent-high: #fcd34d;
+	--sl-color-accent-low: #252636;
+	--sl-color-accent: #6190db;
+	--sl-color-accent-high: #a1c9d0;
 	/* Open Sans and Commit Mono, self-hosted by @fontsource. */
 	--sl-font: 'Open Sans Variable', var(--sl-font-system);
 	--sl-font-mono: 'Commit Mono', var(--sl-font-system-mono);
@@ -40,23 +40,90 @@ body {
 	font-weight: 460;
 }
 
+/*
+ * Type: text and code, one scale.
+ *
+ * Prose is Open Sans at 460 on a 1.35 line height; code is Commit Mono at
+ * 500, a notch smaller, on the line height the block needs. What follows
+ * sets the geometry and the small details. The Expressive Code variables sit
+ * in a cascade layer, so a plain :root rule wins over the ones it ships.
+ */
+:root:root {
+	--ec-brdRad: 12px;
+	--ec-codeFontSize: 0.875rem;
+	--ec-codePadBlk: 0.85rem;
+	--ec-codePadInl: 1.1rem;
+}
+
+/* Headings: one tracking for all levels, and a tighter staircase than
+ * Starlight's default margins. */
+.sl-markdown-content :is(h1, h2, h3, h4) {
+	letter-spacing: -0.012em;
+}
+
+.sl-markdown-content h2 {
+	margin-top: 2.75rem;
+}
+
+.sl-markdown-content h3 {
+	margin-top: 2rem;
+}
+
+/* Paragraph rhythm, one value, so a page reads as one column. */
+.sl-markdown-content p {
+	margin-block: 1em;
+}
+
+/* Inline code sits in the prose without shouting: mono, a notch smaller, a
+ * tint of the text colour and the same radius as the blocks. */
+.sl-markdown-content :not(pre) > code {
+	font-size: 0.88em;
+	font-weight: 500;
+	padding: 0.14em 0.36em;
+	border-radius: 5px;
+	background: color-mix(in srgb, currentColor 9%, transparent);
+}
+
+/* Links: the accent, with the underline off the glyphs. */
+.sl-markdown-content a {
+	text-underline-offset: 0.18em;
+	text-decoration-thickness: 1px;
+}
+
+/* Tables: a tinted head, and the same size as the prose so a table does not
+ * read as a different document. */
+.sl-markdown-content table {
+	font-size: 0.94rem;
+}
+
+.sl-markdown-content thead th {
+	background: color-mix(in srgb, var(--sl-color-accent-low) 55%, transparent);
+}
+
+/* Quotes carry the accent rather than a grey bar. */
+.sl-markdown-content blockquote {
+	border-inline-start: 3px solid var(--sl-color-accent);
+	color: var(--sl-color-gray-2);
+}
+
 :root[data-theme='light'] {
-	--sl-color-accent-low: #fef3c7;
-	--sl-color-accent: #b45309;
-	--sl-color-accent-high: #78350f;
+	--sl-color-accent-low: #dbe4ee;
+	--sl-color-accent: #2a6093;
+	--sl-color-accent-high: #252636;
 }
 
 /*
  * Layout: the left navigation and the right "On this page" column share
  * --sl-sidebar-width. Starlight's 18.75rem is generous for the short page
  * titles, and narrowing both columns gives the text the room instead. The
- * content cap goes from 45rem to 50rem so the extra width is used rather
- * than left as margin. The variable sizes the sidebar pane only from 50rem
- * up, so a phone's drawer is unchanged.
+ * content cap goes from 45rem to 46rem: at Open Sans 16px that is close to
+ * 70 characters a line, which is where the tight line height stays
+ * comfortable. The variable sizes the sidebar pane only from 50rem up, so a
+ * phone's drawer is unchanged.
  */
 :root {
 	--sl-sidebar-width: 15rem;
-	--sl-content-width: 50rem;
+	--sl-content-width: 46rem;
 }
 
 /* Diagrams: hand-written SVGs, with a caption below. Figure.astro renders an
@@ -79,6 +146,33 @@ body {
 	border-radius: 12px;
 }
 
+/* Drawn banner panels. Two files, one drawing: the ivory plate and the same
+ * scene on the site's night ground. One is shown and the other is not, so the
+ * panel belongs to the theme instead of sitting on it as a pasted square. */
+.sl-markdown-content figure.banner {
+	margin-block: 2rem;
+}
+
+.sl-markdown-content figure.banner img {
+	display: block;
+	width: 100%;
+	height: auto;
+	border-radius: 12px;
+}
+
+.sl-markdown-content figure.banner img.band-dark {
+	display: none;
+}
+
+:root[data-theme='dark'] .sl-markdown-content figure.banner img.band-light {
+	display: none;
+}
+
+:root[data-theme='dark'] .sl-markdown-content figure.banner img.band-dark {
+	display: block;
+}
+
+
 .diagram-body svg {
 	display: block;
 	width: 100%;
@@ -86,17 +180,17 @@ body {
 	height: auto;
 }
 
-/* The comic palette. A cream panel in both themes, like a printed figure,
- * with the vivid spot colors of the banner art. */
+/* The drawing palette. Ivory paper in both themes, like a printed figure,
+ * with the flat dusty colours of the banner art. */
 .dgm {
-	--dgm-paper: #f6edd9;
-	--dgm-ink: #16110c;
-	--dgm-card: #fff9ec;
-	--dgm-yellow: #f5b72c;
-	--dgm-red: #d9332a;
-	--dgm-blue: #2f6db5;
-	--dgm-green: #3e9b4e;
-	--dgm-orange: #e07a25;
+	--dgm-paper: #f6f1e6;
+	--dgm-ink: #171a24;
+	--dgm-card: #fdfaf3;
+	--dgm-yellow: #e2b7b9;
+	--dgm-red: #8d4444;
+	--dgm-blue: #5b89b3;
+	--dgm-green: #419873;
+	--dgm-orange: #cc8084;
 }
 
 .dgm text {

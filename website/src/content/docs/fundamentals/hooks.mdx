@@ -10,12 +10,18 @@ head:
       content: "eBPF hooks and context"
 ---
 
+import Banner from '../../../components/Banner.astro';
+import artLight from '../../../assets/banners/hooks.avif';
+import artDark from '../../../assets/banners/hooks-dark.avif';
 import { Code } from 'astro-expressive-code/components';
 import { LinkCard } from '@astrojs/starlight/components';
 import Diagram from '../../../components/Diagram.astro';
 import hooks from '../../../assets/diagrams/hooks.svg?raw';
 import bpfSource from '../../../../../examples/tutorial/step04-fentry/open_fentry.bpf.c?raw';
 import goSource from '../../../../../examples/tutorial/step04-fentry/main.go?raw';
+
+<Banner light={artLight} dark={artDark} alt="A steel crane hook hanging from a chain and holding the strap of a wooden crate." />
+
 
 The same open of a file arrives at a tracepoint as a record with a `filename`
 field, and at a kprobe as a `struct pt_regs` of saved registers. The hook, not

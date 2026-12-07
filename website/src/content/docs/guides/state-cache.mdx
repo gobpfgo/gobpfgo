@@ -10,7 +10,13 @@ head:
       content: "Caching eBPF map state in Go"
 ---
 
+import Banner from '../../../components/Banner.astro';
+import artLight from '../../../assets/banners/state-cache.avif';
+import artDark from '../../../assets/banners/state-cache-dark.avif';
 import { LinkCard } from '@astrojs/starlight/components';
+
+<Banner light={artLight} dark={artDark} alt="A wooden shelf holding three glass jars." />
+
 
 Many tools look up state for every event: the container of a PID, the
 policy of a cgroup, the metadata of a connection. When that state lives in a
