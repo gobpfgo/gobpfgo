@@ -14,9 +14,7 @@ import { LinkCard } from '@astrojs/starlight/components';
 import Banner from '../../../components/Banner.astro';
 import verifierArt from '../../../assets/banners/verifier.webp';
 
-<Banner src={verifierArt} alt="Modules on a conveyor approaching a steel gauge arch on a dark ground; the nearest module is held inside the arch while calipers close on it, and one module has tipped off the belt into a reject bin.">
-	The arch holds one module until it has been measured: what the kernel cannot prove safe does not continue.
-</Banner>
+<Banner src={verifierArt} alt="Modules on a conveyor approaching a steel gauge arch on a dark ground; the nearest module is held inside the arch while calipers close on it, and one module has tipped off the belt into a reject bin." />
 
 The **verifier** is the part of the kernel that decides whether a program
 may load. It is a static proof engine: it reads the instructions once, at

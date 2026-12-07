@@ -14,9 +14,7 @@ import { LinkCard } from '@astrojs/starlight/components';
 import Banner from '../../../components/Banner.astro';
 import conceptsArt from '../../../assets/banners/fundamentals.webp';
 
-<Banner src={conceptsArt} alt="A long dark machine hall in perspective, pipes with small sensor clamps bolted along them, each clamp joined by a thin pale line that runs down to one collector box on the floor.">
-	Every clamp reports to one collector: eBPF reads what the kernel is already doing, from as many points as the job needs.
-</Banner>
+<Banner src={conceptsArt} alt="A long dark machine hall in perspective, pipes with small sensor clamps bolted along them, each clamp joined by a thin pale line that runs down to one collector box on the floor." />
 
 An eBPF tool is a C program in the kernel and a Go program that loads it. This
 track covers the kernel half in three parts, in the order you need them.

@@ -161,11 +161,6 @@ body {
 	box-shadow: 5px 5px 0 #16110c;
 }
 
-.sl-markdown-content figure.banner figcaption {
-	margin-top: 0.65rem;
-	font-size: var(--sl-text-sm);
-	color: var(--sl-color-gray-2);
-}
 
 .diagram-body svg {
 	display: block;
