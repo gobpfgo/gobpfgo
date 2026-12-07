@@ -10,7 +10,13 @@ head:
       content: "Choosing a Go eBPF API"
 ---
 
+import Banner from '../../../components/Banner.astro';
+import artLight from '../../../assets/banners/choosing-an-api.webp';
+import artDark from '../../../assets/banners/choosing-an-api-dark.webp';
 import { LinkCard } from '@astrojs/starlight/components';
+
+<Banner light={artLight} dark={artDark} alt="Two doors side by side in a stone wall, the left one open and the right one closed." />
+
 
 gobpfgo is built in layers. Each package uses the ones below it and hides
 none of them, so a program can use the layer that fits each job and drop to

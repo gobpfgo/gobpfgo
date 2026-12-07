@@ -10,16 +10,18 @@ head:
       content: "eBPF ring buffer and perf buffer in Go"
 ---
 
+import Banner from '../../../components/Banner.astro';
+import artLight from '../../../assets/banners/buffers.webp';
+import artDark from '../../../assets/banners/buffers-dark.webp';
 import { Code } from 'astro-expressive-code/components';
 import { LinkCard } from '@astrojs/starlight/components';
 import Diagram from '../../../components/Diagram.astro';
 import buffers from '../../../assets/diagrams/buffers.svg?raw';
 import bpfSource from '../../../../../examples/tutorial/step08-buffers/open_events.bpf.c?raw';
 import goSource from '../../../../../examples/tutorial/step08-buffers/main.go?raw';
-import Banner from '../../../components/Banner.astro';
-import buffersArt from '../../../assets/banners/buffers.webp';
 
-<Banner src={buffersArt} alt="A slanted chute feeding glowing capsules into a round steel hopper on a dark ground, with a few capsules spilled on the floor beside it." />
+<Banner light={artLight} dark={artDark} alt="A metal funnel pouring small bolts into a glass jar." />
+
 
 The maps so far hold state that Go reads as a snapshot. Many tools need the
 events themselves, delivered as they happen. This chapter covers the two

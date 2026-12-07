@@ -10,16 +10,18 @@ head:
       content: "CO-RE and BTF in Go"
 ---
 
+import Banner from '../../../components/Banner.astro';
+import artLight from '../../../assets/banners/core-and-btf.webp';
+import artDark from '../../../assets/banners/core-and-btf-dark.webp';
 import { Code } from 'astro-expressive-code/components';
 import { LinkCard } from '@astrojs/starlight/components';
 import Diagram from '../../../components/Diagram.astro';
 import core from '../../../assets/diagrams/core.svg?raw';
 import bpfSource from '../../../../../examples/tutorial/step07-core/open_uid.bpf.c?raw';
 import goSource from '../../../../../examples/tutorial/step07-core/main.go?raw';
-import Banner from '../../../components/Banner.astro';
-import coreArt from '../../../assets/banners/core-and-btf.webp';
 
-<Banner src={coreArt} alt="Two machined blocks side by side on a dark ground, each with a bolt; the bolt on the near block glows where the part lines up with the layout it was built against." />
+<Banner light={artLight} dark={artDark} alt="A rolled blueprint sheet with a drafting compass lying open on it." />
+
 
 {/*
 <!-- anchors-ok: 195896080 | a helper ID in a verifier error, not a commit -->

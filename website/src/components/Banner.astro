@@ -1,18 +1,21 @@
 ---
 // A drawn panel above a page, with no caption: the prose under it carries the
-// point. It is a raster image, so it goes through Astro's Image pipeline, and
-// the panel keeps its own paper in both themes.
+// point. Two files, one drawing: the light one on ivory paper, the dark one
+// the same art with the paper turned to the site's ground, so the panel
+// belongs to the theme instead of sitting on it as a plate.
 import { Image } from 'astro:assets';
 import type { ImageMetadata } from 'astro';
 
 interface Props {
-	src: ImageMetadata;
+	light: ImageMetadata;
+	dark: ImageMetadata;
 	alt: string;
 }
 
-const { src, alt } = Astro.props;
+const { light, dark, alt } = Astro.props;
 ---
 
 <figure class="banner">
-	<Image src={src} alt={alt} width={1600} />
+	<Image class="band-light" src={light} alt={alt} width={1600} />
+	<Image class="band-dark" src={dark} alt="" aria-hidden="true" width={1600} />
 </figure>

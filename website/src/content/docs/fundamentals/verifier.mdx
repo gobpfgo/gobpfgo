@@ -10,11 +10,13 @@ head:
       content: "The BPF verifier"
 ---
 
-import { LinkCard } from '@astrojs/starlight/components';
 import Banner from '../../../components/Banner.astro';
-import verifierArt from '../../../assets/banners/verifier.webp';
+import artLight from '../../../assets/banners/verifier.webp';
+import artDark from '../../../assets/banners/verifier-dark.webp';
+import { LinkCard } from '@astrojs/starlight/components';
 
-<Banner src={verifierArt} alt="Modules on a conveyor approaching a steel gauge arch on a dark ground; the nearest module is held inside the arch while calipers close on it, and one module has tipped off the belt into a reject bin." />
+<Banner light={artLight} dark={artDark} alt="A closed iron gate in a stone arch, with a striped barrier arm lowered across the path." />
+
 
 The **verifier** is the part of the kernel that decides whether a program
 may load. It is a static proof engine: it reads the instructions once, at

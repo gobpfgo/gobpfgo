@@ -10,11 +10,13 @@ head:
       content: "gobpfgo packages"
 ---
 
-import { CardGrid, LinkCard } from '@astrojs/starlight/components';
 import Banner from '../../../components/Banner.astro';
-import partsArt from '../../../assets/banners/packages.webp';
+import artLight from '../../../assets/banners/packages.webp';
+import artDark from '../../../assets/banners/packages-dark.webp';
+import { CardGrid, LinkCard } from '@astrojs/starlight/components';
 
-<Banner src={partsArt} alt="An exploded view of a small machine's parts floating apart on a dark ground, each part edged in pale light." />
+<Banner light={artLight} dark={artDark} alt="An open metal toolbox with a hammer and two wrenches inside." />
+
 
 gobpfgo is five packages. They are layers: `bpf` forwards to `libbpf`,
 `bpf/stream` builds on `bpf`, and `bpf/typed` builds on both and on

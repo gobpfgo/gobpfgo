@@ -10,6 +10,13 @@ head:
       content: "bpf package: the object layer"
 ---
 
+
+import Banner from '../../../components/Banner.astro';
+import artLight from '../../../assets/banners/bpf.webp';
+import artDark from '../../../assets/banners/bpf-dark.webp';
+
+<Banner light={artLight} dark={artDark} alt="A single steel open-end wrench." />
+
 The import path is `github.com/gobpfgo/gobpfgo/bpf`.
 
 `bpf` is the thin object layer over [`libbpf`](/packages/libbpf/). It wraps

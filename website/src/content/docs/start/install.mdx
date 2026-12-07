@@ -10,7 +10,13 @@ head:
       content: "Install gobpfgo"
 ---
 
+import Banner from '../../../components/Banner.astro';
+import artLight from '../../../assets/banners/install.webp';
+import artDark from '../../../assets/banners/install-dark.webp';
 import { LinkCard, Steps } from '@astrojs/starlight/components';
+
+<Banner light={artLight} dark={artDark} alt="A sealed cardboard parcel with a strip of tape across it and a coiled cable resting on top." />
+
 
 An eBPF tool built with gobpfgo has two halves: a BPF program in C, which
 clang compiles into an object file, and a Go program, which loads that object

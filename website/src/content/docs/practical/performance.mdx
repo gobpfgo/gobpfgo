@@ -10,7 +10,13 @@ head:
       content: "eBPF tool performance in Go"
 ---
 
+import Banner from '../../../components/Banner.astro';
+import artLight from '../../../assets/banners/performance.webp';
+import artDark from '../../../assets/banners/performance-dark.webp';
 import { LinkCard } from '@astrojs/starlight/components';
+
+<Banner light={artLight} dark={artDark} alt="A brass pressure gauge with a single needle." />
+
 
 A program pays for its work on the CPU that took the hook, on every event,
 and Go pays again for every record it reads.
