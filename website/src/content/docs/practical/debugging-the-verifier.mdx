@@ -10,7 +10,13 @@ head:
       content: "Debugging the eBPF verifier in Go"
 ---
 
+import Banner from '../../../components/Banner.astro';
+import artLight from '../../../assets/banners/debugging-the-verifier.webp';
+import artDark from '../../../assets/banners/debugging-the-verifier-dark.webp';
 import { LinkCard } from '@astrojs/starlight/components';
+
+<Banner light={artLight} dark={artDark} alt="A large magnifying glass held over a sheet of technical drawing." />
+
 
 A refusal is a failed proof, not a bug report. The kernel prints the
 instruction it could not prove safe and the reason, and the work is to change

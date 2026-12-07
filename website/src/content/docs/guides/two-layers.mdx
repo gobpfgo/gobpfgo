@@ -10,12 +10,18 @@ head:
       content: "The two layers of gobpfgo"
 ---
 
+import Banner from '../../../components/Banner.astro';
+import artLight from '../../../assets/banners/two-layers.webp';
+import artDark from '../../../assets/banners/two-layers-dark.webp';
 import { Code } from 'astro-expressive-code/components';
 import { LinkCard, TabItem, Tabs } from '@astrojs/starlight/components';
 import Diagram from '../../../components/Diagram.astro';
 import layers from '../../../assets/diagrams/layers.svg?raw';
 import layerSource from '../../../../../examples/tutorial/step01/main.go?raw';
 import coreSource from '../../../../../examples/tutorial/step01/core/main.go?raw';
+
+<Banner light={artLight} dark={artDark} alt="Two thick round metal plates stacked with a small gap between them." />
+
 
 gobpfgo has two base packages, and every program can be written with either:
 

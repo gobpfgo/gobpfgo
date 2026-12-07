@@ -10,16 +10,18 @@ head:
       content: "Calling BPF helpers from Go"
 ---
 
+import Banner from '../../../components/Banner.astro';
+import artLight from '../../../assets/banners/helpers.webp';
+import artDark from '../../../assets/banners/helpers-dark.webp';
 import { Code } from 'astro-expressive-code/components';
 import { LinkCard } from '@astrojs/starlight/components';
 import Diagram from '../../../components/Diagram.astro';
 import helpers from '../../../assets/diagrams/helpers.svg?raw';
 import bpfSource from '../../../../../examples/tutorial/step06-helpers/comm_stats.bpf.c?raw';
 import goSource from '../../../../../examples/tutorial/step06-helpers/main.go?raw';
-import Banner from '../../../components/Banner.astro';
-import helpersArt from '../../../assets/banners/helpers.webp';
 
-<Banner src={helpersArt} alt="The riveted hull of a machine on a dark ground, with one small service hatch standing open and a jointed mechanical arm passing a single tool through it." />
+<Banner light={artLight} dark={artDark} alt="A steel keyring holding three different keys." />
+
 
 {/*
 <!-- anchors-ok: encoding/binary | a Go standard library package path, not a citation -->

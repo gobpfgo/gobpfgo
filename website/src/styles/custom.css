@@ -8,14 +8,14 @@
 @import '@fontsource/commit-mono/latin-700.css';
 
 /*
- * gobpfgo theme: Starlight's defaults with a honey amber accent, taken from
- * the chip's pads and the honey jar. Dark is Starlight's default theme; the
- * light values keep link text at AA contrast on white.
+ * gobpfgo theme: Starlight's defaults with a dusty blue accent, the same
+ * family the drawings use. Dark is Starlight's default theme; the light
+ * values keep link text at AA contrast on the paper.
  */
 :root {
-	--sl-color-accent-low: #3d2408;
-	--sl-color-accent: #d97706;
-	--sl-color-accent-high: #fcd34d;
+	--sl-color-accent-low: #252636;
+	--sl-color-accent: #6190db;
+	--sl-color-accent-high: #a1c9d0;
 	/* Open Sans and Commit Mono, self-hosted by @fontsource. */
 	--sl-font: 'Open Sans Variable', var(--sl-font-system);
 	--sl-font-mono: 'Commit Mono', var(--sl-font-system-mono);
@@ -107,9 +107,9 @@ body {
 }
 
 :root[data-theme='light'] {
-	--sl-color-accent-low: #fef3c7;
-	--sl-color-accent: #b45309;
-	--sl-color-accent-high: #78350f;
+	--sl-color-accent-low: #dbe4ee;
+	--sl-color-accent: #2a6093;
+	--sl-color-accent-high: #252636;
 }
 
 /*
@@ -146,8 +146,9 @@ body {
 	border-radius: 12px;
 }
 
-/* Drawn banner panels: a printed plate, paper in both themes. The border and
- * the solid offset shadow are the same ink treatment the diagrams use. */
+/* Drawn banner panels. Two files, one drawing: the ivory plate and the same
+ * scene on the site's night ground. One is shown and the other is not, so the
+ * panel belongs to the theme instead of sitting on it as a pasted square. */
 .sl-markdown-content figure.banner {
 	margin-block: 2rem;
 }
@@ -157,8 +158,18 @@ body {
 	width: 100%;
 	height: auto;
 	border-radius: 12px;
-	border: 2px solid #16110c;
-	box-shadow: 5px 5px 0 #16110c;
+}
+
+.sl-markdown-content figure.banner img.band-dark {
+	display: none;
+}
+
+:root[data-theme='dark'] .sl-markdown-content figure.banner img.band-light {
+	display: none;
+}
+
+:root[data-theme='dark'] .sl-markdown-content figure.banner img.band-dark {
+	display: block;
 }
 
 
@@ -169,17 +180,17 @@ body {
 	height: auto;
 }
 
-/* The comic palette. A cream panel in both themes, like a printed figure,
- * with the vivid spot colors of the banner art. */
+/* The drawing palette. Ivory paper in both themes, like a printed figure,
+ * with the flat dusty colours of the banner art. */
 .dgm {
-	--dgm-paper: #f6edd9;
-	--dgm-ink: #16110c;
-	--dgm-card: #fff9ec;
-	--dgm-yellow: #f5b72c;
-	--dgm-red: #d9332a;
-	--dgm-blue: #2f6db5;
-	--dgm-green: #3e9b4e;
-	--dgm-orange: #e07a25;
+	--dgm-paper: #f6f1e6;
+	--dgm-ink: #171a24;
+	--dgm-card: #fdfaf3;
+	--dgm-yellow: #e2b7b9;
+	--dgm-red: #8d4444;
+	--dgm-blue: #5b89b3;
+	--dgm-green: #419873;
+	--dgm-orange: #cc8084;
 }
 
 .dgm text {

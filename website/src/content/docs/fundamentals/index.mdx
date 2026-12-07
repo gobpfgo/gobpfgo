@@ -10,11 +10,13 @@ head:
       content: "BPF fundamentals in Go"
 ---
 
-import { LinkCard } from '@astrojs/starlight/components';
 import Banner from '../../../components/Banner.astro';
-import conceptsArt from '../../../assets/banners/fundamentals.webp';
+import artLight from '../../../assets/banners/fundamentals.webp';
+import artDark from '../../../assets/banners/fundamentals-dark.webp';
+import { LinkCard } from '@astrojs/starlight/components';
 
-<Banner src={conceptsArt} alt="A long dark machine hall in perspective, pipes with small sensor clamps bolted along them, each clamp joined by a thin pale line that runs down to one collector box on the floor." />
+<Banner light={artLight} dark={artDark} alt="Three thick hardback books stacked, with a brass gear resting on the top cover." />
+
 
 An eBPF tool is a C program in the kernel and a Go program that loads it. This
 track covers the kernel half in three parts, in the order you need them.

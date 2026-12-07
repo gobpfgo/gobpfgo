@@ -10,12 +10,18 @@ head:
       content: "eBPF kprobes in Go"
 ---
 
+import Banner from '../../../components/Banner.astro';
+import artLight from '../../../assets/banners/kprobes.webp';
+import artDark from '../../../assets/banners/kprobes-dark.webp';
 import { Code } from 'astro-expressive-code/components';
 import { LinkCard } from '@astrojs/starlight/components';
 import Diagram from '../../../components/Diagram.astro';
 import kprobeFlow from '../../../assets/diagrams/kprobe-flow.svg?raw';
 import bpfSource from '../../../../../examples/tutorial/step03-kprobe/open_kprobe.bpf.c?raw';
 import goSource from '../../../../../examples/tutorial/step03-kprobe/main.go?raw';
+
+<Banner light={artLight} dark={artDark} alt="A multimeter probe touching a green circuit board." />
+
 
 A tracepoint exists only where a kernel developer put one. A **kprobe**
 attaches to the entry of almost any kernel function, chosen by name at

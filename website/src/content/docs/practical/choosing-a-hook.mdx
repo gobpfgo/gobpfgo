@@ -10,9 +10,15 @@ head:
       content: "Choosing an eBPF hook in Go"
 ---
 
+import Banner from '../../../components/Banner.astro';
+import artLight from '../../../assets/banners/choosing-a-hook.webp';
+import artDark from '../../../assets/banners/choosing-a-hook-dark.webp';
 import { LinkCard } from '@astrojs/starlight/components';
 import Diagram from '../../../components/Diagram.astro';
 import hookChoice from '../../../assets/diagrams/hook-choice.svg?raw';
+
+<Banner light={artLight} dark={artDark} alt="A wooden signpost with three arrow boards pointing different ways." />
+
 
 Pick the hook from the event you need: the hook fixes the context, so the
 choice decides the code. The [hooks chapter](/fundamentals/hooks/) describes

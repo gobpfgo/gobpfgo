@@ -10,10 +10,16 @@ head:
       content: "Your first eBPF program in Go"
 ---
 
+import Banner from '../../../components/Banner.astro';
+import artLight from '../../../assets/banners/first-program.webp';
+import artDark from '../../../assets/banners/first-program-dark.webp';
 import { Code } from 'astro-expressive-code/components';
 import { FileTree, LinkCard, Steps } from '@astrojs/starlight/components';
 import bpfSource from '../../../../../examples/tutorial/step01/open_count.bpf.c?raw';
 import goSource from '../../../../../examples/tutorial/step01/main.go?raw';
+
+<Banner light={artLight} dark={artDark} alt="A desk lamp with a metal shade, its cord plugged into a wall socket and its bulb lit." />
+
 
 {/*
 <!-- anchors-ok: syscalls/sys_enter_openat | a tracepoint name, not a citation -->

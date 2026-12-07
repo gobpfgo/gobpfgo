@@ -10,6 +10,12 @@ head:
       content: "gobpfgo kernel support"
 ---
 
+import Banner from '../../../components/Banner.astro';
+import artLight from '../../../assets/banners/kernel-support.webp';
+import artDark from '../../../assets/banners/kernel-support-dark.webp';
+
+<Banner light={artLight} dark={artDark} alt="A wooden stepladder standing open." />
+
 gobpfgo supports Linux 5.10 and newer, on amd64 and arm64. This page is the
 manual's summary of [Kernel, feature and architecture
 support](https://github.com/gobpfgo/gobpfgo/blob/main/docs/kernel-support.md)
