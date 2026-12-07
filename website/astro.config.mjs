@@ -1,8 +1,8 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
-import markLight from './src/assets/brand/table-light.png';
-import markDark from './src/assets/brand/table-dark.png';
+import markLight from './src/assets/brand/araucaria-light.png';
+import markDark from './src/assets/brand/araucaria-dark.png';
 
 // https://astro.build/config
 export default defineConfig({
