@@ -11,13 +11,12 @@ head:
 ---
 
 import Banner from '../../../components/Banner.astro';
-import artLight from '../../../assets/banners/lifecycle.avif';
-import artDark from '../../../assets/banners/lifecycle-dark.avif';
+import art from '../../../assets/banners/lifecycle.avif';
 import Diagram from '../../../components/Diagram.astro';
 import { LinkCard } from '@astrojs/starlight/components';
 import lifecycleComic from '../../../assets/diagrams/lifecycle-comic.svg?raw';
 
-<Banner light={artLight} dark={artDark} alt="A screw-in light bulb half turned into its metal socket." />
+<Banner src={art} alt="A screw-in light bulb half turned into its metal socket." />
 
 
 An eBPF object becomes a running program in three separate steps, and each

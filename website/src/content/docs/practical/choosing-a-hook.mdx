@@ -11,13 +11,12 @@ head:
 ---
 
 import Banner from '../../../components/Banner.astro';
-import artLight from '../../../assets/banners/choosing-a-hook.avif';
-import artDark from '../../../assets/banners/choosing-a-hook-dark.avif';
+import art from '../../../assets/banners/choosing-a-hook.avif';
 import { LinkCard } from '@astrojs/starlight/components';
 import Diagram from '../../../components/Diagram.astro';
 import hookChoice from '../../../assets/diagrams/hook-choice.svg?raw';
 
-<Banner light={artLight} dark={artDark} alt="A wooden signpost with three arrow boards pointing different ways." />
+<Banner src={art} alt="Three different clamps standing apart on a bench: a C-clamp, a spring clip and a vice grip with a chain." />
 
 
 Pick the hook from the event you need: the hook fixes the context, so the

@@ -12,10 +12,9 @@ head:
 
 
 import Banner from '../../../components/Banner.astro';
-import artLight from '../../../assets/banners/libbpf.avif';
-import artDark from '../../../assets/banners/libbpf-dark.avif';
+import art from '../../../assets/banners/libbpf.avif';
 
-<Banner light={artLight} dark={artDark} alt="A thick closed hardback book with a cloth ribbon bookmark." />
+<Banner src={art} alt="A thick closed hardback book with a cloth ribbon bookmark." />
 
 The import path is `github.com/gobpfgo/gobpfgo/libbpf`.
 

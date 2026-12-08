@@ -11,11 +11,10 @@ head:
 ---
 
 import Banner from '../../../components/Banner.astro';
-import artLight from '../../../assets/banners/fundamentals.avif';
-import artDark from '../../../assets/banners/fundamentals-dark.avif';
+import art from '../../../assets/banners/fundamentals.avif';
 import { LinkCard } from '@astrojs/starlight/components';
 
-<Banner light={artLight} dark={artDark} alt="Three thick hardback books stacked, with a brass gear resting on the top cover." />
+<Banner src={art} alt="A gearbox opened on one side on a stand, its gears meshing inside." />
 
 
 An eBPF tool is a C program in the kernel and a Go program that loads it. This

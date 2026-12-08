@@ -11,8 +11,7 @@ head:
 ---
 
 import Banner from '../../../components/Banner.astro';
-import artLight from '../../../assets/banners/buffers.avif';
-import artDark from '../../../assets/banners/buffers-dark.avif';
+import art from '../../../assets/banners/buffers.avif';
 import { Code } from 'astro-expressive-code/components';
 import { LinkCard } from '@astrojs/starlight/components';
 import Diagram from '../../../components/Diagram.astro';
@@ -20,7 +19,7 @@ import buffers from '../../../assets/diagrams/buffers.svg?raw';
 import bpfSource from '../../../../../examples/tutorial/step08-buffers/open_events.bpf.c?raw';
 import goSource from '../../../../../examples/tutorial/step08-buffers/main.go?raw';
 
-<Banner light={artLight} dark={artDark} alt="A metal funnel pouring small bolts into a glass jar." />
+<Banner src={art} alt="A glass tank with a pipe pouring in at the top and a tap draining at the bottom, the level held halfway." />
 
 
 The maps so far hold state that Go reads as a snapshot. Many tools need the

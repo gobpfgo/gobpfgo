@@ -11,11 +11,10 @@ head:
 ---
 
 import Banner from '../../../components/Banner.astro';
-import artLight from '../../../assets/banners/debugging-the-verifier.avif';
-import artDark from '../../../assets/banners/debugging-the-verifier-dark.avif';
+import art from '../../../assets/banners/debugging-the-verifier.avif';
 import { LinkCard } from '@astrojs/starlight/components';
 
-<Banner light={artLight} dark={artDark} alt="A large magnifying glass held over a sheet of technical drawing." />
+<Banner src={art} alt="A large magnifying glass held over a sheet of technical drawing." />
 
 
 A refusal is a failed proof, not a bug report. The kernel prints the

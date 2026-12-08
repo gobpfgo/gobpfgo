@@ -3,10 +3,10 @@
   <desc id="life-desc">Six steps: open with bpf.OpenFile, load with Object.Load, attach with Program.AttachTracepoint, handle events and read results with Map.Lookup, detach with Link.Destroy, and close with Object.Close. The program is attached and runs on every event between attach and detach.</desc>
   <defs>
     <marker id="life-arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#16110c"/>
+      <path d="M 0 0 L 10 5 L 0 10 z" class="arrowhead"/>
     </marker>
     <pattern id="life-dots" width="6" height="6" patternUnits="userSpaceOnUse">
-      <circle cx="1.5" cy="1.5" r="1.1" fill="#16110c" opacity="0.18"/>
+      <circle cx="1.5" cy="1.5" r="1.1" fill="currentColor" opacity="0.18"/>
     </pattern>
   </defs>
 

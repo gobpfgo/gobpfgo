@@ -11,11 +11,10 @@ head:
 ---
 
 import Banner from '../../../components/Banner.astro';
-import artLight from '../../../assets/banners/performance.avif';
-import artDark from '../../../assets/banners/performance-dark.avif';
+import art from '../../../assets/banners/performance.avif';
 import { LinkCard } from '@astrojs/starlight/components';
 
-<Banner light={artLight} dark={artDark} alt="A brass pressure gauge with a single needle." />
+<Banner src={art} alt="A round speedometer with its needle past the last mark, deep in the red." />
 
 
 A program pays for its work on the CPU that took the hook, on every event,

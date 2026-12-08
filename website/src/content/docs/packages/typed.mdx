@@ -11,14 +11,13 @@ head:
 ---
 
 import Banner from '../../../components/Banner.astro';
-import artLight from '../../../assets/banners/typed.avif';
-import artDark from '../../../assets/banners/typed-dark.avif';
+import art from '../../../assets/banners/typed.avif';
 import { Code } from 'astro-expressive-code/components';
 import { FileTree, LinkCard, Steps } from '@astrojs/starlight/components';
 import bpfSource from '../../../../../examples/tutorial/step10-typed/open_typed.bpf.c?raw';
 import goSource from '../../../../../examples/tutorial/step10-typed/main.go?raw';
 
-<Banner light={artLight} dark={artDark} alt="A leather luggage tag tied to the handle of a metal case." />
+<Banner src={art} alt="A leather luggage tag tied to the handle of a metal case." />
 
 
 Every chapter so far encoded keys and values by hand: a `[]byte` of the
