@@ -1,7 +1,6 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
-import markDark from './src/assets/brand/gobpfgo-dark.png';
 
 // https://astro.build/config
 export default defineConfig({
@@ -41,11 +40,14 @@ export default defineConfig({
 				{ tag: 'meta', attrs: { property: 'og:image', content: 'https://gobpfgo.com/og.png' } },
 				{ tag: 'meta', attrs: { property: 'og:image:width', content: '1200' } },
 				{ tag: 'meta', attrs: { property: 'og:image:height', content: '630' } },
+				{ tag: 'link', attrs: { rel: 'apple-touch-icon', href: '/favicon.png' } },
 			],
 			title: 'gobpfgo',
 			description:
 				'A manual for writing eBPF tools in Go with gobpfgo, a pure-Go port of libbpf that loads, attaches and manages programs compiled from C.',
-			logo: { src: markDark, alt: 'gobpfgo' },
+			// One identity: the name in the code face in the header, and the
+			// drawn mark wherever there is room for a drawing, on the splash
+			// and in the social card.
 			favicon: '/favicon.png',
 			customCss: ['./src/styles/custom.css'],
 			// One theme, Tokyo Night night: the provider pins the attribute and
