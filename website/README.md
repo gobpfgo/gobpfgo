@@ -37,7 +37,7 @@ build the BPF objects, which need clang, the libbpf headers and bpftool.
 ## Layout
 
 ```text
-astro.config.mjs          site, base, logo, sidebar, redirects
+astro.config.mjs          site, base, sidebar, redirects, Shiki theme
 src/content/docs/         the pages; the path is the URL
   index.mdx               landing page
   start/                  Getting started: install, first program, how to write one
@@ -45,11 +45,16 @@ src/content/docs/         the pages; the path is the URL
   guides/                 API guides: the Go packages, index.mdx first
   reference/              Reference pages, the comparison with other libraries last
 src/content/i18n/en.json  Starlight UI string overrides (none yet)
-src/assets/brand/         the logo mark in both themes
+src/assets/brand/         the logo mark
+src/assets/banners/       the drawn banner panels, one per page
 src/assets/diagrams/      hand-written SVG diagrams
-src/components/Figure.astro  a diagram with a caption
+src/components/Banner.astro  a drawn panel above a page
+src/components/Diagram.astro  an inlined diagram figure
+src/components/Figure.astro   a diagram from a file, with a caption
+src/components/ThemeProvider.astro  pins the one theme before first paint
+src/components/ThemeSelect.astro    empty; the site has no theme picker
 src/pages/404.astro       the 404 page
-src/styles/custom.css     amber accent and figure styles
+src/styles/custom.css     the Tokyo Night theme, the diagram palette and the type
 scripts/check-links.py    the internal link checker, npm run check
 ../examples/              the tested code the pages embed
 ```
@@ -136,11 +141,16 @@ the sidebar entry stay.
 - Use `viewBox="0 0 720 H"` with `width="720"`, so the diagram renders 1:1 in
   the content column; `role="img"`, and `<title>` and `<desc>` with ids
   prefixed by the file name, as are marker ids.
-- Style: a light card (`#f8fafc`, border `#e2e8f0`, `rx="16"`), dark text
-  (`#0f172a`, secondary `#334155`), the system sans-serif stack at 12 to
-  15 px, code names in the monospace stack in `#92400e`, rounded boxes, amber
-  (`#d97706`) strokes and arrow markers, and `#fef3c7` for highlighted boxes.
-  The card stays light in the dark theme.
+- Style comes from the `.dgm` block in `src/styles/custom.css`, one set of
+  variables for all twelve figures: the card is the night chrome `#16161e`
+  with `#545c7e` edges, the ink is `#c0caf5`, and the flats are the Tokyo
+  Night accents, `#7aa2f7`, `#7dcfff`, `#9ece6a`, `#e0af68`, `#ff9e64`,
+  `#f7768e` and `#bb9af7`. A figure carries no `<style>` block of its own, so
+  the whole set repaints from that one block. The highlighted band is the
+  tinted `#3d59a1` rather than a bright accent, because the labels sit on it
+  and their fill is the light ink.
+- Text inside a figure is `class`-based, not styled inline: `class="t"` for a
+  title, `class="d"` for body, `class="m"` for a mono name.
 - Render a diagram with the `Figure` component and a caption:
 
   ```mdx
@@ -155,6 +165,23 @@ the sidebar entry stay.
 - The prose around a figure repeats every fact the figure carries.
 - Check a diagram at its real size before committing:
   `rsvg-convert -w 720 file.svg -o /tmp/file.png`.
+
+### Banners
+
+- Every page opens with one drawn panel, `src/assets/banners/<slug>.avif`, at
+  1600×900, AVIF with alpha, 58 to 228 KiB. The page imports it and renders it
+  through `Banner.astro`, which takes one `src` and one `alt`; there is no
+  caption.
+- The drawing sits on the page ground with no plate behind it, because it was
+  generated on a flat green key and cut out in OKLab. The panels carry a thin
+  pale outline around the silhouette, which is what lets a near-black contour
+  read on the night ground.
+- Colour in a panel is the material's own; the site's tones are used only for
+  what a picture has to invent. The style, the prompt, the pipeline and the
+  rejection list are in [`.ai/docs/BANNERS.md`](../.ai/docs/BANNERS.md), and
+  the standalone guide and the raw generations are in `.ai/art/`.
+- A new panel is one page's worth of work, not a batch: generate on the green
+  key, cut it, look at it composited on `#1a1b26`, then install it.
 
 ### Tone
 
