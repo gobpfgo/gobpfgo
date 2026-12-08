@@ -2,3 +2,7 @@
 /coverage.out
 *.test
 /third_party/
+
+# Agent tree: project rules, progress and the artifacts behind the artwork.
+# Ignored in every clone; the `.ai` directory keeps its own history.
+/.ai/
