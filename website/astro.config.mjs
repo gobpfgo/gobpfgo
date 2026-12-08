@@ -1,7 +1,6 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
-import markLight from './src/assets/brand/gobpfgo-light.png';
 import markDark from './src/assets/brand/gobpfgo-dark.png';
 
 // https://astro.build/config
@@ -46,9 +45,25 @@ export default defineConfig({
 			title: 'gobpfgo',
 			description:
 				'A manual for writing eBPF tools in Go with gobpfgo, a pure-Go port of libbpf that loads, attaches and manages programs compiled from C.',
-			logo: { light: markLight, dark: markDark },
+			logo: { src: markDark, alt: 'gobpfgo' },
 			favicon: '/favicon.png',
 			customCss: ['./src/styles/custom.css'],
+			// One theme, Tokyo Night night: the provider pins the attribute and
+			// the picker renders nothing.
+			components: {
+				ThemeProvider: './src/components/ThemeProvider.astro',
+				ThemeSelect: './src/components/ThemeSelect.astro',
+			},
+			// Code blocks use the same scheme by name, so the syntax colours are
+			// Tokyo Night's own and not a remap of Starlight's default theme.
+			expressiveCode: {
+				themes: ['tokyo-night'],
+				styleOverrides: {
+					borderRadius: '12px',
+					borderColor: '#292e42',
+					codeBackground: '#16161e',
+				},
+			},
 			// src/pages/404.astro replaces Starlight's default 404 page.
 			disable404Route: true,
 			social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/gobpfgo/gobpfgo' }],

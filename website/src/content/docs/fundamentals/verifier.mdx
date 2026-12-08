@@ -11,11 +11,10 @@ head:
 ---
 
 import Banner from '../../../components/Banner.astro';
-import artLight from '../../../assets/banners/verifier.avif';
-import artDark from '../../../assets/banners/verifier-dark.avif';
+import art from '../../../assets/banners/verifier.avif';
 import { LinkCard } from '@astrojs/starlight/components';
 
-<Banner light={artLight} dark={artDark} alt="A closed iron gate in a stone arch, with a striped barrier arm lowered across the path." />
+<Banner src={art} alt="A coin sorter examining round coins and dropping them into trays coloured by kind." />
 
 
 The **verifier** is the part of the kernel that decides whether a program

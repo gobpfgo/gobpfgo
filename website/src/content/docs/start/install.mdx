@@ -11,11 +11,10 @@ head:
 ---
 
 import Banner from '../../../components/Banner.astro';
-import artLight from '../../../assets/banners/install.avif';
-import artDark from '../../../assets/banners/install-dark.avif';
+import art from '../../../assets/banners/install.avif';
 import { LinkCard, Steps } from '@astrojs/starlight/components';
 
-<Banner light={artLight} dark={artDark} alt="A sealed cardboard parcel with a strip of tape across it and a coiled cable resting on top." />
+<Banner src={art} alt="A flat game cartridge pushed halfway into the slot of a small console with one lit button." />
 
 
 An eBPF tool built with gobpfgo has two halves: a BPF program in C, which

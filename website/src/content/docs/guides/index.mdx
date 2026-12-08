@@ -11,11 +11,10 @@ head:
 ---
 
 import Banner from '../../../components/Banner.astro';
-import artLight from '../../../assets/banners/guides.avif';
-import artDark from '../../../assets/banners/guides-dark.avif';
+import art from '../../../assets/banners/guides.avif';
 import { LinkCard } from '@astrojs/starlight/components';
 
-<Banner light={artLight} dark={artDark} alt="A brass navigation compass." />
+<Banner src={art} alt="A brass navigation compass." />
 
 Every package has a page of its own under [Packages](/packages/), with its
 import path, a complete program and the calls it adds. Start there if you

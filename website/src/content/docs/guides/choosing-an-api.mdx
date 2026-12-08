@@ -11,11 +11,10 @@ head:
 ---
 
 import Banner from '../../../components/Banner.astro';
-import artLight from '../../../assets/banners/choosing-an-api.avif';
-import artDark from '../../../assets/banners/choosing-an-api-dark.avif';
+import art from '../../../assets/banners/choosing-an-api.avif';
 import { LinkCard } from '@astrojs/starlight/components';
 
-<Banner light={artLight} dark={artDark} alt="Two doors side by side in a stone wall, the left one open and the right one closed." />
+<Banner src={art} alt="Two doors side by side in a stone wall, the left one open and the right one closed." />
 
 
 gobpfgo is built in layers. Each package uses the ones below it and hides

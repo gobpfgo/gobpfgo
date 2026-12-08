@@ -11,8 +11,7 @@ head:
 ---
 
 import Banner from '../../../components/Banner.astro';
-import artLight from '../../../assets/banners/core-and-btf.avif';
-import artDark from '../../../assets/banners/core-and-btf-dark.avif';
+import art from '../../../assets/banners/core-and-btf.avif';
 import { Code } from 'astro-expressive-code/components';
 import { LinkCard } from '@astrojs/starlight/components';
 import Diagram from '../../../components/Diagram.astro';
@@ -20,7 +19,7 @@ import core from '../../../assets/diagrams/core.svg?raw';
 import bpfSource from '../../../../../examples/tutorial/step07-core/open_uid.bpf.c?raw';
 import goSource from '../../../../../examples/tutorial/step07-core/main.go?raw';
 
-<Banner light={artLight} dark={artDark} alt="A rolled blueprint sheet with a drafting compass lying open on it." />
+<Banner src={art} alt="A self-adjusting wrench clamped on a hexagonal bolt of an unusual size." />
 
 
 {/*

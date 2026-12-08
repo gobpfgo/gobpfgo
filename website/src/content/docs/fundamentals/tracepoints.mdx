@@ -11,8 +11,7 @@ head:
 ---
 
 import Banner from '../../../components/Banner.astro';
-import artLight from '../../../assets/banners/tracepoints.avif';
-import artDark from '../../../assets/banners/tracepoints-dark.avif';
+import art from '../../../assets/banners/tracepoints.avif';
 import { Code } from 'astro-expressive-code/components';
 import { LinkCard } from '@astrojs/starlight/components';
 import Diagram from '../../../components/Diagram.astro';
@@ -20,7 +19,7 @@ import tracepointRecord from '../../../assets/diagrams/tracepoint-record.svg?raw
 import bpfSource from '../../../../../examples/tutorial/step02-tracepoint/open_names.bpf.c?raw';
 import goSource from '../../../../../examples/tutorial/step02-tracepoint/main.go?raw';
 
-<Banner light={artLight} dark={artDark} alt="A metal turnstile with three arms on a central post." />
+<Banner src={art} alt="A steel rail with evenly spaced bolt holes, one bracket bolted into one hole with a lamp hanging from it." />
 
 
 {/*

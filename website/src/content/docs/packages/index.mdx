@@ -11,11 +11,10 @@ head:
 ---
 
 import Banner from '../../../components/Banner.astro';
-import artLight from '../../../assets/banners/packages.avif';
-import artDark from '../../../assets/banners/packages-dark.avif';
+import art from '../../../assets/banners/packages.avif';
 import { CardGrid, LinkCard } from '@astrojs/starlight/components';
 
-<Banner light={artLight} dark={artDark} alt="An open metal toolbox with a hammer and two wrenches inside." />
+<Banner src={art} alt="An open metal toolbox with a hammer and two wrenches inside." />
 
 
 gobpfgo is five packages. They are layers: `bpf` forwards to `libbpf`,
