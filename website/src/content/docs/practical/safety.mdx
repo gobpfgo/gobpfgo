@@ -11,11 +11,10 @@ head:
 ---
 
 import Banner from '../../../components/Banner.astro';
-import artLight from '../../../assets/banners/safety.avif';
-import artDark from '../../../assets/banners/safety-dark.avif';
+import art from '../../../assets/banners/safety.avif';
 import { LinkCard } from '@astrojs/starlight/components';
 
-<Banner light={artLight} dark={artDark} alt="A brass padlock on a chain wrapped around a stone gate post." />
+<Banner src={art} alt="A brass padlock on a chain wrapped around a stone gate post." />
 
 
 A BPF tool holds privilege over the machine, so give it the smallest

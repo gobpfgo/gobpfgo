@@ -1,7 +1,7 @@
 <svg class="dgm" style="--dgm-marker:url(#kpf-arrow)" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 440" width="720" height="440" role="img" aria-labelledby="kpflow-title kpflow-desc">
   <title id="kpflow-title">A kprobe and a kretprobe on do_sys_openat2</title>
   <desc id="kpflow-desc">An openat system call enters the kernel function do_sys_openat2. At its entry the kprobe fires: the kernel saves the CPU registers in a struct pt_regs and runs kprobe_openat2 with ctx pointing at it. The second argument, filename, is in rsi on x86-64 and x1 on arm64; PT_REGS_PARM2(ctx) reads it, and the program counts the name in the counts hash map. When the function returns, the kretprobe fires: the return value is in rax or x0, PT_REGS_RC(ctx) reads it, and kretprobe_openat2 counts a negative value in the failures array map.</desc>
-  <defs><pattern id="kpf-dots" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="1.6" cy="1.6" r="1" fill="#16110c" opacity="0.14"/></pattern>
+  <defs><pattern id="kpf-dots" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="1.6" cy="1.6" r="1" fill="currentColor" opacity="0.14"/></pattern>
     <marker id="kpflow-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" class="arrowhead"/>
     </marker>
   </defs>

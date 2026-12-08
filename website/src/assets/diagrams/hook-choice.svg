@@ -1,7 +1,7 @@
 <svg class="dgm" style="--dgm-marker:url(#hch-arrow)" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 470" width="720" height="470" role="img" aria-labelledby="hookch-title hookch-desc">
   <title id="hookch-title">Choosing a hook from the event you need</title>
   <desc id="hookch-desc">Start from the event. For a system call or a function: a tracepoint when one covers the event, else fentry and fexit when the kernel has BTF, else kprobes, and uprobes for a function in a user program. For a packet or socket data: XDP in the driver before the network stack, tc and tcx with the socket buffer as a packet enters or leaves a device, netfilter at the netfilter hooks, sockmap for data on sockets held in a map. For a security decision: LSM, which can refuse with an errno. For the processes in a cgroup: cgroup programs on their sockets, sysctl and devices. For a kernel subsystem: struct_ops, which implements a kernel operations table. fentry and fexit, LSM and struct_ops need kernel BTF.</desc>
-  <defs><pattern id="hch-dots" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="1.6" cy="1.6" r="1" fill="#16110c" opacity="0.14"/></pattern>
+  <defs><pattern id="hch-dots" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="1.6" cy="1.6" r="1" fill="currentColor" opacity="0.14"/></pattern>
     <marker id="hookch-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" class="arrowhead"/>
     </marker>
   </defs>

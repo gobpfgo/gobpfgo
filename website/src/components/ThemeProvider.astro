@@ -1,0 +1,8 @@
+{/* This is intentionally inlined to avoid FOUC. The site carries one theme,
+    Tokyo Night night, so the attribute is pinned instead of read from the
+    system or from storage: a visitor whose machine prefers light, and a
+    visitor who switched the old site to light, both get the same page. The
+    theme picker is removed in ThemeSelect.astro. */}
+<script is:inline>
+	document.documentElement.dataset.theme = 'dark';
+</script>

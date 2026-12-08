@@ -1,7 +1,7 @@
 <svg class="dgm" style="--dgm-marker:url(#tpr-arrow)" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 420" width="720" height="420" role="img" aria-labelledby="tprec-title tprec-desc">
   <title id="tprec-title">The sys_enter_openat tracepoint record and how the program reads the file name</title>
   <desc id="tprec-desc">The program's ctx points at offset 0 of the record. The record holds the 8-byte common header, the 4-byte system call number and 4 bytes of padding at offset 8, then the four openat arguments in 8-byte slots: dfd at 16, filename at 24, flags at 32 and mode at 40. filename points into the calling process's memory, at a string such as /etc/hostname. bpf_probe_read_user_str copies at most 32 bytes of it into char name[32] on the BPF stack, which is the key of the counts hash map.</desc>
-  <defs><pattern id="tpr-dots" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="1.6" cy="1.6" r="1" fill="#16110c" opacity="0.14"/></pattern>
+  <defs><pattern id="tpr-dots" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="1.6" cy="1.6" r="1" fill="currentColor" opacity="0.14"/></pattern>
     <marker id="tprec-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" class="arrowhead"/>
     </marker>
   </defs>

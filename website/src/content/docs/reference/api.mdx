@@ -11,11 +11,10 @@ head:
 ---
 
 import Banner from '../../../components/Banner.astro';
-import artLight from '../../../assets/banners/api.avif';
-import artDark from '../../../assets/banners/api-dark.avif';
+import art from '../../../assets/banners/api.avif';
 import { CardGrid, LinkCard } from '@astrojs/starlight/components';
 
-<Banner light={artLight} dark={artDark} alt="A wooden card index box with one card standing up." />
+<Banner src={art} alt="A wooden card index box with one card standing up." />
 
 
 gobpfgo has two packages. This page lists, for each job a tool does, the call

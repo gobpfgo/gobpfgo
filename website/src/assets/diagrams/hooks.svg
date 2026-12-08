@@ -1,7 +1,7 @@
 <svg class="dgm" style="--dgm-marker:url(#hook-arrow)" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 440" width="720" height="440" role="img" aria-labelledby="hooks-title hooks-desc">
   <title id="hooks-title">Kinds of eBPF hooks and what fires them</title>
   <desc id="hooks-desc">Static hooks: tracepoints, fentry and fexit, LSM and struct_ops. Dynamic hooks: kprobes and uprobes. Networking hooks: XDP, tc and tcx, netfilter, cgroup and sockmap. Each item says which event runs the program.</desc>
-  <defs><pattern id="hook-dots" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="1.6" cy="1.6" r="1" fill="#16110c" opacity="0.14"/></pattern>
+  <defs><pattern id="hook-dots" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="1.6" cy="1.6" r="1" fill="currentColor" opacity="0.14"/></pattern>
   </defs>
 
   <rect class="bg" x="0.5" y="0.5" width="719" height="439" rx="16"/>
