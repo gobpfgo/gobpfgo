@@ -10,7 +10,12 @@ head:
       content: "eBPF tool performance in Go"
 ---
 
+import Banner from '../../../components/Banner.astro';
+import art from '../../../assets/banners/performance.avif';
 import { LinkCard } from '@astrojs/starlight/components';
+
+<Banner src={art} alt="A round speedometer with its needle past the last mark, deep in the red." />
+
 
 A program pays for its work on the CPU that took the hook, on every event,
 and Go pays again for every record it reads.

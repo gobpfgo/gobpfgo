@@ -10,7 +10,12 @@ head:
       content: "gobpfgo API reference"
 ---
 
+import Banner from '../../../components/Banner.astro';
+import art from '../../../assets/banners/api.avif';
 import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+<Banner src={art} alt="A bookshelf of identical thick volumes, one pulled halfway out." />
+
 
 gobpfgo has two packages. This page lists, for each job a tool does, the call
 in each package, and then the parts every call shares: the error type, the

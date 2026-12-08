@@ -10,12 +10,17 @@ head:
       content: "CO-RE and BTF in Go"
 ---
 
+import Banner from '../../../components/Banner.astro';
+import art from '../../../assets/banners/core-and-btf.avif';
 import { Code } from 'astro-expressive-code/components';
 import { LinkCard } from '@astrojs/starlight/components';
 import Diagram from '../../../components/Diagram.astro';
 import core from '../../../assets/diagrams/core.svg?raw';
 import bpfSource from '../../../../../examples/tutorial/step07-core/open_uid.bpf.c?raw';
 import goSource from '../../../../../examples/tutorial/step07-core/main.go?raw';
+
+<Banner src={art} alt="A socket wrench with five sockets of different sizes fanned out around its head." />
+
 
 {/*
 <!-- anchors-ok: 195896080 | a helper ID in a verifier error, not a commit -->

@@ -10,7 +10,12 @@ head:
       content: "Running an eBPF tool safely"
 ---
 
+import Banner from '../../../components/Banner.astro';
+import art from '../../../assets/banners/safety.avif';
 import { LinkCard } from '@astrojs/starlight/components';
+
+<Banner src={art} alt="A brass padlock on a chain wrapped around a stone gate post." />
+
 
 A BPF tool holds privilege over the machine, so give it the smallest
 capability set that works and leave nothing behind when it exits.

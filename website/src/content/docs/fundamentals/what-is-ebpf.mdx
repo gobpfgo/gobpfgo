@@ -10,9 +10,14 @@ head:
       content: "What is eBPF"
 ---
 
+import Banner from '../../../components/Banner.astro';
+import art from '../../../assets/banners/what-is-ebpf.avif';
 import Diagram from '../../../components/Diagram.astro';
 import { LinkCard } from '@astrojs/starlight/components';
 import architecture from '../../../assets/diagrams/architecture.svg?raw';
+
+<Banner src={art} alt="A sealed steel box seen as an X-ray plate, the gears inside it glowing through the metal." />
+
 
 eBPF runs small programs inside the Linux kernel, at points you choose,
 without changing the kernel source or loading a module. The kernel

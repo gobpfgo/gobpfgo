@@ -10,6 +10,12 @@ head:
       content: "gobpfgo vs libbpf"
 ---
 
+
+import Banner from '../../../components/Banner.astro';
+import art from '../../../assets/banners/differences.avif';
+
+<Banner src={art} alt="Two identical pumps side by side, one with its outlet elbow replaced by a straight pipe." />
+
 gobpfgo follows libbpf 1.9 development at the pinned
 [`4f05fb0`](https://github.com/libbpf/libbpf/commit/4f05fb027a08a8a66d03916cf6a68a91e2c720ea)
 commit, with the same names, load steps, CO-RE relocations and errnos. This

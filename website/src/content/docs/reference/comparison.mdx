@@ -14,6 +14,11 @@ head:
 <!-- anchors-ok: LGPL-2 cmd/bpf2go | a license identifier and a module path, not citations -->
 */}
 
+import Banner from '../../../components/Banner.astro';
+import art from '../../../assets/banners/comparison.avif';
+
+<Banner src={art} alt="Three lenses of different sizes standing in a row on a bench." />
+
 Three Go libraries load and attach eBPF programs. They are not three
 implementations of one thing: two are libraries of their own design, and one
 is a port of libbpf's API. The facts below about the other two come from their

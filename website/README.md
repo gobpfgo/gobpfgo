@@ -45,7 +45,7 @@ src/content/docs/         the pages; the path is the URL
   guides/                 API guides: the Go packages, index.mdx first
   reference/              Reference pages, the comparison with other libraries last
 src/content/i18n/en.json  Starlight UI string overrides (none yet)
-src/assets/chip.png       logo and hero image
+src/assets/brand/         the logo mark in both themes
 src/assets/diagrams/      hand-written SVG diagrams
 src/components/Figure.astro  a diagram with a caption
 src/pages/404.astro       the 404 page

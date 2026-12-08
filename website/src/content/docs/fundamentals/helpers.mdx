@@ -10,12 +10,17 @@ head:
       content: "Calling BPF helpers from Go"
 ---
 
+import Banner from '../../../components/Banner.astro';
+import art from '../../../assets/banners/helpers.avif';
 import { Code } from 'astro-expressive-code/components';
 import { LinkCard } from '@astrojs/starlight/components';
 import Diagram from '../../../components/Diagram.astro';
 import helpers from '../../../assets/diagrams/helpers.svg?raw';
 import bpfSource from '../../../../../examples/tutorial/step06-helpers/comm_stats.bpf.c?raw';
 import goSource from '../../../../../examples/tutorial/step06-helpers/main.go?raw';
+
+<Banner src={art} alt="A hotel reception call bell on a counter, its plunger just released and the bell lit." />
+
 
 {/*
 <!-- anchors-ok: encoding/binary | a Go standard library package path, not a citation -->

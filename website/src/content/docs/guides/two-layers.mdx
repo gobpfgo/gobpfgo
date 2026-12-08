@@ -10,12 +10,17 @@ head:
       content: "The two layers of gobpfgo"
 ---
 
+import Banner from '../../../components/Banner.astro';
+import art from '../../../assets/banners/two-layers.avif';
 import { Code } from 'astro-expressive-code/components';
 import { LinkCard, TabItem, Tabs } from '@astrojs/starlight/components';
 import Diagram from '../../../components/Diagram.astro';
 import layers from '../../../assets/diagrams/layers.svg?raw';
 import layerSource from '../../../../../examples/tutorial/step01/main.go?raw';
 import coreSource from '../../../../../examples/tutorial/step01/core/main.go?raw';
+
+<Banner src={art} alt="A vacuum flask cut in half, showing its inner and outer walls." />
+
 
 gobpfgo has two base packages, and every program can be written with either:
 

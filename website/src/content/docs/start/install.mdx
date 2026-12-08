@@ -10,7 +10,12 @@ head:
       content: "Install gobpfgo"
 ---
 
+import Banner from '../../../components/Banner.astro';
+import art from '../../../assets/banners/install.avif';
 import { LinkCard, Steps } from '@astrojs/starlight/components';
+
+<Banner src={art} alt="A steel clamp bolted onto a horizontal rail, the bolt half turned." />
+
 
 An eBPF tool built with gobpfgo has two halves: a BPF program in C, which
 clang compiles into an object file, and a Go program, which loads that object

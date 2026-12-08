@@ -10,9 +10,14 @@ head:
       content: "Objects and lifetime"
 ---
 
+import Banner from '../../../components/Banner.astro';
+import art from '../../../assets/banners/lifecycle.avif';
 import Diagram from '../../../components/Diagram.astro';
 import { LinkCard } from '@astrojs/starlight/components';
 import lifecycleComic from '../../../assets/diagrams/lifecycle-comic.svg?raw';
+
+<Banner src={art} alt="A screw-in light bulb half turned into its metal socket." />
+
 
 An eBPF object becomes a running program in three separate steps, and each
 one creates kernel state with its own lifetime. Opening reads a file and makes

@@ -8,14 +8,60 @@
 @import '@fontsource/commit-mono/latin-700.css';
 
 /*
- * gobpfgo theme: Starlight's defaults with a honey amber accent, taken from
- * the chip's pads and the honey jar. Dark is Starlight's default theme; the
- * light values keep link text at AA contrast on white.
+ * gobpfgo theme: Tokyo Night, the "night" variant of the scheme the operator
+ * runs in his editor. The palette is that scheme's own values, not an
+ * approximation, and the site is dark only: ThemeProvider pins
+ * data-theme="dark" and the theme picker is gone.
+ *
+ * The light selector carries the same values on purpose. A stored
+ * preference, a crawler or a browser set to light must not repaint the page,
+ * and repeating the block is cheaper than a visitor seeing the wrong theme
+ * once. Text tokens are Starlight's scale: white and gray-1 head, gray-2 is
+ * body, gray-4 is muted, gray-5 and up are surfaces.
  */
-:root {
-	--sl-color-accent-low: #3d2408;
-	--sl-color-accent: #d97706;
-	--sl-color-accent-high: #fcd34d;
+:root,
+:root[data-theme='light'] {
+	color-scheme: dark;
+
+	--sl-color-white: #c0caf5;
+	--sl-color-gray-1: #c0caf5;
+	--sl-color-gray-2: #a9b1d6;
+	--sl-color-gray-3: #737aa2;
+	--sl-color-gray-4: #565f89;
+	--sl-color-gray-5: #292e42;
+	--sl-color-gray-6: #16161e;
+	--sl-color-gray-7: #1a1b26;
+	--sl-color-black: #1a1b26;
+
+	--sl-color-accent-low: #24283b;
+	--sl-color-accent: #7aa2f7;
+	--sl-color-accent-high: #7aa2f7;
+
+	--sl-color-orange-low: #33261c;
+	--sl-color-orange: #ff9e64;
+	--sl-color-orange-high: #ffc09b;
+	--sl-color-green-low: #22301f;
+	--sl-color-green: #9ece6a;
+	--sl-color-green-high: #c3e69b;
+	--sl-color-blue-low: #232a45;
+	--sl-color-blue: #7aa2f7;
+	--sl-color-blue-high: #b4c6fb;
+	--sl-color-purple-low: #2b2540;
+	--sl-color-purple: #bb9af7;
+	--sl-color-purple-high: #d8c1fa;
+	--sl-color-red-low: #38202a;
+	--sl-color-red: #f7768e;
+	--sl-color-red-high: #fba7b6;
+
+	--sl-color-bg: #1a1b26;
+	--sl-color-bg-nav: #16161e;
+	--sl-color-bg-sidebar: #16161e;
+	--sl-color-bg-inline-code: #292e42;
+	--sl-color-hairline-light: #292e42;
+	--sl-color-hairline: #1f2335;
+	--sl-color-hairline-shade: #0c0e14;
+	--sl-color-backdrop-overlay: hsl(235 21% 8% / 0.75);
+
 	/* Open Sans and Commit Mono, self-hosted by @fontsource. */
 	--sl-font: 'Open Sans Variable', var(--sl-font-system);
 	--sl-font-mono: 'Commit Mono', var(--sl-font-system-mono);
@@ -40,23 +86,94 @@ body {
 	font-weight: 460;
 }
 
-:root[data-theme='light'] {
-	--sl-color-accent-low: #fef3c7;
-	--sl-color-accent: #b45309;
-	--sl-color-accent-high: #78350f;
+/* The header wordmark. The mark is a drawing and turns to mud in a 20 px
+ * header, so there the name is set in the code face and carries the identity
+ * on its own; the drawing appears where there is room for it, on the splash
+ * and in the social card. */
+.site-title span {
+	font-family: var(--sl-font-mono);
+	font-weight: 500;
+	letter-spacing: -0.02em;
+}
+
+/*
+ * Type: text and code, one scale.
+ *
+ * Prose is Open Sans at 460 on a 1.35 line height; code is Commit Mono at
+ * 500, a notch smaller, on the line height the block needs. What follows
+ * sets the geometry and the small details. The Expressive Code variables sit
+ * in a cascade layer, so a plain :root rule wins over the ones it ships.
+ */
+:root:root {
+	--ec-brdRad: 12px;
+	--ec-codeFontSize: 0.875rem;
+	--ec-codePadBlk: 0.85rem;
+	--ec-codePadInl: 1.1rem;
+}
+
+/* Headings: one tracking for all levels, and a tighter staircase than
+ * Starlight's default margins. */
+.sl-markdown-content :is(h1, h2, h3, h4) {
+	letter-spacing: -0.012em;
+}
+
+.sl-markdown-content h2 {
+	margin-top: 2.75rem;
+}
+
+.sl-markdown-content h3 {
+	margin-top: 2rem;
+}
+
+/* Paragraph rhythm, one value, so a page reads as one column. */
+.sl-markdown-content p {
+	margin-block: 1em;
+}
+
+/* Inline code sits in the prose without shouting: mono, a notch smaller, a
+ * tint of the text colour and the same radius as the blocks. */
+.sl-markdown-content :not(pre) > code {
+	font-size: 0.88em;
+	font-weight: 500;
+	padding: 0.14em 0.36em;
+	border-radius: 5px;
+	background: color-mix(in srgb, currentColor 9%, transparent);
+}
+
+/* Links: the accent, with the underline off the glyphs. */
+.sl-markdown-content a {
+	text-underline-offset: 0.18em;
+	text-decoration-thickness: 1px;
+}
+
+/* Tables: a tinted head, and the same size as the prose so a table does not
+ * read as a different document. */
+.sl-markdown-content table {
+	font-size: 0.94rem;
+}
+
+.sl-markdown-content thead th {
+	background: color-mix(in srgb, var(--sl-color-accent-low) 55%, transparent);
+}
+
+/* Quotes carry the accent rather than a grey bar. */
+.sl-markdown-content blockquote {
+	border-inline-start: 3px solid var(--sl-color-accent);
+	color: var(--sl-color-gray-2);
 }
 
 /*
  * Layout: the left navigation and the right "On this page" column share
  * --sl-sidebar-width. Starlight's 18.75rem is generous for the short page
  * titles, and narrowing both columns gives the text the room instead. The
- * content cap goes from 45rem to 50rem so the extra width is used rather
- * than left as margin. The variable sizes the sidebar pane only from 50rem
- * up, so a phone's drawer is unchanged.
+ * content cap goes from 45rem to 46rem: at Open Sans 16px that is close to
+ * 70 characters a line, which is where the tight line height stays
+ * comfortable. The variable sizes the sidebar pane only from 50rem up, so a
+ * phone's drawer is unchanged.
  */
 :root {
 	--sl-sidebar-width: 15rem;
-	--sl-content-width: 50rem;
+	--sl-content-width: 46rem;
 }
 
 /* Diagrams: hand-written SVGs, with a caption below. Figure.astro renders an
@@ -79,6 +196,20 @@ body {
 	border-radius: 12px;
 }
 
+/* Drawn banner panels. One file, one drawing, on the night ground the site
+ * shares, so the panel belongs to the page instead of sitting on it as a
+ * pasted plate. */
+.sl-markdown-content figure.banner {
+	margin-block: 2rem;
+}
+
+.sl-markdown-content figure.banner img {
+	display: block;
+	width: 100%;
+	height: auto;
+	border-radius: 12px;
+}
+
 .diagram-body svg {
 	display: block;
 	width: 100%;
@@ -86,86 +217,23 @@ body {
 	height: auto;
 }
 
-/* The comic palette. A cream panel in both themes, like a printed figure,
- * with the vivid spot colors of the banner art. */
-.dgm {
-	--dgm-paper: #f6edd9;
-	--dgm-ink: #16110c;
-	--dgm-card: #fff9ec;
-	--dgm-yellow: #f5b72c;
-	--dgm-red: #d9332a;
-	--dgm-blue: #2f6db5;
-	--dgm-green: #3e9b4e;
-	--dgm-orange: #e07a25;
-}
-
 .dgm text {
 	font-family: var(--sl-font);
 	fill: var(--dgm-ink);
 }
 
-.dgm .bg {
-	fill: var(--dgm-paper);
-	stroke: var(--dgm-ink);
-	stroke-width: 3;
-}
-
 .dgm .shadow {
-	fill: var(--dgm-ink);
+	fill: var(--dgm-shadow);
 }
 
-.dgm .card {
-	fill: var(--dgm-card);
-	stroke: var(--dgm-ink);
-	stroke-width: 3;
-}
-
-.dgm .hot {
-	fill: var(--dgm-yellow);
-	stroke: var(--dgm-ink);
-	stroke-width: 3;
-}
-
-.dgm .num {
-	fill: var(--dgm-card);
-	stroke: var(--dgm-ink);
-	stroke-width: 3;
-}
-
-.dgm .n {
-	font-size: 15px;
-	font-weight: 800;
-}
-
-.dgm .t {
-	font-size: 17px;
-	font-weight: 800;
-	letter-spacing: 0.2px;
-}
-
-.dgm .d {
-	font-size: 12.5px;
-	font-weight: 500;
-}
-
+/* Only the fills live here: the vocabulary below sets the type for every
+ * class and these three are the ones it does not colour. */
 .dgm .l {
-	font-size: 12.5px;
-	font-weight: 700;
 	fill: var(--dgm-red);
 }
 
 .dgm .m {
-	font-family: var(--sl-font-mono);
-	font-size: 11.5px;
-	font-weight: 500;
 	fill: var(--dgm-blue);
-}
-
-.dgm .arrow {
-	fill: none;
-	stroke: var(--dgm-ink);
-	stroke-width: 3;
-	stroke-linecap: round;
 }
 
 .dgm .loop {
@@ -182,19 +250,32 @@ body {
 }
 
 /*
- * The diagram class vocabulary, in the comic palette. Every SVG under
+ * The diagram class vocabulary, in Tokyo Night. Every SVG under
  * src/assets/diagrams uses these classes and carries no <style> block, so it
- * can be inlined by Diagram.astro and styled here once.
+ * can be inlined by Diagram.astro and styled here once, and the whole set
+ * repaints from the values below.
+ *
+ * The drawings were made for ivory paper and ink. On the night ground the
+ * paper becomes the chrome colour, the ink the scheme's foreground, and the
+ * flats the accent colours; the frame drops to a muted line so twelve panels
+ * do not read as twelve white edges.
  */
 .dgm {
-	--dgm-paper: #f6edd9;
-	--dgm-ink: #16110c;
-	--dgm-card: #fff9ec;
-	--dgm-soft: #efe3c9;
-	--dgm-wash: #fbeec9;
-	--dgm-yellow: #f5b72c;
-	--dgm-red: #d9332a;
-	--dgm-blue: #2f6db5;
+	color: var(--dgm-ink);
+	--dgm-paper: #16161e;
+	--dgm-ink: #c0caf5;
+	--dgm-line: #545c7e;
+	--dgm-card: #1f2335;
+	--dgm-soft: #24283b;
+	--dgm-wash: #292e42;
+	--dgm-shadow: #0c0e14;
+	--dgm-yellow: #e0af68;
+	--dgm-hot: #3d59a1;
+	--dgm-red: #f7768e;
+	--dgm-blue: #7aa2f7;
+	--dgm-green: #9ece6a;
+	--dgm-orange: #ff9e64;
+	--dgm-purple: #bb9af7;
 }
 
 .dgm text {
@@ -272,8 +353,8 @@ body {
 
 .dgm .bg {
 	fill: var(--dgm-paper);
-	stroke: var(--dgm-ink);
-	stroke-width: 3;
+	stroke: var(--dgm-line);
+	stroke-width: 2;
 }
 .dgm .card,
 .dgm .cell,
@@ -304,6 +385,10 @@ body {
 	stroke-width: 2;
 	stroke-dasharray: 5 4;
 }
+/* The highlighted shape. It is a tinted band, not the amber spot: the labels
+ * sit on top of these shapes and the text fill is the same light ink as the
+ * rest of the diagram, so the fill has to stay dark enough to read. Amber
+ * appears in the strokes, the pads and the small accent marks instead. */
 .dgm .hot,
 .dgm .head,
 .dgm .mark,
@@ -315,7 +400,7 @@ body {
 .dgm .layer,
 .dgm .num,
 .dgm .dot {
-	fill: var(--dgm-yellow);
+	fill: var(--dgm-hot);
 	stroke: var(--dgm-ink);
 	stroke-width: 2.5;
 }
@@ -327,11 +412,11 @@ body {
 	fill: var(--dgm-wash);
 }
 .dgm .pad {
-	fill: #f7d98c;
+	fill: var(--dgm-yellow);
 }
 .dgm .bar,
 .dgm .hdr {
-	fill: var(--dgm-yellow);
+	fill: var(--dgm-hot);
 }
 .dgm .tick {
 	stroke: var(--dgm-ink);
@@ -364,7 +449,8 @@ body {
 	fill: var(--dgm-ink);
 }
 
-/* The comic shadow: solid, offset, no blur. */
+/* The offset shadow: solid, no blur, in the ground's darker tone so it reads
+ * as a shadow behind the shape and not as a glow around it. */
 .dgm .card,
 .dgm .hot,
 .dgm .head,
@@ -377,5 +463,5 @@ body {
 .dgm .root,
 .dgm .layer,
 .dgm .cell {
-	filter: drop-shadow(4px 4px 0 var(--dgm-ink));
+	filter: drop-shadow(4px 4px 0 var(--dgm-shadow));
 }

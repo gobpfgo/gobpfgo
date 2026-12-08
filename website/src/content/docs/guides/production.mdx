@@ -10,12 +10,17 @@ head:
       content: "Running an eBPF tool in production"
 ---
 
+import Banner from '../../../components/Banner.astro';
+import art from '../../../assets/banners/production.avif';
 import { Code } from 'astro-expressive-code/components';
 import { FileTree, LinkCard, Steps } from '@astrojs/starlight/components';
 import Diagram from '../../../components/Diagram.astro';
 import pinning from '../../../assets/diagrams/pinning.svg?raw';
 import bpfSource from '../../../../../examples/tutorial/step09-production/pinned_count.bpf.c?raw';
 import goSource from '../../../../../examples/tutorial/step09-production/main.go?raw';
+
+<Banner src={art} alt="A wooden shipping crate bound with two steel straps." />
+
 
 The earlier chapters each showed a hook or a map. This one is about running a
 tool that uses them: which privileges it needs, how to read its errors, in

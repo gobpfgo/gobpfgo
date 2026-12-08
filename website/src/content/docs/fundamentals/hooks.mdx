@@ -10,12 +10,17 @@ head:
       content: "eBPF hooks and context"
 ---
 
+import Banner from '../../../components/Banner.astro';
+import art from '../../../assets/banners/hooks.avif';
 import { Code } from 'astro-expressive-code/components';
 import { LinkCard } from '@astrojs/starlight/components';
 import Diagram from '../../../components/Diagram.astro';
 import hooks from '../../../assets/diagrams/hooks.svg?raw';
 import bpfSource from '../../../../../examples/tutorial/step04-fentry/open_fentry.bpf.c?raw';
 import goSource from '../../../../../examples/tutorial/step04-fentry/main.go?raw';
+
+<Banner src={art} alt="A ticket punch clamped over a paper tape, one punched disc in the tray below." />
+
 
 The same open of a file arrives at a tracepoint as a record with a `filename`
 field, and at a kprobe as a `struct pt_regs` of saved registers. The hook, not

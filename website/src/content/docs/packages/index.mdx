@@ -10,7 +10,12 @@ head:
       content: "gobpfgo packages"
 ---
 
+import Banner from '../../../components/Banner.astro';
+import art from '../../../assets/banners/packages.avif';
 import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+<Banner src={art} alt="An open metal toolbox with a hammer and two wrenches inside." />
+
 
 gobpfgo is five packages. They are layers: `bpf` forwards to `libbpf`,
 `bpf/stream` builds on `bpf`, and `bpf/typed` builds on both and on

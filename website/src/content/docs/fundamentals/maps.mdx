@@ -10,12 +10,17 @@ head:
       content: "eBPF maps in Go"
 ---
 
+import Banner from '../../../components/Banner.astro';
+import art from '../../../assets/banners/maps.avif';
 import { Code } from 'astro-expressive-code/components';
 import { LinkCard } from '@astrojs/starlight/components';
 import Diagram from '../../../components/Diagram.astro';
 import mapTypes from '../../../assets/diagrams/map-types.svg?raw';
 import bpfSource from '../../../../../examples/tutorial/step05-maps/open_filter.bpf.c?raw';
 import goSource from '../../../../../examples/tutorial/step05-maps/main.go?raw';
+
+<Banner src={art} alt="An abacus with four rows of beads, some pushed to one side." />
+
 
 {/*
 <!-- anchors-ok: 1693105 | a process ID from a run, not a commit -->
