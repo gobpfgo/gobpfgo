@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/gobpfgo-logo.png" alt="gobpfgo" width="120">
+  <img src="docs/gobpfgo.png" alt="gobpfgo" width="120">
 </p>
 
 <h1 align="center">gobpfgo</h1>
