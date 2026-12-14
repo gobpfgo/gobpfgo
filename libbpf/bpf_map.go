@@ -33,6 +33,11 @@ type BpfMap struct {
 	secIdx       int
 	initialValue []byte
 
+	// arenaPtrs are the pointers the global __arena variables of an
+	// ARENA map store in each other, which the load turns into addresses
+	// in the mapped arena, as patchArenaPtrs describes.
+	arenaPtrs []arenaPtr
+
 	mapType        BpfMapType
 	keySize        uint32
 	valueSize      uint32
