@@ -96,6 +96,11 @@ type Section struct {
 	Link      uint32
 	Info      uint32
 	Data      []byte
+
+	// Relocs are the relocations of an SHT_REL or SHT_RELA section, in
+	// order. They are the entries the object's Relocations hold for this
+	// section.
+	Relocs []Reloc
 }
 
 // Program is an executable section with its instruction bytes and
@@ -263,6 +268,9 @@ func OpenBytes(data []byte) (*Object, error) {
 			return nil, err
 		}
 		o.Relocations = append(o.Relocations, relocs...)
+		if int(s.Info) < len(o.Sections) {
+			o.Sections[s.Info].Relocs = append(o.Sections[s.Info].Relocs, relocs...)
+		}
 		for i := range o.Programs {
 			if o.Programs[i].SectionIndex == int(s.Info) {
 				o.Programs[i].Relocs = append(o.Programs[i].Relocs, relocs...)

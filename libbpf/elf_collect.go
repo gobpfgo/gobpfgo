@@ -151,10 +151,11 @@ func isCollectedDataSection(name string) bool {
 
 // isCollectedRelSection reports whether the open reads the relocation
 // section name of a section that is not code: read-only data, which may
-// hold function pointers, struct_ops variables and .maps.
+// hold function pointers, struct_ops variables and .maps, and the arena,
+// whose variables may hold pointers.
 func isCollectedRelSection(name string) bool {
 	switch name {
-	case ".rel" + structOpsSec, ".rel" + structOpsLinkSec, ".rel?" + structOpsSec, ".rel?" + structOpsLinkSec, ".rel" + mapsSec:
+	case ".rel" + arenaSec, ".rel" + structOpsSec, ".rel" + structOpsLinkSec, ".rel?" + structOpsSec, ".rel?" + structOpsLinkSec, ".rel" + mapsSec:
 		return true
 	}
 	return secNameIs(name, ".rel"+rodataSec) || secNameIs(name, ".rel"+dataRelRoSec)
