@@ -196,6 +196,11 @@ func (d *BtfDump) emitTypeChain(s *dumpIDStack, fname string, level int) {
 			d.print(" restrict")
 		case btf.KindTypeTag:
 			d.emitMods(s)
+			// Decl tags on the type tag, with component index -1, are
+			// printed in its place.
+			if d.emitDeclTags(id, -1) > 0 {
+				break
+			}
 			switch {
 			case t.KindFlag:
 				d.print(" __attribute__((%s))", t.Name)

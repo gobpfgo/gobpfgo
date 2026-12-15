@@ -54,20 +54,24 @@ func (d *BtfDump) emitDeclTag(t *btf.Type) {
 }
 
 // emitDeclTags emits the declaration tags of id whose component index is
-// compIdx. The tag list is sorted by target and tag id at resize time.
-func (d *BtfDump) emitDeclTags(id uint32, compIdx int) {
+// compIdx and returns how many it emitted. The tag list is sorted by target
+// and tag id at resize time.
+func (d *BtfDump) emitDeclTags(id uint32, compIdx int) int {
+	cnt := 0
 	for _, tag := range d.declTags {
 		if tag.targetID < id {
 			continue
 		}
 		if tag.targetID > id {
-			return
+			break
 		}
 		t := d.btf.Type(tag.tagID)
 		if t.DeclTag != nil && int(t.DeclTag.ComponentIdx) == compIdx {
 			d.emitDeclTag(t)
+			cnt++
 		}
 	}
+	return cnt
 }
 
 // structPacked reports whether the struct or union layout is not naturally
