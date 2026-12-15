@@ -505,6 +505,56 @@ static void enum_group(struct json *j) {
 	btf__free(btf);
 }
 
+/*
+ * bitfield_group dumps bitfields whose bytes are not the bytes of their
+ * type: two zero enum bitfields beside a set bit, as in struct fs_context,
+ * a one-byte bitfield of a packed struct that crosses into the next byte,
+ * and a 64-bit bitfield that starts one bit into its first byte and so
+ * spans nine bytes.
+ */
+static void bitfield_group(struct json *j) {
+	static const unsigned char beside[4] = {0, 0, 1, 0};
+	static const unsigned char across[2] = {0x80, 0x01};
+	static const unsigned char nine[16]  = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
+	struct btf *btf                      = btf__new_empty();
+	struct btf_dump *d;
+	int uint_id, uchar_id, u64_id, purpose_id, fsc_id, across_id, nine_id;
+
+	uint_id    = btf__add_int(btf, "unsigned int", 4, 0);
+	uchar_id   = btf__add_int(btf, "unsigned char", 1, 0);
+	u64_id     = btf__add_int(btf, "u64", 8, 0);
+	purpose_id = btf__add_enum(btf, "fsc_purpose", 4);
+	btf__add_enum_value(btf, "FSC_MOUNT", 1);
+	btf__add_enum_value(btf, "FSC_REMOUNT", 2);
+	fsc_id = btf__add_struct(btf, "fsc", 4);
+	btf__add_field(btf, "purpose", purpose_id, 0, 8);
+	btf__add_field(btf, "phase", purpose_id, 8, 8);
+	btf__add_field(btf, "need_free", uint_id, 16, 1);
+	across_id = btf__add_struct(btf, "across", 2);
+	btf__add_field(btf, "a", uchar_id, 0, 7);
+	btf__add_field(btf, "b", uchar_id, 7, 2);
+	nine_id = btf__add_struct(btf, "nine", 16);
+	btf__add_field(btf, "x", u64_id, 1, 64);
+	if (nine_id < 0) {
+		fprintf(stderr, "dump-data: bitfield BTF failed\n");
+		exit(1);
+	}
+	d = new_dump(btf);
+
+	json_obj_begin(j, NULL);
+	json_str(j, "name", "bitfields");
+	btf_hex(j, btf);
+	json_arr_begin(j, "cases");
+	dump_case(j, d, "zero enum bitfields beside a set bit", fsc_id, beside, 4, &opt_sets[0], NULL);
+	dump_case(j, d, "bitfield across a byte", across_id, across, 2, &opt_sets[0], NULL);
+	dump_case(j, d, "bitfield over nine bytes", nine_id, nine, 16, &opt_sets[0], NULL);
+	json_arr_end(j);
+	json_obj_end(j);
+
+	btf_dump__free(d);
+	btf__free(btf);
+}
+
 int oracle_dump_data(const char *path) {
 	struct oracle_meta meta = {.case_name = "dump-data", .commit = true};
 	struct json j;
@@ -518,6 +568,7 @@ int oracle_dump_data(const char *path) {
 	object_group(&j, path);
 	synthetic_group(&j, machine());
 	enum_group(&j);
+	bitfield_group(&j);
 	json_arr_end(&j);
 	json_obj_end(&j);
 	return 0;

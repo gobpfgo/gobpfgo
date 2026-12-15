@@ -1,6 +1,6 @@
 {
   "case": "dump-data",
-  "libbpf_commit": "47f3d57ebbbfc9338a5331a39f694d75b2758213",
+  "libbpf_commit": "d880e006a8ec0358900848a4a74e5587613412b8",
   "arch": "x86_64",
   "kernel": "6.18.63-3-lts",
   "opts": [
@@ -359,6 +359,15 @@
         {"name": "unsigned enum with bit 31", "type_id": 1, "data": "00000080", "opts": "default", "ret": 4, "output": "(enum ue)UE_HIGH"},
         {"name": "unsigned enum unnamed with bit 31", "type_id": 1, "data": "01000080", "opts": "default", "ret": 4, "output": "(enum ue)2147483649"},
         {"name": "unsigned enum members with bit 31", "type_id": 2, "data": "0000008000000080", "opts": "default", "ret": 8, "output": "(struct ue_holder){\n\t.a = (enum ue)UE_HIGH,\n\t.b = (enum ue)UE_HIGH,\n}"}
+      ]
+    },
+    {
+      "name": "bitfields",
+      "btf": "9feb01002000000000000000b8000000b8000000700000000000000000000000010000000000000104000000200000000e0000000000000101000000080000001c0000000000000108000000400000002000000002000006040000002c0000000100000036000000020000004200000003000084040000004600000004000000000000084e00000004000000080000085400000001000000100000015e00000002000084020000006500000002000000000000076700000002000000070000026900000001000084100000006e000000030000000100004000756e7369676e656420696e7400756e7369676e6564206368617200753634006673635f707572706f7365004653435f4d4f554e54004653435f52454d4f554e540066736300707572706f7365007068617365006e6565645f66726565006163726f737300610062006e696e65007800",
+      "cases": [
+        {"name": "zero enum bitfields beside a set bit", "type_id": 5, "data": "00000100", "opts": "default", "ret": 4, "output": "(struct fsc){\n\t.need_free = (unsigned int)0x1,\n}"},
+        {"name": "bitfield across a byte", "type_id": 6, "data": "8001", "opts": "default", "ret": 2, "output": "(struct across){\n\t.b = (unsigned char)0x3,\n}"},
+        {"name": "bitfield over nine bytes", "type_id": 7, "data": "ffffffffffffffffff00000000000000", "opts": "default", "ret": -22, "output": "(struct nine){\n"}
       ]
     }
   ]

@@ -29,22 +29,24 @@ func isPrint(c byte) bool {
 }
 
 // getBitfieldValue returns the bitSz bits from bit bitsOffset of the
-// integer or enum t at off. The C library reads the whole of t and shifts
-// the bits into place; a shift by 64 or more gives 0, as in the C library
-// built with GCC, where such a shift is undefined.
+// integer or enum t at off. It reads the bytes that hold the bitfield, which
+// can be more than t's size in a packed struct, and shifts the bits into
+// place; a shift by 64 or more gives 0, as in the C library built with GCC,
+// where such a shift is undefined. A type wider than 8 bytes, or a bitfield
+// spread over more than 8 bytes, is EINVAL.
 func (d *BtfDump) getBitfieldValue(t *btf.Type, off int, bitsOffset, bitSz uint8) (uint64, int) {
 	startBit := bitsOffset % 8
 	nrBytes := int(uint8((int(startBit) + int(bitSz) + 7) / 8))
 	if off+nrBytes > len(d.typed.data) {
 		return 0, negErrno(unix.E2BIG)
 	}
-	if t.SizeOrType > 8 {
+	if t.SizeOrType > 8 || nrBytes > 8 {
 		return 0, negErrno(unix.EINVAL)
 	}
 
-	b := d.typed.dataBytes(off, int(t.SizeOrType))
+	b := d.typed.dataBytes(off, nrBytes)
 	var num uint64
-	for i := int(t.SizeOrType) - 1; i >= 0; i-- {
+	for i := nrBytes - 1; i >= 0; i-- {
 		num = num*256 + uint64(b[i])
 	}
 	nrCopyBits := uint8(bitSz + bitsOffset)
