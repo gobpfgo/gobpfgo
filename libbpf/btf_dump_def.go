@@ -47,7 +47,7 @@ func (d *BtfDump) emitStructFwd(id uint32, t *btf.Type) {
 
 func (d *BtfDump) emitDeclTag(t *btf.Type) {
 	if t.KindFlag {
-		d.print(" __attribute__((%s))", t.Name)
+		d.print(" %s", t.Name)
 		return
 	}
 	d.print(" __attribute__((btf_decl_tag(\"%s\")))", t.Name)
