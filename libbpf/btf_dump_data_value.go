@@ -360,14 +360,16 @@ func (d *BtfDump) enumMemberData(t *btf.Type, id uint32, off int, bitsOffset, bi
 }
 
 // enumData prints the name of the first enumerator of t equal to value, or
-// the number. The C library's format for a signed enum's number has no
-// delimiter or newline, because the delimiter format joins only the
-// unsigned branch of its conditional; that is kept.
+// the number. A 32-bit enumerator is compared extended by t's signedness,
+// so an unsigned enum's value with bit 31 set finds its name. The C
+// library's format for a signed enum's number has no delimiter or newline,
+// because the delimiter format joins only the unsigned branch of its
+// conditional; that is kept.
 func (d *BtfDump) enumData(t *btf.Type, value int64) int {
 	signed := t.KindFlag
 	if t.Kind == btf.KindEnum {
 		for _, e := range t.Enums {
-			if value == int64(e.Value) {
+			if uint64(value) == btf.EnumValue(t, e) {
 				d.typeValues(e.Name)
 				return 0
 			}

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/relo_core.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: bpf_core_parse_spec, bpf_core_spec, bpf_core_accessor, core_relo_is_type_based, bpf_core_calc_type_relo, bpf_core_calc_field_relo, bpf_core_calc_relo
+// libbpf-symbols: bpf_core_parse_spec, bpf_core_spec, bpf_core_accessor, core_relo_is_type_based, bpf_core_calc_type_relo, bpf_core_calc_field_relo, bpf_core_calc_enumval_relo, bpf_core_calc_relo
 
 package btf
 
@@ -449,14 +449,15 @@ func (s *Spec) calcEnumRelo(relo CoreRelo, target *Spec, targetTypeID uint32) (*
 	return res, nil
 }
 
-// enumValue returns the value of the enum member at index.
+// enumValue returns the value of the enum member at index, a 32-bit one
+// extended by the enum's signedness.
 func enumValue(t *Type, index uint32) (uint64, error) {
 	switch t.Kind {
 	case KindEnum:
 		if index >= uint32(len(t.Enums)) {
 			return 0, fmt.Errorf("btf: enum index %d out of range", index)
 		}
-		return uint64(int64(t.Enums[index].Value)), nil
+		return EnumValue(t, t.Enums[index]), nil
 	case KindEnum64:
 		if index >= uint32(len(t.Enum64s)) {
 			return 0, fmt.Errorf("btf: enum64 index %d out of range", index)
@@ -467,7 +468,8 @@ func enumValue(t *Type, index uint32) (uint64, error) {
 	}
 }
 
-// findEnumValue finds the enumerator by name and returns its index and value.
+// findEnumValue finds the enumerator by name and returns its index and its
+// value, a 32-bit one extended by the enum's signedness.
 func findEnumValue(t *Type, name string) (uint32, uint64, bool, error) {
 	essential := essentialName(name)
 
@@ -475,7 +477,7 @@ func findEnumValue(t *Type, name string) (uint32, uint64, bool, error) {
 	case KindEnum:
 		for i := range t.Enums {
 			if essentialName(t.Enums[i].Name) == essential {
-				return uint32(i), uint64(int64(t.Enums[i].Value)), true, nil
+				return uint32(i), EnumValue(t, t.Enums[i]), true, nil
 			}
 		}
 	case KindEnum64:

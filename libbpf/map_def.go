@@ -46,7 +46,8 @@ func getMapFieldInt(spec *btf.Spec, mapName string, member btf.Member) (uint32, 
 // getMapFieldLong reads the 64-bit value that member of the map definition
 // of mapName encodes: a pointer as getMapFieldInt reads it, or an enum or
 // enum64 of exactly one value, as bpf_helpers.h's __ulong writes it. A
-// 32-bit enum value is sign-extended. A member of another shape, or an enum
+// 32-bit enum value is sign-extended when the enum is signed and
+// zero-extended when it is not. A member of another shape, or an enum
 // with more or fewer values, is EINVAL with libbpf's message.
 func getMapFieldLong(spec *btf.Spec, mapName string, member btf.Member) (uint64, error) {
 	t, _ := skipModsAndTypedefs(spec, member.Type)
@@ -61,7 +62,7 @@ func getMapFieldLong(spec *btf.Spec, mapName string, member btf.Member) (uint64,
 		return 0, mapDefError(unix.EINVAL, "map '%s': attr '%s': invalid __ulong", mapName, member.Name)
 	}
 	if t.Kind == btf.KindEnum {
-		return uint64(int64(t.Enums[0].Value)), nil
+		return btf.EnumValue(t, t.Enums[0]), nil
 	}
 	return t.Enum64s[0].Value, nil
 }

@@ -301,15 +301,17 @@ func TestMapAttrsErrorsOracle(t *testing.T) {
 }
 
 // TestGetMapFieldLong reads map_extra members of each shape: a pointer to
-// an array, an enum, whose 32-bit value is sign-extended as libbpf's
-// assignment from a signed value does, and an enum64; and refuses an int,
-// an enum of two values and a pointer to an int with libbpf's messages.
+// an array, an unsigned enum, whose 32-bit value 0x80000000 is
+// zero-extended, a signed enum, whose same bits are sign-extended, and an
+// enum64; and refuses an int, an enum of two values and a pointer to an int
+// with libbpf's messages.
 func TestGetMapFieldLong(t *testing.T) {
 	b := newTestBTF()
 	u32 := b.sized("unsigned int", btf.KindInt, 4)
 	arr := b.add("", btf.Type{Kind: btf.KindArray, Array: &btf.Array{Type: u32, IndexType: u32, Nelems: 3}})
 	ptr := b.ref("", btf.KindPtr, arr)
 	enum := b.add("", btf.Type{Kind: btf.KindEnum, Vlen: 1, SizeOrType: 4, Enums: []btf.Enum{{Value: -0x80000000}}})
+	signedEnum := b.add("", btf.Type{Kind: btf.KindEnum, KindFlag: true, Vlen: 1, SizeOrType: 4, Enums: []btf.Enum{{Value: -0x80000000}}})
 	enum64 := b.add("", btf.Type{Kind: btf.KindEnum64, Vlen: 1, SizeOrType: 8, Enum64s: []btf.Enum64{{Value: 1 << 44}}})
 	pair := b.add("", btf.Type{Kind: btf.KindEnum, Vlen: 2, SizeOrType: 4, Enums: []btf.Enum{{Value: 1}, {Value: 2}}})
 	intPtr := b.ref("", btf.KindPtr, u32)
@@ -322,7 +324,8 @@ func TestGetMapFieldLong(t *testing.T) {
 		log  string
 	}{
 		{"pointer", ptr, 3, ""},
-		{"enum", enum, 0xffffffff80000000, ""},
+		{"unsigned enum", enum, 0x80000000, ""},
+		{"signed enum", signedEnum, 0xffffffff80000000, ""},
 		{"enum64", enum64, 1 << 44, ""},
 		{"int", u32, 0, "map 'm': attr 'map_extra': expected ENUM or ENUM64, got int."},
 		{"pair", pair, 0, "map 'm': attr 'map_extra': invalid __ulong"},

@@ -95,6 +95,7 @@ fixtures: $(ORACLE)
 	$(ORACLE) core-match ../testdata/progs/core_amb.bpf.o ../testdata/progs/core_cands_target.bpf.o > ../testdata/oracle/core-amb-reloc.json
 	$(ORACLE) core-match ../testdata/progs/core_amb.bpf.o ../testdata/progs/core_amb_single.bpf.o > ../testdata/oracle/core-amb-single-reloc.json
 	$(ORACLE) core-match ../testdata/progs/core_cands.bpf.o ../testdata/progs/core_cands_target.bpf.o > ../testdata/oracle/core-cands-reloc.json
+	$(ORACLE) core-match ../testdata/progs/core_enumval.bpf.o ../testdata/progs/core_enumval_target.bpf.o > ../testdata/oracle/core-enumval-reloc.json
 	$(ORACLE) linfo > ../testdata/oracle/linfo.json
 	$(ORACLE) zip > ../testdata/oracle/zip.json
 	$(ORACLE) dedup $(DEDUP_OBJECTS) > ../testdata/oracle/dedup.json
