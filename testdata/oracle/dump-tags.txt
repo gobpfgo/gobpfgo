@@ -1,0 +1,9 @@
+struct tags {
+	int __attribute__((btf_type_tag("arena"))) *arena_ptr __attribute__((__attribute__((aligned(8)))));
+	int __attribute__((__attribute__((noderef)))) *attr_ptr;
+	int __attribute__((btf_type_tag("user"))) *user_ptr;
+	int __attribute__((btf_type_tag("rcu"))) *rcu_ptr;
+} __attribute__((__attribute__((preserve_access_index))));
+
+typedef int tagged_int __attribute__((__attribute__((aligned(16)))));
+

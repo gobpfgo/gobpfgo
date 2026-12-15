@@ -87,6 +87,9 @@ fixtures: $(ORACLE)
 	$(ORACLE) dump-decl ../testdata/progs/dump.bpf.o > ../testdata/oracle/dump-decl.txt
 	$(ORACLE) dump-decl-strip ../testdata/progs/dump.bpf.o > ../testdata/oracle/dump-decl-strip.txt
 	$(ORACLE) dump-data ../testdata/progs/dump_data.bpf.o > ../testdata/oracle/dump-data.json
+	$(ORACLE) dump-tags-btf > ../testdata/oracle/tags.btf
+	$(ORACLE) dump ../testdata/oracle/tags.btf > ../testdata/oracle/dump-tags.txt
+	$(ORACLE) dump-decl ../testdata/oracle/tags.btf > ../testdata/oracle/dump-decl-tags.txt
 	$(ORACLE) core ../testdata/progs/core.bpf.o > ../testdata/oracle/core.json
 	$(ORACLE) core-reloc ../testdata/progs/core.bpf.o ../testdata/progs/core_target.bpf.o > ../testdata/oracle/core-reloc.json
 	$(ORACLE) core-reloc ../testdata/progs/subprog_core.bpf.o ../testdata/progs/core_target.bpf.o > ../testdata/oracle/core-reloc-subprog.json

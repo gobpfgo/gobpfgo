@@ -143,17 +143,43 @@ func dumpAllTypes(t *testing.T, table *Btf) string {
 }
 
 func TestBtfDumpEmitTypeDecl(t *testing.T) {
-	checkBtfDumpDecl(t, "../testdata/oracle/dump-decl.txt", false)
+	checkBtfDumpDecl(t, "../testdata/progs/dump.bpf.o", "../testdata/oracle/dump-decl.txt", false)
 }
 
 func TestBtfDumpEmitTypeDeclStripMods(t *testing.T) {
-	checkBtfDumpDecl(t, "../testdata/oracle/dump-decl-strip.txt", true)
+	checkBtfDumpDecl(t, "../testdata/progs/dump.bpf.o", "../testdata/oracle/dump-decl-strip.txt", true)
 }
 
-func checkBtfDumpDecl(t *testing.T, fixture string, stripMods bool) {
+// tagsBTF is raw BTF that the oracle builds with libbpf's API, because
+// clang emits none of its tags: a plain type tag named arena, a kflagged
+// type tag, kflagged decl tags on a struct, a member and a typedef, and
+// decl tags on two plain type tags, with component_idx -1 on one and 0 on
+// the other.
+const tagsBTF = "../testdata/oracle/tags.btf"
+
+// TestBtfDumpTags dumps every type of tagsBTF, and the declaration of
+// each, and compares both with libbpf's.
+func TestBtfDumpTags(t *testing.T) {
+	table, err := BtfParse(tagsBTF)
+	if err != nil {
+		t.Fatalf("BtfParse: %v", err)
+	}
+	defer BtfFree(table)
+
+	wantBytes, err := os.ReadFile("../testdata/oracle/dump-tags.txt")
+	if err != nil {
+		t.Fatalf("read dump fixture: %v", err)
+	}
+	if got, want := dumpAllTypes(t, table), string(wantBytes); got != want {
+		reportFirstDiff(t, "dump", want, got)
+	}
+	checkBtfDumpDecl(t, tagsBTF, "../testdata/oracle/dump-decl-tags.txt", false)
+}
+
+func checkBtfDumpDecl(t *testing.T, path, fixture string, stripMods bool) {
 	t.Helper()
 
-	table, err := BtfParse("../testdata/progs/dump.bpf.o")
+	table, err := BtfParse(path)
 	if err != nil {
 		t.Fatalf("BtfParse: %v", err)
 	}

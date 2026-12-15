@@ -1,0 +1,11 @@
+int field;
+int __attribute__((btf_type_tag("arena"))) field;
+int __attribute__((btf_type_tag("arena"))) *field;
+int __attribute__((__attribute__((noderef)))) field;
+int __attribute__((__attribute__((noderef)))) *field;
+int __attribute__((btf_type_tag("user"))) field;
+int __attribute__((btf_type_tag("user"))) *field;
+int __attribute__((btf_type_tag("rcu"))) field;
+int __attribute__((btf_type_tag("rcu"))) *field;
+struct tags field;
+tagged_int field;
