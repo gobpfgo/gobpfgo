@@ -7,6 +7,7 @@ package libbpf
 
 import (
 	"encoding/json"
+	"math"
 	"os"
 	"testing"
 
@@ -182,5 +183,38 @@ func TestCoreReloc(t *testing.T) {
 		if got := decodeBpfInsn(insns[off:]); got != wantNew {
 			t.Fatalf("relocation %d: patched instruction = %+v, want %+v", i, got, wantNew)
 		}
+	}
+}
+
+// TestPatchCoreInsnALUBit31 patches w0 = 0x80000000, the 32-bit mov a newer
+// clang emits for the value of an unsigned 32-bit enumerator with bit 31
+// set, whose local value is 0x80000000 zero-extended. As in libbpf, the
+// check compares the imm with the low 32 bits of the local value, so the
+// relocation applies whichever way the local value was widened, and a
+// different low half still fails.
+func TestPatchCoreInsnALUBit31(t *testing.T) {
+	const newVal = 0x80000001
+	tests := []struct {
+		name string
+		orig uint64
+		ok   bool
+	}{
+		{"zero-extended local value", 0x80000000, true},
+		{"sign-extended local value", 0xffffffff80000000, true},
+		{"different low half", 0x80000001, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			b := make([]byte, bpfInsnLength)
+			encodeBpfInsn(b, bpfInsn{Code: bpfALU | 0xb0 | bpfSourceK, Imm: math.MinInt32})
+			res := &btf.CoreReloResult{Validate: true, OrigVal: tt.orig, NewVal: newVal}
+			err := patchCoreInsn("handle_enumval", b, 0, 0, res)
+			if (err == nil) != tt.ok {
+				t.Fatalf("patchCoreInsn = %v, want success %v", err, tt.ok)
+			}
+			if got := uint32(decodeBpfInsn(b).Imm); tt.ok && got != newVal {
+				t.Errorf("patched imm %#x, want %#x", got, uint32(newVal))
+			}
+		})
 	}
 }
