@@ -576,3 +576,25 @@ func TestLdimm64FullRangeProbeInsns(t *testing.T) {
 		t.Errorf("insns = %x, want %x", got, want)
 	}
 }
+
+// TestArenaDefaultMaxEntries opens arena_default.bpf.o, whose ARENA map
+// sets no max_entries, and compares it with libbpf: the open makes the
+// arena 4 GiB, as many pages as that takes on this kernel. With a kernel
+// that has arenas, the load maps all of it. The fixture comes from a
+// kernel with 4 KiB pages, so its max_entries is scaled to this kernel's.
+func TestArenaDefaultMaxEntries(t *testing.T) {
+	obj := openProg(t, "arena_default.bpf.o")
+	f := loadOpenFixture(t, "open-arena-default.json")
+	f.Maps[0].MaxEntries = uint32(uint64(f.Maps[0].MaxEntries) * 4096 / uint64(os.Getpagesize()))
+	checkOpenFixture(t, obj, f)
+	m := findArenaMap(t, obj)
+	if got, want := BpfMapMaxEntries(m), uint32(1<<32/os.Getpagesize()); got != want {
+		t.Fatalf("max_entries = %d, want %d", got, want)
+	}
+
+	skipWithoutArena(t)
+	loadOrSkip(t, obj)
+	if got := len(m.mmaped); got != 1<<32 {
+		t.Errorf("arena mapping of %d bytes, want 4 GiB", got)
+	}
+}
