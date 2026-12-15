@@ -30,9 +30,8 @@ func isPrint(c byte) bool {
 
 // getBitfieldValue returns the bitSz bits from bit bitsOffset of the
 // integer or enum t at off. The C library reads the whole of t and shifts
-// the bits into place; a shift by 64 or more, which an unaligned enum's
-// read asks for, gives 0, as in the pinned C library built with GCC, where
-// such a shift is undefined.
+// the bits into place; a shift by 64 or more gives 0, as in the C library
+// built with GCC, where such a shift is undefined.
 func (d *BtfDump) getBitfieldValue(t *btf.Type, off int, bitsOffset, bitSz uint8) (uint64, int) {
 	startBit := bitsOffset % 8
 	nrBytes := int(uint8((int(startBit) + int(bitSz) + 7) / 8))
@@ -292,17 +291,11 @@ func (d *BtfDump) ptrData(id uint32, off int) int {
 	return 0
 }
 
-// getEnumValue returns the value of the enum t, of type id, at off. An
-// unaligned enum is read through getBitfieldValue with no bits, which gives
-// 0.
-func (d *BtfDump) getEnumValue(t *btf.Type, id uint32, off int) (int64, int) {
-	if !d.ptrIsAligned(id, off) {
-		value, err := d.getBitfieldValue(t, off, 0, 0)
-		if err != 0 {
-			return 0, err
-		}
-		return int64(value), 0
-	}
+// getEnumValue returns the value of the enum t at off, sign-extended when t
+// is signed. The C library copies an unaligned enum into an aligned buffer
+// before the same loads; a byte slice needs no alignment, so aligned and
+// unaligned data read alike. A size other than 1, 2, 4 or 8 is EINVAL.
+func (d *BtfDump) getEnumValue(t *btf.Type, off int) (int64, int) {
 	return enumValueFromBytes(t, d.typed.dataBytes(off, 8))
 }
 
@@ -337,9 +330,9 @@ func enumValueFromBytes(t *btf.Type, b [16]byte) (int64, int) {
 // enumMemberData prints the enum t of type id at off, or a bitfield of it.
 // A bitfield's bits are read as an integer and then as an enum of t's size
 // in memory, so a signed bitfield is not sign-extended from its own top bit.
-func (d *BtfDump) enumMemberData(t *btf.Type, id uint32, off int, bitsOffset, bitSz uint8) int {
+func (d *BtfDump) enumMemberData(t *btf.Type, off int, bitsOffset, bitSz uint8) int {
 	if bitSz == 0 {
-		value, err := d.getEnumValue(t, id, off)
+		value, err := d.getEnumValue(t, off)
 		if err != 0 {
 			return err
 		}
