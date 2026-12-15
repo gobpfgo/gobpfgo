@@ -1,7 +1,7 @@
 # Differences from libbpf
 
 gobpfgo follows libbpf 1.9 development at the pinned
-[`4f05fb0`](https://github.com/libbpf/libbpf/commit/4f05fb027a08a8a66d03916cf6a68a91e2c720ea)
+[`cd87fc1`](https://github.com/libbpf/libbpf/commit/cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5)
 commit. This page lists where it differs from that libbpf, and whether each
 difference is intentional or a gap that is being closed. It is updated as the
 gaps close.

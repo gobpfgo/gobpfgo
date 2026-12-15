@@ -6,7 +6,7 @@ CLANG_FORMAT ?= clang-format
 # never needs it; make deps fetches it into third_party/libbpf, which
 # .gitignore keeps out of git, and the Makefiles that compile C use it by
 # default. Keep the commit in sync with NOTICE.
-LIBBPF_COMMIT ?= 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
+LIBBPF_COMMIT ?= cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
 LIBBPF_DIR ?= third_party/libbpf
 
 C_SRCS := bench/bench.c oracle/main.c oracle/json.c oracle/oracle.c oracle/layout.c \
