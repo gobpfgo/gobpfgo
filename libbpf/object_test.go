@@ -405,6 +405,9 @@ func TestOpenMapsPointAtObject(t *testing.T) {
 		// link_arena_bss_use.bpf.o and link_arena_bss_def.bpf.o, an
 		// extern __arena variable and its definition without an ARENA
 		// map, which TestBpfLinkerArenaBssSectionMismatch links.
+		// link_arena_ptr_b.bpf.o uses the ARENA map of
+		// link_arena_ptr_a.bpf.o, which TestBpfLinkerArenaStaticPtrOracle
+		// links it with.
 		// sec_manual_struct_ops.bpf.o has a MANUAL struct_ops program,
 		// which the open refuses; TestOpenManualStructOps covers it.
 		// struct_ops_bad_prog.bpf.o points a struct_ops member at an XDP
@@ -430,7 +433,7 @@ func TestOpenMapsPointAtObject(t *testing.T) {
 			"sec_manual_struct_ops.bpf.o", "struct_ops_bad_prog.bpf.o",
 			"arena_no_map.bpf.o", "arena_two_maps.bpf.o", "arena_bad_reloc.bpf.o",
 			"arena_ptr_bad_reloc.bpf.o", "arena_bss_no_map.bpf.o", "arena_bss_bad_reloc.bpf.o",
-			"link_arena_bss_use.bpf.o", "link_arena_bss_def.bpf.o":
+			"link_arena_bss_use.bpf.o", "link_arena_bss_def.bpf.o", "link_arena_ptr_b.bpf.o":
 			continue
 		}
 		data, err := os.ReadFile(path)
