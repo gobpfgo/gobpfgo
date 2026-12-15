@@ -540,3 +540,29 @@ func globalVar(t *testing.T, obj *BpfObject, spec *btf.Spec, section, name strin
 	}
 	return binary.NativeEndian.Uint64(value[off:])
 }
+
+// TestBpfLinkerArenaBssSectionMismatch links an extern global __arena
+// variable, which clang puts in the .addr_space.1 DATASEC without a section
+// attribute, with its definition in .bss.addr_space.1. As in libbpf, both
+// orders fail with EINVAL and the two output sections: the definition after
+// the extern when its symbol arrives, the extern after the definition when
+// its BTF does.
+func TestBpfLinkerArenaBssSectionMismatch(t *testing.T) {
+	use, def := readProg(t, "link_arena_bss_use.bpf.o"), readProg(t, "link_arena_bss_def.bpf.o")
+	tests := []struct {
+		name    string
+		objects [][]byte
+		want    string
+	}{
+		{"extern then definition", [][]byte{use, def}, "global 'arena_big': section mismatch 5 vs 7"},
+		{"definition then extern", [][]byte{def, use}, "global 'arena_big': section mismatch 4 vs 7"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := addBufs(t, tt.objects...)
+			if !errors.Is(err, unix.EINVAL) || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("second add = %v, want EINVAL with %q", err, tt.want)
+			}
+		})
+	}
+}

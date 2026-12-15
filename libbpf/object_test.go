@@ -401,7 +401,10 @@ func TestOpenMapsPointAtObject(t *testing.T) {
 		name := filepath.Base(path)
 		// These are linker inputs: their .extern or .maps extern
 		// declarations are resolved by BpfLinker and cannot be opened on
-		// their own. The linker tests cover them.
+		// their own. The linker tests cover them, and the pair
+		// link_arena_bss_use.bpf.o and link_arena_bss_def.bpf.o, an
+		// extern __arena variable and its definition without an ARENA
+		// map, which TestBpfLinkerArenaBssSectionMismatch links.
 		// sec_manual_struct_ops.bpf.o has a MANUAL struct_ops program,
 		// which the open refuses; TestOpenManualStructOps covers it.
 		// struct_ops_bad_prog.bpf.o points a struct_ops member at an XDP
@@ -426,7 +429,8 @@ func TestOpenMapsPointAtObject(t *testing.T) {
 		case "link_extern_a.bpf.o", "link_extern_weak.bpf.o", "link_map_extern.bpf.o",
 			"sec_manual_struct_ops.bpf.o", "struct_ops_bad_prog.bpf.o",
 			"arena_no_map.bpf.o", "arena_two_maps.bpf.o", "arena_bad_reloc.bpf.o",
-			"arena_ptr_bad_reloc.bpf.o", "arena_bss_no_map.bpf.o", "arena_bss_bad_reloc.bpf.o":
+			"arena_ptr_bad_reloc.bpf.o", "arena_bss_no_map.bpf.o", "arena_bss_bad_reloc.bpf.o",
+			"link_arena_bss_use.bpf.o", "link_arena_bss_def.bpf.o":
 			continue
 		}
 		data, err := os.ReadFile(path)

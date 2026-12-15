@@ -190,7 +190,9 @@ func (out *linkerOutput) addInputSym(in *linkerInput, i int) uint32 {
 //
 // An extern then leaves g as it is, and so does a weak definition when g is
 // already defined. Any other definition replaces g: a strong one replaces a
-// weak definition, and any one resolves an extern. The output symbol takes
+// weak definition, and any one resolves an extern. A definition in another
+// output section than the DATASEC entry g already has fails with EINVAL,
+// because that entry's index belongs to g's section. The output symbol takes
 // the definition's type, section, value and size, the relocations of every
 // object keep pointing at it, and its BTF VAR or FUNC is completed from the
 // definition's. A strong extern followed by a weak definition leaves g
@@ -217,6 +219,9 @@ func (out *linkerOutput) resolveGlobSym(in *linkerInput, i int, g *linkerGlobSym
 	}
 	if isExtern || (!g.isExtern && sym.Bind == elf.STB_WEAK) {
 		return nil
+	}
+	if g.varIdx >= 0 && g.secID != dstSec {
+		return linkerErrorf(unix.EINVAL, "global '%s': section mismatch %d vs %d", sym.Name, g.secID, dstSec)
 	}
 
 	dst.Info = elf.ST_INFO(elf.ST_BIND(dst.Info), sym.Type)
