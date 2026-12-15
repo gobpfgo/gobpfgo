@@ -92,7 +92,7 @@ func patchCoreInsn(progName string, b []byte, insnIdx, reloIdx int, res *btf.Cor
 		if insn.Code&bpfSourceX != 0 {
 			return fmt.Errorf("core patch: ALU source is not an immediate")
 		}
-		if res.Validate && uint64(int64(insn.Imm)) != res.OrigVal {
+		if res.Validate && insn.Imm != int32(res.OrigVal) {
 			return fmt.Errorf("core patch: ALU value %d, want %d", insn.Imm, res.OrigVal)
 		}
 		insn.Imm = int32(res.NewVal)
