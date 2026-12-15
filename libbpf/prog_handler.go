@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.c
 // libbpf-source: src/libbpf.h
-// libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
+// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
 // libbpf-symbols: libbpf_register_prog_handler, libbpf_unregister_prog_handler, struct libbpf_prog_handler_opts, libbpf_prog_setup_fn_t, libbpf_prog_prepare_load_fn_t, libbpf_prog_attach_fn_t, find_sec_def, custom_sec_defs, custom_fallback_def, bpf_object_load_prog
 
 //go:build linux && (amd64 || arm64)

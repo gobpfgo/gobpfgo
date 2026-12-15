@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/btf.c
 // libbpf-source: src/strset.c
-// libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
+// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
 // libbpf-symbols: btf__add_var, btf__add_str, strset__add_str, strset__new, btf__add_ptr, btf__add_struct, btf__add_func, btf__add_func_proto, btf__add_func_param, btf__add_decl_tag, btf_add_ref_kind, btf_add_composite, btf_add_decl_tag, validate_type_id
 
 package btf

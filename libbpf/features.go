@@ -2,7 +2,7 @@
 // libbpf-source: src/features.c
 // libbpf-source: src/libbpf_probes.c
 // libbpf-source: src/libbpf.c
-// libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
+// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
 // libbpf-symbols: kernel_supports, struct kern_feature_cache, probe_kern_bpf_cookie, probe_uprobe_multi_link, probe_kern_btf_decl_tag, probe_kern_btf_type_tag, probe_kern_btf_enum64, probe_kern_btf_qmark_datasec, probe_kern_btf_float, probe_kern_btf_func, probe_kern_btf_func_global, probe_kern_btf_datasec, probe_kern_btf_layout, probe_kern_arg_ctx_tag, probe_kern_percpu_data, probe_ldimm64_full_range_off, probe_kern_fd_array_cnt, feat_supported, probe_fd, libbpf__load_raw_btf, libbpf__load_raw_btf_hdr
 
 //go:build linux && (amd64 || arm64)

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: include/uapi/linux/btf.h
 // libbpf-source: src/btf.h
-// libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
+// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
 // libbpf-symbols: enum btf_kind, enum btf_func_linkage, struct btf_type, struct btf_member, struct btf_array, struct btf_enum, struct btf_param, struct btf_var, struct btf_var_secinfo, struct btf_decl_tag, struct btf_enum64, struct btf_loc_param, struct btf_loc, BTF_KIND_MAX, btf_enum_value
 
 package btf

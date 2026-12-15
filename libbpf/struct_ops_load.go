@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.c
-// libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
+// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
 // libbpf-symbols: find_struct_ops_kern_types, bpf_map__init_kern_struct_ops, bpf_object__init_kern_struct_ops_maps, is_valid_st_ops_program, bpf_object_adjust_struct_ops_autoload, bpf_map_prepare_vdata, bpf_object_prepare_struct_ops, libbpf_is_mem_zeroed
 
 //go:build linux && (amd64 || arm64)

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.c
 // libbpf-source: src/bpf.c
-// libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
+// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
 // libbpf-symbols: bpf_object_load_prog, bpf_object__create_maps, bpf_object__create_map, map_set_def_max_entries, bpf_object__populate_internal_map, bpf_map_create, bpf_prog_load, bpf_prog_bind_map, adjust_prog_btf_ext_info, bpf_program__record_reloc, bpf_object__relocate_data, poison_map_ldimm64, poison_kfunc_call
 
 //go:build linux && (amd64 || arm64)

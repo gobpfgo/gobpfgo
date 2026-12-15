@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: include/uapi/linux/bpf.h
-// libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
+// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
 // libbpf-symbols: enum bpf_cmd, enum bpf_map_type, enum bpf_prog_type, enum bpf_func_id, enum bpf_attach_type, BPF_OBJ_NAME_LEN, BPF_F_ID, BPF_F_TOKEN_FD, BPF_F_RB_OVERWRITE
 
 //go:build linux && (amd64 || arm64)

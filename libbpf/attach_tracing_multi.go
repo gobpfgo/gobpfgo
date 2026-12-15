@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.c
-// libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
+// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
 // libbpf-symbols: bpf_program__attach_tracing_multi, attach_tracing_multi, collect_func_ids_by_glob, collect_btf_func_ids_by_glob, btf_type_is_traceable_func, btf_get_type_size, btf_type_is_modifier
 
 //go:build linux && (amd64 || arm64)

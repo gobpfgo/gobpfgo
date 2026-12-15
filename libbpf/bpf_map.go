@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.c
-// libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
+// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
 // libbpf-symbols: bpf_map__name, bpf_map__is_internal, bpf_map__type, bpf_map__key_size, bpf_map__value_size, bpf_map__max_entries, bpf_map__map_flags, bpf_map__btf_key_type_id, bpf_map__btf_value_type_id, bpf_map__pin_path, bpf_map__fd, bpf_map__autocreate, bpf_map__set_autocreate, bpf_map__autoattach, bpf_map__set_autoattach, bpf_map__lookup_elem, bpf_map__update_elem, bpf_map__delete_elem, bpf_map__lookup_and_delete_elem, bpf_map__get_next_key, bpf_map__initial_value, bpf_map__set_initial_value, validate_map_op, map_is_created, map_is_ringbuf, adjust_ringbuf_sz
 
 package libbpf

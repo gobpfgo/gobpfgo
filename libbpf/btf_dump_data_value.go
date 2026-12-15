@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/btf_dump.c
-// libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
+// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
 // libbpf-symbols: btf_dump_get_bitfield_value, btf_dump_bitfield_check_zero, btf_dump_bitfield_data, btf_dump_base_type_check_zero, ptr_is_aligned, btf_dump_int_data, btf_dump_float_data, btf_dump_ptr_data, btf_dump_get_enum_value, btf_dump_enum_data
 
 //go:build linux && (amd64 || arm64)

@@ -2,7 +2,7 @@
 // libbpf-source: src/btf.c
 // libbpf-source: src/hashmap.c
 // libbpf-source: src/hashmap.h
-// libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
+// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
 // libbpf-symbols: btf__dedup, btf_dedup_new, btf_dedup_free, btf_dedup_table_add, btf_dedup_hypot_map_add, btf_dedup_clear_hypot_map, btf_for_each_str_off, strs_dedup_remap_str_off, btf_dedup_strings, btf_dedup_compact_types, btf_dedup_remap_type_id, btf_dedup_remap_types, hashmap__append, hashmap_add_entry, hashmap_needs_to_grow, hashmap_grow, hashmap__for_each_key_entry, hash_bits
 
 package btf
