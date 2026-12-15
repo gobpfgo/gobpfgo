@@ -80,7 +80,10 @@ func coreMatchObject(t *testing.T, name string) (*elf.Object, *btf.Spec, *btf.Ex
 //     core_amb.bpf.o against two candidates that have the field at
 //     different offsets, which fail, and against one, which does not;
 //   - core-cands-reloc.json: field records of core_cands.bpf.o whose second
-//     relocation of a type sees only the candidate the first one matched.
+//     relocation of a type sees only the candidate the first one matched;
+//   - core-enumval-reloc.json: enum value records of core_enumval.bpf.o
+//     whose 32-bit values have bit 31 set, an unsigned enum's widened with
+//     zeros and a signed one's sign-extended.
 //
 // For each record it compares the candidate list the relocation sees,
 // TypesMatch and TypesAreCompat against every candidate, whether the
@@ -93,6 +96,7 @@ func TestCoreMatch(t *testing.T) {
 		{"core-amb-reloc.json", "core_amb.bpf.o", "core_cands_target.bpf.o"},
 		{"core-amb-single-reloc.json", "core_amb.bpf.o", "core_amb_single.bpf.o"},
 		{"core-cands-reloc.json", "core_cands.bpf.o", "core_cands_target.bpf.o"},
+		{"core-enumval-reloc.json", "core_enumval.bpf.o", "core_enumval_target.bpf.o"},
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
 			replayCoreMatch(t, tc.fixture, tc.object, tc.target)

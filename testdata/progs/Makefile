@@ -11,7 +11,7 @@ DEBUG_DIR ?= /build/gobpfgo/testdata/progs
 # Target BTF for the CO-RE tests: plain C, never loaded, built for its BTF.
 TARGET_OBJS := core_target.bpf.o core_match_target.bpf.o \
 	core_cands_target.bpf.o core_amb_single.bpf.o struct_ops_target.bpf.o \
-	core_custom_target.bpf.o
+	core_custom_target.bpf.o core_enumval_target.bpf.o
 
 # The map-in-map definitions libbpf refuses at open: one object per case of
 # map_in_map_errors.bpf.c, built with -DMIM_CASE_<case>.
@@ -67,7 +67,7 @@ BPF_OBJS := kprobe.bpf.o core.bpf.o core_kernel.bpf.o core_missing.bpf.o \
 	xdp_update.bpf.o user_ringbuf.bpf.o ringbuf_size.bpf.o map_in_map.bpf.o \
 	map_in_map_bad_inner.bpf.o live_data.bpf.o map_pin.bpf.o \
 	map_pin_mismatch.bpf.o map_attrs.bpf.o set_insns.bpf.o map_calls.bpf.o \
-	prog_handlers.bpf.o map_slots.bpf.o core_ptr.bpf.o \
+	prog_handlers.bpf.o map_slots.bpf.o core_ptr.bpf.o core_enumval.bpf.o \
 	$(MIM_ERROR_OBJS) $(MA_ERROR_OBJS) $(MS_ERROR_OBJS) $(MS_MANUAL_OBJS) \
 	$(TARGET_OBJS)
 

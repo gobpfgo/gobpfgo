@@ -467,6 +467,44 @@ static void synthetic_group(struct json *j, const char *arch) {
 	btf__free(btf);
 }
 
+/*
+ * enum_group dumps the enum values whose name lookup depends on how a 32-bit
+ * enumerator is widened: an unsigned enum's value with bit 31 set, which
+ * libbpf stores in the signed btf_enum field, named and unnamed, at the top
+ * level and as a member.
+ */
+static void enum_group(struct json *j) {
+	static const unsigned char high[8]  = {0, 0, 0, 0x80, 0, 0, 0, 0x80};
+	static const unsigned char other[4] = {1, 0, 0, 0x80};
+	struct btf *btf                     = btf__new_empty();
+	struct btf_dump *d;
+	int ue_id, holder_id;
+
+	ue_id = btf__add_enum(btf, "ue", 4);
+	btf__add_enum_value(btf, "UE_HIGH", 0x80000000LL);
+	holder_id = btf__add_struct(btf, "ue_holder", 8);
+	btf__add_field(btf, "a", ue_id, 0, 0);
+	btf__add_field(btf, "b", ue_id, 32, 0);
+	if (holder_id < 0) {
+		fprintf(stderr, "dump-data: enum BTF failed\n");
+		exit(1);
+	}
+	d = new_dump(btf);
+
+	json_obj_begin(j, NULL);
+	json_str(j, "name", "enums");
+	btf_hex(j, btf);
+	json_arr_begin(j, "cases");
+	dump_case(j, d, "unsigned enum with bit 31", ue_id, high, 4, &opt_sets[0], NULL);
+	dump_case(j, d, "unsigned enum unnamed with bit 31", ue_id, other, 4, &opt_sets[0], NULL);
+	dump_case(j, d, "unsigned enum members with bit 31", holder_id, high, 8, &opt_sets[0], NULL);
+	json_arr_end(j);
+	json_obj_end(j);
+
+	btf_dump__free(d);
+	btf__free(btf);
+}
+
 int oracle_dump_data(const char *path) {
 	struct oracle_meta meta = {.case_name = "dump-data", .commit = true};
 	struct json j;
@@ -479,6 +517,7 @@ int oracle_dump_data(const char *path) {
 	json_arr_begin(&j, "groups");
 	object_group(&j, path);
 	synthetic_group(&j, machine());
+	enum_group(&j);
 	json_arr_end(&j);
 	json_obj_end(&j);
 	return 0;

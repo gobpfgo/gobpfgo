@@ -1,0 +1,16 @@
+{
+  "case": "core-match",
+  "libbpf_version": "1.9.0",
+  "arch": "x86_64",
+  "kernel": "6.18.63-3-lts",
+  "object": "core_enumval.bpf.o",
+  "target": "core_enumval_target.bpf.o",
+  "relos": [
+    {"section": "kprobe/do_sys_openat2", "insn_off": 0, "type_id": 5, "kind": 11, "access": "0", "name": "ev_signed", "cands": [
+        {"type_id": 3, "name": "ev_signed", "match": 1, "compat": 1}
+      ], "err": 0, "orig_val": 18446744073709551614, "new_val": 18446744073709551613, "validate": true, "poison": false, "new_insn": {"code": 24, "dst": 0, "src": 0, "off": 0, "imm": -3}},
+    {"section": "kprobe/do_sys_openat2", "insn_off": 16, "type_id": 6, "kind": 11, "access": "0", "name": "ev_unsigned", "cands": [
+        {"type_id": 1, "name": "ev_unsigned", "match": 1, "compat": 1}
+      ], "err": 0, "orig_val": 2147483648, "new_val": 2147483649, "validate": true, "poison": false, "new_insn": {"code": 24, "dst": 1, "src": 0, "off": 0, "imm": -2147483647}}
+  ]
+}

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: include/uapi/linux/btf.h
+// libbpf-source: src/btf.h
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: enum btf_kind, enum btf_func_linkage, struct btf_type, struct btf_member, struct btf_array, struct btf_enum, struct btf_param, struct btf_var, struct btf_var_secinfo, struct btf_decl_tag, struct btf_enum64, struct btf_loc_param, struct btf_loc, BTF_KIND_MAX
+// libbpf-symbols: enum btf_kind, enum btf_func_linkage, struct btf_type, struct btf_member, struct btf_array, struct btf_enum, struct btf_param, struct btf_var, struct btf_var_secinfo, struct btf_decl_tag, struct btf_enum64, struct btf_loc_param, struct btf_loc, BTF_KIND_MAX, btf_enum_value
 
 package btf
 
@@ -118,11 +119,23 @@ type Member struct {
 	BitfieldSize uint8
 }
 
-// Enum is one BTF_KIND_ENUM value.
+// Enum is one BTF_KIND_ENUM value. Value is stored signed whatever the
+// enum's signedness; EnumValue widens it.
 type Enum struct {
 	NameOff uint32
 	Name    string
 	Value   int32
+}
+
+// EnumValue returns the 32-bit enumerator e of the enum t as a 64-bit value:
+// sign-extended when t's kind flag marks it signed, zero-extended otherwise.
+// An unsigned enumerator of 0x80000000 is 0x80000000, not
+// 0xffffffff80000000.
+func EnumValue(t *Type, e Enum) uint64 {
+	if t.KindFlag {
+		return uint64(int64(e.Value))
+	}
+	return uint64(uint32(e.Value))
 }
 
 // Enum64 is one BTF_KIND_ENUM64 value.

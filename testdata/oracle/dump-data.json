@@ -1,6 +1,6 @@
 {
   "case": "dump-data",
-  "libbpf_commit": "4f05fb027a08a8a66d03916cf6a68a91e2c720ea",
+  "libbpf_commit": "e24cd4fb6774efcfffd37da12295630fe32bc061",
   "arch": "x86_64",
   "kernel": "6.18.63-3-lts",
   "opts": [
@@ -350,6 +350,15 @@
         {"name": "typedef of a type tag", "type_id": 12, "data": "01000000", "opts": "default", "ret": 4, "output": "(tagged_int)1"},
         {"name": "pointer to a type tag", "type_id": 14, "data": "0100000002000000", "opts": "default", "ret": 8, "output": "(int *)0x200000001"},
         {"name": "attribute type tag", "type_id": 15, "data": "01000000", "opts": "default", "ret": 4, "output": "(int)1"}
+      ]
+    },
+    {
+      "name": "enums",
+      "btf": "9feb0100200000000000000038000000380000001a000000000000000000000001000000010000060400000004000000000000800c00000002000004080000001600000001000000000000001800000001000000200000000075650055455f484947480075655f686f6c6465720061006200",
+      "cases": [
+        {"name": "unsigned enum with bit 31", "type_id": 1, "data": "00000080", "opts": "default", "ret": 4, "output": "(enum ue)UE_HIGH"},
+        {"name": "unsigned enum unnamed with bit 31", "type_id": 1, "data": "01000080", "opts": "default", "ret": 4, "output": "(enum ue)2147483649"},
+        {"name": "unsigned enum members with bit 31", "type_id": 2, "data": "0000008000000080", "opts": "default", "ret": 8, "output": "(struct ue_holder){\n\t.a = (enum ue)UE_HIGH,\n\t.b = (enum ue)UE_HIGH,\n}"}
       ]
     }
   ]
