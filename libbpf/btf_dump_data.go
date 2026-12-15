@@ -298,7 +298,7 @@ func (d *BtfDump) dumpTypeData(fname string, id uint32, off int, bitsOffset, bit
 	case btf.KindStruct, btf.KindUnion:
 		err = d.structData(t, off)
 	case btf.KindEnum, btf.KindEnum64:
-		err = d.enumMemberData(t, id, off, bitsOffset, bitSz)
+		err = d.enumMemberData(t, off, bitsOffset, bitSz)
 	case btf.KindVar:
 		err = d.varData(t, off)
 	case btf.KindDatasec:
@@ -376,7 +376,7 @@ func (d *BtfDump) checkZero(id uint32, off int, bitsOffset, bitSz uint8) int {
 		}
 		return errNoData
 	case btf.KindEnum, btf.KindEnum64:
-		value, err := d.getEnumValue(t, id, off)
+		value, err := d.getEnumValue(t, off)
 		if err != 0 {
 			return err
 		}
