@@ -566,3 +566,14 @@ func TestBpfLinkerArenaBssSectionMismatch(t *testing.T) {
 		})
 	}
 }
+
+// TestBpfLinkerArenaStaticPtrOracle links link_arena_ptr_a.bpf.o and
+// link_arena_ptr_b.bpf.o and compares the result with libbpf's linker. The
+// second object stores a pointer in arena to a static __arena variable,
+// which clang relocates against the .addr_space.1 section symbol, so the
+// offset stored in place grows by where that object's section lands in the
+// output.
+func TestBpfLinkerArenaStaticPtrOracle(t *testing.T) {
+	want := loadLinkerFixture(t, "linker-arena-ptr.json")
+	compareLinked(t, want, linkObjects(t, want.Objects...))
+}

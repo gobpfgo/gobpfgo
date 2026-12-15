@@ -82,7 +82,8 @@ C_SRCS := bench/bench.c oracle/main.c oracle/json.c oracle/oracle.c oracle/layou
 	testdata/progs/arena_ptr.bpf.c testdata/progs/arena_ptr_bad_reloc.bpf.c \
 	testdata/progs/arena_bss_no_map.bpf.c testdata/progs/arena_bss_bad_reloc.bpf.c \
 	testdata/progs/link_arena_bss_use.bpf.c testdata/progs/link_arena_bss_def.bpf.c \
-	testdata/progs/arena_default.bpf.c
+	testdata/progs/arena_default.bpf.c testdata/progs/link_arena_ptr_a.bpf.c \
+	testdata/progs/link_arena_ptr_b.bpf.c
 C_HDRS := oracle/json.h oracle/oracle.h oracle/usdt_notes.h \
 	testdata/progs/module_target.h testdata/progs/tcp_cc.h
 

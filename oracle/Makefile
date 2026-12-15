@@ -255,6 +255,7 @@ linker-fixture: $(ORACLE)
 	$(ORACLE) linker ../testdata/progs/link_map_extern.bpf.o ../testdata/progs/link_map_def.bpf.o > ../testdata/oracle/linker-map-extern.json
 	$(ORACLE) linker ../testdata/progs/link_map_def.bpf.o ../testdata/progs/link_map_extern.bpf.o > ../testdata/oracle/linker-map-extern-reverse.json
 	$(ORACLE) linker ../testdata/progs/link_map_extern.bpf.o > ../testdata/oracle/linker-map-extern-unresolved.json
+	$(ORACLE) linker ../testdata/progs/link_arena_ptr_a.bpf.o ../testdata/progs/link_arena_ptr_b.bpf.o > ../testdata/oracle/linker-arena-ptr.json
 
 subprog-fixture: $(ORACLE)
 	mkdir -p ../testdata/oracle

@@ -331,8 +331,9 @@ func (out *linkerOutput) rewriteRelos(in *linkerInput, s *objelf.Section, entrie
 // symbol stands for offset 0 of its section, so after merging the reference
 // must also move by the offset the referenced section landed at: in code,
 // the instruction immediate grows by that offset, counted in instructions
-// for a call; in data, only an R_BPF_64_ABS64 pointer to code is allowed and
-// the stored pointer grows by the offset.
+// for a call; in data, only an R_BPF_64_ABS64 pointer is allowed, to code or
+// from .addr_space.1 to a static __arena variable, and the stored offset
+// grows by the offset.
 func fixupSectionReloc(in *linkerInput, target *linkerSec, off uint64, targetExec bool, sym *objelf.Symbol, typ uint32) error {
 	if int(sym.SectionIndex) >= len(in.elf.Sections) {
 		return linkerErrorf(unix.EINVAL, "relocation against missing section #%d", sym.SectionIndex)
@@ -352,7 +353,7 @@ func fixupSectionReloc(in *linkerInput, target *linkerSec, off uint64, targetExe
 			delta = int32(refOff / bpfInsnSize)
 		}
 		le.PutUint32(insn[4:], uint32(int32(le.Uint32(insn[4:]))+delta))
-	case typ == objelf.R_BPF_64_ABS64 && refExec:
+	case typ == objelf.R_BPF_64_ABS64 && (refExec || target.name == arenaSec):
 		if off+8 > uint64(len(target.data)) {
 			return linkerErrorf(unix.EINVAL, "relocation at %#x is outside section %s", off, target.name)
 		}
