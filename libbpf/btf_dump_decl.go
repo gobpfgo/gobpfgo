@@ -203,7 +203,7 @@ func (d *BtfDump) emitTypeChain(s *dumpIDStack, fname string, level int) {
 			}
 			switch {
 			case t.KindFlag:
-				d.print(" __attribute__((%s))", t.Name)
+				d.print(" %s", t.Name)
 			default:
 				d.print(" __attribute__((btf_type_tag(\"%s\")))", t.Name)
 			}
