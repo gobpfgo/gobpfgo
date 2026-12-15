@@ -199,8 +199,6 @@ func (d *BtfDump) emitTypeChain(s *dumpIDStack, fname string, level int) {
 			switch {
 			case t.KindFlag:
 				d.print(" __attribute__((%s))", t.Name)
-			case t.Name == "arena":
-				d.print(" __attribute__((address_space(1))) __attribute__((btf_type_tag(\"arena\")))")
 			default:
 				d.print(" __attribute__((btf_type_tag(\"%s\")))", t.Name)
 			}
