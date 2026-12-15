@@ -181,7 +181,7 @@ type libbpfSecDef struct {
 }
 
 // libbpfSectionDefs is section_defs from src/libbpf.c at libbpf commit
-// 4f05fb027a08a8a66d03916cf6a68a91e2c720ea, entry for entry and in its
+// cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5, entry for entry and in its
 // order, with SEC_DEF's short program type spelled out and an attach type
 // of 0 written BPF_ATTACH_TYPE_UNSPEC.
 var libbpfSectionDefs = []libbpfSecDef{

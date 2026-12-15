@@ -9,7 +9,7 @@ A benchmark suite that times the Go port against C libbpf on the same host and k
 - Linux on x86-64 or arm64, with kernel BTF at `/sys/kernel/btf/vmlinux`. The attach benchmark also needs the kprobe PMU and BPF perf links (5.15 or newer), and its target, `bpf_fentry_test1`, which every kernel since 5.5 has.
 - Root for `load`, `map` and `attach`. Without it they print a skip line with the errno on both sides. `open`, `btf`, `linker` and `dump` need no privileges.
 - A C compiler, `make`, `pkg-config` and the libelf and zlib development files, as for the oracle, and glibc 2.33 or newer, for `mallinfo2`.
-- A libbpf source checkout at the commit the port pins, [`4f05fb0`](https://github.com/libbpf/libbpf/commit/4f05fb027a08a8a66d03916cf6a68a91e2c720ea). The default `LIBBPF=../libbpf` is the Go package when make runs in `bench/`, the same as for the oracle, so always pass the checkout. The build stops with a message if `LIBBPF` is not a libbpf tree.
+- A libbpf source checkout at the commit the port pins, [`cd87fc1`](https://github.com/libbpf/libbpf/commit/cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5). The default `LIBBPF=../libbpf` is the Go package when make runs in `bench/`, the same as for the oracle, so always pass the checkout. The build stops with a message if `LIBBPF` is not a libbpf tree.
 - The Go toolchain from `go.mod`. The Go half runs with `GOMAXPROCS=1`; `GOGC` defaults to 100 and can be set to `off` for a GC control run.
 - `taskset` from util-linux.
 

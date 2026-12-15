@@ -37,6 +37,12 @@ are fixes only.
 - The manual's How to write an eBPF program in Go page, the cilium/ebpf vs
   libbpfgo vs gobpfgo comparison, and a minimal ring buffer example with the
   `step11-ringbuffer` example program.
+- `libbpf`: a pointer stored in a global `__arena` variable is relocated at
+  load to the address of the variable it points at, and the static linker
+  keeps such a pointer to a static `__arena` variable. Zero-initialized
+  `__arena` variables in `.bss.addr_space.1` follow the arena's data
+  instead of becoming a `.bss` map, and either section without an `ARENA`
+  map fails the open with `ENOENT`.
 
 ### Changed
 
@@ -46,6 +52,36 @@ are fixes only.
   Buffers chapter covered before. The chapters moved from `/guide/` and
   `/start/what-is-ebpf/` to `/fundamentals/` and `/guides/`, and the old
   URLs redirect to the new ones.
+- The port follows libbpf
+  [`cd87fc1`](https://github.com/libbpf/libbpf/commit/cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5),
+  34 upstream commits after the 0.1.0 pin. `make deps` fetches that
+  commit, so an existing `third_party/libbpf` has to be removed first.
+- `libbpf`: an `ARENA` map without `max_entries` gets 4 GiB of pages
+  instead of 0, which the kernel rejects.
+- `libbpf`: `RingBufferPoll`, `RingBufferConsume` and `RingBufferConsumeN`
+  return `EOPNOTSUPP` when the reader holds a ring of a
+  `BPF_F_RB_OVERWRITE` map, whose producer can overwrite unread records.
+- `libbpf`: `BpfProgramSetLoadStrategy` and `BpfProgramSetAutoload` refuse
+  a subprogram with `EINVAL` for every strategy, not only the manual one.
+- `libbpf`: the BTF dump prints a type tag named `arena` like any other
+  type tag, prints the decl tags that target a type tag in its place, and
+  prints a kflagged decl or type tag as is, without
+  `__attribute__((...))`.
+
+### Fixed
+
+- `libbpf`: 32-bit enum values are zero-extended unless the enum is
+  signed, in the typed dump, in a map definition's `__ulong` fields and in
+  CO-RE enum value relocations.
+- `libbpf`: the typed dump reads an unaligned enum's value instead of 0,
+  and checks an enum bitfield for zero by its bits alone.
+- `libbpf`: a CO-RE relocation of an ALU instruction whose local value has
+  bit 31 set no longer fails as an unexpected instruction.
+- `libbpf`: a struct_ops program for member 59, 60 or 61 of a struct in a
+  module loads, and no map of a `?.struct_ops` or `?.struct_ops.link`
+  section is created by default, not only the first one.
+- `libbpf`: the static linker refuses an `__arena` extern and its
+  definition in different sections with `EINVAL` instead of panicking.
 
 ## [0.1.0] - 2026-12-01
 
