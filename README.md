@@ -32,7 +32,7 @@ gobpfgo is a port of libbpf to pure Go, close to 1:1 in API and behavior. Your B
 go get github.com/gobpfgo/gobpfgo@latest
 ```
 
-The latest stable release is `v0.1.0`. `@main` is the development channel:
+The latest stable release is `v0.2.0`. `@main` is the development channel:
 it resolves to a pseudo-version of the latest commit and is not covered by
 the stable support statement. gobpfgo is pre-1.0, so a minor release may
 change the API; patch releases are fixes. See [CHANGELOG.md](CHANGELOG.md)

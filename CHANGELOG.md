@@ -10,6 +10,8 @@ are fixes only.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-15
+
 ### Added
 
 - `bpf/typed`: `Cached.Wait` joins the refreshes `GetAsync` started, so the
@@ -128,5 +130,6 @@ with no cgo and no `unsafe`.
 - The oracle, the six-tier test matrix, the benchmarks, `make deps`, and
   CI.
 
-[Unreleased]: https://github.com/gobpfgo/gobpfgo/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/gobpfgo/gobpfgo/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/gobpfgo/gobpfgo/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/gobpfgo/gobpfgo/releases/tag/v0.1.0
