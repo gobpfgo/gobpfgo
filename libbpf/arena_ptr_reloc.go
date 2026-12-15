@@ -40,7 +40,7 @@ func collectArenaRelos(e *objelf.Object, sec *objelf.Section, layout arenaLayout
 	ptrs := make([]arenaPtr, 0, len(sec.Relocs))
 	for i, rel := range sec.Relocs {
 		if int(rel.SymbolIndex) >= len(e.Symbols) {
-			prWarn("sec '.rel%s': failed to get relo #%d\n", arenaSec, i)
+			prWarn("sec '.rel%s': symbol #%d not found for relo #%d\n", arenaSec, rel.SymbolIndex, i)
 			return nil, &Error{Op: "bpf_object__open", Errno: libbpfErrnoFormat}
 		}
 		sym := e.Symbols[rel.SymbolIndex]
