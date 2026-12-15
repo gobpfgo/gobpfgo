@@ -159,8 +159,8 @@ struct gobpfgo_other_ops cases_reuse_type = {
 	.run = (void *)cases_run,
 };
 
-// A '?' link section: its maps get BPF_F_LINK. libbpf strips the '?' while
-// it reads the section's first variable, so only that map is not created.
+// A '?' link section: its maps get BPF_F_LINK, and none of them is created
+// by default.
 SEC("?.struct_ops.link")
 struct gobpfgo_ops___ok cases_link_off = {
 	.run   = (void *)cases_run,
