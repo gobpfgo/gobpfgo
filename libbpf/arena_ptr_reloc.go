@@ -29,12 +29,14 @@ const rBPF64Abs64 = 2
 
 // collectArenaRelos resolves the relocations of the arena section sec of
 // the object e and returns the pointers it stores. A pointer stored in a
-// variable of the section points at a variable of the arena, and the store
-// holds the variable's offset from the section's start, so a relocation of
-// another type, or one against a variable of another section, fails with
-// LIBBPF_ERRNO__RELOC and libbpf's message. A relocation whose symbol the
-// object lacks fails with LIBBPF_ERRNO__FORMAT.
-func collectArenaRelos(e *objelf.Object, sec *objelf.Section) ([]arenaPtr, error) {
+// variable of the section points at a variable of the arena, in sec or in
+// the bss section layout names, and the store holds the offset from that
+// variable's start, so a relocation of another type, or one against a
+// variable of another section, fails with LIBBPF_ERRNO__RELOC and libbpf's
+// message. A target in the bss section is placed where layout puts it in
+// the image. A relocation whose symbol the object lacks fails with
+// LIBBPF_ERRNO__FORMAT.
+func collectArenaRelos(e *objelf.Object, sec *objelf.Section, layout arenaLayout) ([]arenaPtr, error) {
 	ptrs := make([]arenaPtr, 0, len(sec.Relocs))
 	for i, rel := range sec.Relocs {
 		if int(rel.SymbolIndex) >= len(e.Symbols) {
@@ -42,11 +44,16 @@ func collectArenaRelos(e *objelf.Object, sec *objelf.Section) ([]arenaPtr, error
 			return nil, &Error{Op: "bpf_object__open", Errno: libbpfErrnoFormat}
 		}
 		sym := e.Symbols[rel.SymbolIndex]
-		if rel.Type != rBPF64Abs64 || int(sym.SectionIndex) != sec.Index {
+		shndx := int(sym.SectionIndex)
+		if rel.Type != rBPF64Abs64 || (shndx != sec.Index && (layout.bssShndx == 0 || shndx != layout.bssShndx)) {
 			prWarn("sec '%s': pointer to '%s' at offset %d: it's not in arena\n", arenaSec, sym.Name, rel.Offset)
 			return nil, &Error{Op: "bpf_object__open", Errno: libbpfErrnoReloc}
 		}
-		ptrs = append(ptrs, arenaPtr{at: int(rel.Offset), target: int(sym.Value)})
+		target := int(sym.Value)
+		if layout.bssShndx != 0 && shndx == layout.bssShndx {
+			target += layout.bssOff
+		}
+		ptrs = append(ptrs, arenaPtr{at: int(rel.Offset), target: target})
 	}
 	return ptrs, nil
 }

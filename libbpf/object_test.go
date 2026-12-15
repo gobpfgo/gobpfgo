@@ -407,8 +407,9 @@ func TestOpenMapsPointAtObject(t *testing.T) {
 		// struct_ops_bad_prog.bpf.o points a struct_ops member at an XDP
 		// program, which the open refuses too; TestStructOpsOpenOracle
 		// covers it. The open refuses arena_no_map.bpf.o,
-		// arena_two_maps.bpf.o and arena_bad_reloc.bpf.o for their ARENA
-		// maps; TestArenaOpenErrors covers them, and arena_ptr_bad_reloc.bpf.o
+		// arena_two_maps.bpf.o, arena_bad_reloc.bpf.o,
+		// arena_bss_no_map.bpf.o and arena_bss_bad_reloc.bpf.o for their
+		// ARENA maps; TestArenaOpenErrors covers them, and arena_ptr_bad_reloc.bpf.o
 		// for its pointer outside the arena; TestArenaPtrOpenBadReloc covers
 		// it. The open refuses each
 		// map_in_map_err_*.bpf.o and map_attrs_err_*.bpf.o for its map
@@ -425,7 +426,7 @@ func TestOpenMapsPointAtObject(t *testing.T) {
 		case "link_extern_a.bpf.o", "link_extern_weak.bpf.o", "link_map_extern.bpf.o",
 			"sec_manual_struct_ops.bpf.o", "struct_ops_bad_prog.bpf.o",
 			"arena_no_map.bpf.o", "arena_two_maps.bpf.o", "arena_bad_reloc.bpf.o",
-			"arena_ptr_bad_reloc.bpf.o":
+			"arena_ptr_bad_reloc.bpf.o", "arena_bss_no_map.bpf.o", "arena_bss_bad_reloc.bpf.o":
 			continue
 		}
 		data, err := os.ReadFile(path)

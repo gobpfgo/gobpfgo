@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/gobpfgo/gobpfgo/internal/sys"
@@ -232,15 +233,35 @@ func fixtureArenaImage(t *testing.T, f arenaFixture) []byte {
 
 // fixtureArenaDataOff is where libbpf placed the globals in the fixture's
 // run: at the end of the arena when the arena's end held the image after
-// the load, at its start otherwise.
+// the load, the pointers it stores aside, at its start otherwise.
 func fixtureArenaDataOff(t *testing.T, f arenaFixture) int {
 	t.Helper()
 
-	image := fixtureArenaImage(t, f)
-	if !bytes.Equal(mustDecodeHex(t, f.Arena.Tail), image) {
+	image, ptrs := fixtureArenaImage(t, f), arenaObjectPtrs(t)
+	if !bytes.Equal(maskArenaPtrs(mustDecodeHex(t, f.Arena.Tail), ptrs), maskArenaPtrs(image, ptrs)) {
 		return 0
 	}
 	return f.PageSize*int(fixtureArenaSpec(t, f).MaxEntries) - roundup(len(image), f.PageSize)
+}
+
+// arenaObjectPtrs returns the pointers the global __arena variables of
+// arena.bpf.o store, as the open collects them.
+func arenaObjectPtrs(t *testing.T) []arenaPtr {
+	t.Helper()
+	return slices.Clone(findArenaMap(t, openProg(t, arenaObject)).arenaPtrs)
+}
+
+// maskArenaPtrs returns a copy of b, the arena's bytes from where the
+// globals start, with the 8 bytes of each pointer in ptrs cleared: the load
+// stores an address there, which differs from one process to the next.
+func maskArenaPtrs(b []byte, ptrs []arenaPtr) []byte {
+	out := bytes.Clone(b)
+	for _, p := range ptrs {
+		if p.at >= 0 && p.at+8 <= len(out) {
+			clear(out[p.at : p.at+8])
+		}
+	}
+	return out
 }
 
 // normalizeMapFDs returns a copy of insns, the code of a program of obj,
@@ -432,10 +453,15 @@ func TestArenaInitialValueState(t *testing.T) {
 	if len(value) != obj.arenaDataSz || &value[0] != &obj.arenaData[0] {
 		t.Fatalf("initial value of %d bytes does not alias the object's %d", len(value), obj.arenaDataSz)
 	}
-	if !bytes.Equal(value, obj.elf.Sections[obj.arenaShndx].Data) {
-		t.Errorf("initial value %x, want the section's bytes", value)
+	data := obj.elf.Sections[sectionIndexByName(obj.elf, ".addr_space.1")].Data
+	bss := obj.elf.Sections[sectionIndexByName(obj.elf, ".bss.addr_space.1")]
+	if !bytes.Equal(value[:min(len(value), len(data))], data) {
+		t.Errorf("initial value %x, want .addr_space.1's bytes %x first", value, data)
 	}
-	checkMapOpError(t, "set 41 bytes", BpfMapSetInitialValue(m, make([]byte, len(value)+1)), "bpf_map__set_initial_value", unix.EINVAL)
+	if off := roundup(len(data), int(bss.Addralign)); len(value) != off+int(bss.Size) || slices.ContainsFunc(value[min(len(value), len(data)):], func(b byte) bool { return b != 0 }) {
+		t.Errorf("initial value %x, want .bss.addr_space.1's %d zeros from offset %d", value, bss.Size, off)
+	}
+	checkMapOpError(t, "set a byte too many", BpfMapSetInitialValue(m, make([]byte, len(value)+1)), "bpf_map__set_initial_value", unix.EINVAL)
 
 	small := openProg(t, "arena_small.bpf.o")
 	sm := findArenaMap(t, small)

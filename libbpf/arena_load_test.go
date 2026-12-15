@@ -79,13 +79,16 @@ func openArenaForLoad(t *testing.T) (*BpfObject, *BpfMap, []byte) {
 // kernel's ARENA map, the mapped arena with the image the open set, at the
 // start of the arena or at its end as the kernel allows, the initial value
 // as live arena memory, the maps the kernel bound to each program, the
-// arena included through the fd array, and the final code. One getppid
-// then runs both programs, which read and write the globals in the arena
-// and record what they read in .bss.
+// arena included through the fd array, and the final code. The pointer a
+// global __arena variable stores holds an address of this process, so it
+// is compared with its target in the mapping instead of the fixture. One
+// getppid then runs both programs, which read and write the globals in the
+// arena, one through that pointer, and record what they read in .bss.
 func TestArenaLoadOracle(t *testing.T) {
 	skipWithoutArena(t)
 	f := readArenaFixture(t)
 	obj, m, image := openArenaForLoad(t)
+	ptrs := slices.Clone(m.arenaPtrs)
 	loadOrSkip(t, obj)
 
 	place := arenaPlacement{moved: obj.arenaDataOff != fixtureArenaDataOff(t, f)}
@@ -94,11 +97,12 @@ func TestArenaLoadOracle(t *testing.T) {
 	if len(m.mmaped) != arenaMmapSize(m) {
 		t.Fatalf("arena mapping of %d bytes, want %d", len(m.mmaped), arenaMmapSize(m))
 	}
-	if got := m.mmaped[obj.arenaDataOff : obj.arenaDataOff+len(image)]; !bytes.Equal(got, image) {
+	if got := m.mmaped[obj.arenaDataOff : obj.arenaDataOff+len(image)]; !bytes.Equal(maskArenaPtrs(got, ptrs), maskArenaPtrs(image, ptrs)) {
 		t.Errorf("arena at offset %d = %x, want the image %x", obj.arenaDataOff, got, image)
 	}
+	checkArenaPtrs(t, "after the load", m, ptrs, image, obj.arenaDataOff)
 	head, tail := place.headTail(t, f.Arena.InitialValue, f.Arena.Tail)
-	checkArenaBytes(t, "after the load", m, head, tail)
+	checkArenaBytes(t, "after the load", m, head, tail, ptrs, obj.arenaDataOff != 0)
 	checkMapOpError(t, "set after the load", BpfMapSetInitialValue(m, image), "bpf_map__set_initial_value", unix.EBUSY)
 	checkArenaPrograms(t, obj, f, place)
 
@@ -107,7 +111,8 @@ func TestArenaLoadOracle(t *testing.T) {
 		t.Errorf(".bss after the run = %x, want %x", got, want)
 	}
 	head, tail = place.headTail(t, f.Run.InitialValue, f.Run.Tail)
-	checkArenaBytes(t, "after the run", m, head, tail)
+	checkArenaBytes(t, "after the run", m, head, tail, ptrs, obj.arenaDataOff != 0)
+	checkArenaPtrs(t, "after the run", m, ptrs, image, obj.arenaDataOff)
 }
 
 // checkLoadedArenaMap compares the kernel's info of the ARENA map m with
@@ -125,15 +130,42 @@ func checkLoadedArenaMap(t *testing.T, m *BpfMap, want arenaLoaded) {
 }
 
 // checkArenaBytes requires BpfMapInitialValue of the ARENA map m, the start
-// of the arena, to be head and the end of the arena to be tail.
-func checkArenaBytes(t *testing.T, what string, m *BpfMap, head, tail []byte) {
+// of the arena, to be head and the end of the arena to be tail, the
+// pointers in ptrs aside in the end that holds the globals, the end of the
+// arena when atEnd is set.
+func checkArenaBytes(t *testing.T, what string, m *BpfMap, head, tail []byte, ptrs []arenaPtr, atEnd bool) {
 	t.Helper()
 
-	if got := BpfMapInitialValue(m); !bytes.Equal(got, head) {
+	mask := func(b []byte, globals bool) []byte {
+		if globals {
+			return maskArenaPtrs(b, ptrs)
+		}
+		return b
+	}
+	if got := BpfMapInitialValue(m); !bytes.Equal(mask(got, !atEnd), mask(head, !atEnd)) {
 		t.Errorf("%s: initial value %x, want %x", what, got, head)
 	}
-	if got := arenaEnd(m, len(tail)); !bytes.Equal(got, tail) {
+	if got := arenaEnd(m, len(tail)); !bytes.Equal(mask(got, atEnd), mask(tail, atEnd)) {
 		t.Errorf("%s: end of the arena %x, want %x", what, got, tail)
+	}
+}
+
+// checkArenaPtrs requires each pointer in ptrs, in the arena of m with the
+// globals at off, to hold the address of its target in the mapping: the
+// mapping's address, plus off, the target's offset and the value image
+// stored there.
+func checkArenaPtrs(t *testing.T, what string, m *BpfMap, ptrs []arenaPtr, image []byte, off int) {
+	t.Helper()
+
+	if len(ptrs) == 0 {
+		t.Fatalf("%s: the arena stores no pointer", what)
+	}
+	start := sys.AddrOf(m.mmaped)
+	for _, p := range ptrs {
+		want := start + uint64(off+p.target) + binary.NativeEndian.Uint64(image[p.at:])
+		if got := binary.NativeEndian.Uint64(m.mmaped[off+p.at:]); got != want {
+			t.Errorf("%s: pointer at %d = %#x, want %#x", what, p.at, got, want)
+		}
 	}
 }
 
@@ -216,13 +248,15 @@ func TestArenaNamedLoad(t *testing.T) {
 // TestArenaFailedLoadKeepsMapping makes the load fail after it mapped the
 // arena: count_runs, given no program type, fails its load with EINVAL
 // once the maps exist. As with libbpf the arena stays mapped with the
-// globals in it until the close, and the initial value is still the
-// arena's memory: the fixture's bytes, or the untouched start of the arena
-// when the globals went to the other end.
+// globals in it until the close, its pointer already an address, and the
+// initial value is still the arena's memory: the fixture's bytes, the
+// pointer aside, or the untouched start of the arena when the globals went
+// to the other end.
 func TestArenaFailedLoadKeepsMapping(t *testing.T) {
 	skipWithoutArena(t)
 	f := readArenaFixture(t)
 	obj, m, image := openArenaForLoad(t)
+	ptrs := slices.Clone(m.arenaPtrs)
 	mustSucceed(t, "untype count_runs", BpfProgramSetType(findProgram(t, obj, "count_runs"), BPF_PROG_TYPE_UNSPEC))
 	err := BpfObjectLoad(obj)
 	skipIfNotPermitted(t, err)
@@ -232,16 +266,17 @@ func TestArenaFailedLoadKeepsMapping(t *testing.T) {
 	if obj.arenaDataOff != fixtureArenaDataOff(t, f) {
 		want = make([]byte, len(want))
 	}
-	if got := BpfMapInitialValue(m); !bytes.Equal(got, want) {
+	if got := BpfMapInitialValue(m); !bytes.Equal(maskArenaPtrs(got, ptrs), maskArenaPtrs(want, ptrs)) {
 		t.Errorf("initial value after the failed load = %x, want %x", got, want)
 	}
 
 	if len(m.mmaped) != arenaMmapSize(m) || BpfMapFD(m) != -1 {
 		t.Fatalf("after the failed load: mapping of %d bytes, descriptor %d", len(m.mmaped), BpfMapFD(m))
 	}
-	if got := m.mmaped[obj.arenaDataOff : obj.arenaDataOff+len(image)]; !bytes.Equal(got, image) {
+	if got := m.mmaped[obj.arenaDataOff : obj.arenaDataOff+len(image)]; !bytes.Equal(maskArenaPtrs(got, ptrs), maskArenaPtrs(image, ptrs)) {
 		t.Errorf("arena after the failed load = %x, want the image", got)
 	}
+	checkArenaPtrs(t, "after the failed load", m, ptrs, image, obj.arenaDataOff)
 	if got := BpfMapInitialValue(m); &got[0] != &m.mmaped[0] {
 		t.Errorf("initial value after the failed load is not the arena's start")
 	}

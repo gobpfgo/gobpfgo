@@ -119,14 +119,16 @@ type BpfObject struct {
 	funcPtrMaps []funcPtrMap
 
 	// arenaMap is the object's ARENA map, the only one its .maps section
-	// may declare, or nil. arenaShndx is the ELF index of the .addr_space.1
-	// section that holds the global __arena variables, or 0 without one.
-	// arenaData is a copy of that section's bytes, the arena map's initial
-	// value until the load copies it into the mapped arena and drops it;
-	// arenaDataSz stays the section's size. arenaDataOff is where the load
-	// places the variables in the arena, as layoutArena describes.
+	// may declare, or nil. arenaLayout holds the ELF indexes of the
+	// .addr_space.1 and .bss.addr_space.1 sections that hold the global
+	// __arena variables, 0 for a missing one, and where the second starts
+	// in the image. arenaData is that image, the first section's bytes and
+	// the second's zeros, the arena map's initial value until the load
+	// copies it into the mapped arena and drops it; arenaDataSz stays the
+	// image's size. arenaDataOff is where the load places the variables in
+	// the arena, as layoutArena describes.
 	arenaMap     *BpfMap
-	arenaShndx   int
+	arenaLayout  arenaLayout
 	arenaData    []byte
 	arenaDataSz  int
 	arenaDataOff int
@@ -448,7 +450,7 @@ func openBytes(path string, data []byte, name string, opts *BpfObjectOpenOpts, t
 	if err != nil {
 		return nil, withPath(err, path)
 	}
-	arenaMap, arenaShndx, arenaData, err := initArena(e, maps)
+	arenaMap, arenaLayout, err := initArena(e, maps)
 	if err != nil {
 		return nil, withPath(err, path)
 	}
@@ -477,9 +479,9 @@ func openBytes(path string, data []byte, name string, opts *BpfObjectOpenOpts, t
 		externs:     externs,
 		kconfigMap:  kconfigMap,
 		arenaMap:    arenaMap,
-		arenaShndx:  arenaShndx,
-		arenaData:   arenaData,
-		arenaDataSz: len(arenaData),
+		arenaLayout: arenaLayout,
+		arenaData:   arenaLayout.image,
+		arenaDataSz: len(arenaLayout.image),
 	}
 	for _, m := range maps {
 		m.obj = obj
@@ -529,8 +531,8 @@ func initObjectPrograms(obj *BpfObject, stOpsMaps []*BpfMap) error {
 		return err
 	}
 
-	if obj.arenaShndx != 0 && obj.arenaMap == nil {
-		if err := checkArenaRelos(e, programs, obj.arenaShndx); err != nil {
+	if (obj.arenaLayout.shndx != 0 || obj.arenaLayout.bssShndx != 0) && obj.arenaMap == nil {
+		if err := checkArenaRelos(e, programs, obj.arenaLayout); err != nil {
 			return err
 		}
 	}

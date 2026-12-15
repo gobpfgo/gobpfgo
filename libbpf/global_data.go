@@ -65,6 +65,8 @@ func dataSectionType(s *objelf.Section) libbpfMapType {
 		case secNameIs(s.Name, percpuSec):
 			return libbpfMapPercpu
 		}
+	case s.Type == elf.SHT_NOBITS && s.Name == arenaBssSec:
+		return libbpfMapUnspec
 	case s.Type == elf.SHT_NOBITS && secNameIs(s.Name, bssSec):
 		return libbpfMapBss
 	}

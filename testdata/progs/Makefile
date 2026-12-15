@@ -62,7 +62,7 @@ BPF_OBJS := kprobe.bpf.o core.bpf.o core_kernel.bpf.o core_missing.bpf.o \
 	struct_ops_bad_prog.bpf.o struct_ops_cases.bpf.o map_autocreate.bpf.o \
 	btf_custom.bpf.o arena.bpf.o arena_no_map.bpf.o arena_two_maps.bpf.o \
 	arena_bad_reloc.bpf.o arena_small.bpf.o arena_named.bpf.o arena_ptr.bpf.o \
-	arena_ptr_bad_reloc.bpf.o \
+	arena_ptr_bad_reloc.bpf.o arena_bss_no_map.bpf.o arena_bss_bad_reloc.bpf.o \
 	dump_data.bpf.o \
 	xdp_update.bpf.o user_ringbuf.bpf.o ringbuf_size.bpf.o map_in_map.bpf.o \
 	map_in_map_bad_inner.bpf.o live_data.bpf.o map_pin.bpf.o \

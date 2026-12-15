@@ -811,11 +811,15 @@ func recordReloc(obj *BpfObject, p *BpfProgram, rel elf.Reloc, insns []byte) (pr
 	if symIsSubprog(sym, obj.textShndx) {
 		return recordSubprogAddrReloc(p, insn, sym, symName, off)
 	}
-	if obj.arenaShndx != 0 && shndx == obj.arenaShndx {
+	if obj.arenaLayout.isArenaSection(shndx) {
 		if obj.arenaMap == nil {
 			return progReloc{}, errors.New(arenaRelocMessage(p, off/bpfInsnLength))
 		}
-		return progReloc{kind: relocData, insnOff: off, m: obj.arenaMap, symOff: uint32(sym.Value)}, nil
+		symOff := uint32(sym.Value)
+		if shndx == obj.arenaLayout.bssShndx {
+			symOff += uint32(obj.arenaLayout.bssOff)
+		}
+		return progReloc{kind: relocData, insnOff: off, m: obj.arenaMap, symOff: symOff}, nil
 	}
 
 	sec := &obj.elf.Sections[shndx]

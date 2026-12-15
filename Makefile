@@ -79,7 +79,8 @@ C_SRCS := bench/bench.c oracle/main.c oracle/json.c oracle/oracle.c oracle/layou
 	testdata/progs/prog_handlers.bpf.c testdata/progs/map_slots.bpf.c \
 	testdata/progs/map_slots_errors.bpf.c testdata/progs/core_ptr.bpf.c \
 	testdata/progs/core_enumval.bpf.c testdata/progs/core_enumval_target.c \
-	testdata/progs/arena_ptr.bpf.c testdata/progs/arena_ptr_bad_reloc.bpf.c
+	testdata/progs/arena_ptr.bpf.c testdata/progs/arena_ptr_bad_reloc.bpf.c \
+	testdata/progs/arena_bss_no_map.bpf.c testdata/progs/arena_bss_bad_reloc.bpf.c
 C_HDRS := oracle/json.h oracle/oracle.h oracle/usdt_notes.h \
 	testdata/progs/module_target.h testdata/progs/tcp_cc.h
 
