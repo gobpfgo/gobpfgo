@@ -9,10 +9,12 @@ import (
 	"encoding/binary"
 	"errors"
 	"math"
+	"os"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/gobpfgo/gobpfgo/internal/sys"
 	"golang.org/x/sys/unix"
 )
 
@@ -223,4 +225,93 @@ func checkPollTimeouts(t *testing.T, wake func(time.Duration), poll func(timeout
 			t.Errorf("poll with timeout %s returned after %v, want between %v and %v", tt.name, elapsed, tt.min, tt.max)
 		}
 	}
+}
+
+// TestRingBufferOverwriteRefused checks that a reader holding a
+// BPF_F_RB_OVERWRITE ring refuses poll, consume and consume_n with
+// EOPNOTSUPP before it waits or consumes any ring: the record queued in the
+// ring before it stays queued, and consume_n of 0 still reports the
+// refusal. Without the overwrite ring, consume_n of 0 leaves the record
+// queued and consume reads it, so the stand-in ring is consumable.
+func TestRingBufferOverwriteRefused(t *testing.T) {
+	rb, _ := newStandInRingBuffer(t)
+	// The stand-in rings are not mappings; drop them before RingBufferFree,
+	// whose cleanup was registered first and so runs after this one.
+	t.Cleanup(func() { rb.rings = nil })
+	calls := 0
+	sample := func(any, []byte) int {
+		calls++
+		return 0
+	}
+	queued := standInRing(sample, []byte{1, 2, 3, 4})
+	rb.rings = []*ringBufferRing{queued, {overwrite: true, sampleFn: sample}}
+
+	_, err := RingBufferPoll(rb, 200)
+	checkUserRingError(t, "poll", err, "ring_buffer__poll", unix.EOPNOTSUPP)
+	_, err = RingBufferConsume(rb)
+	checkUserRingError(t, "consume", err, "ring_buffer__consume", unix.EOPNOTSUPP)
+	for _, n := range []int{0, 1} {
+		_, err = RingBufferConsumeN(rb, n)
+		checkUserRingError(t, "consume_n", err, "ring_buffer__consume_n", unix.EOPNOTSUPP)
+	}
+	if calls != 0 || binary.NativeEndian.Uint64(queued.consumer) != 0 {
+		t.Fatalf("refused calls consumed: %d callbacks, consumer position %d", calls, binary.NativeEndian.Uint64(queued.consumer))
+	}
+
+	rb.rings = rb.rings[:1]
+	if n, err := RingBufferConsumeN(rb, 0); n != 0 || err != nil || calls != 0 {
+		t.Fatalf("consume_n of 0 = %d, %v with %d callbacks, want 0, nil and none", n, err, calls)
+	}
+	if n, err := RingBufferConsume(rb); n != 1 || err != nil || calls != 1 {
+		t.Fatalf("consume = %d, %v with %d callbacks, want 1, nil and one", n, err, calls)
+	}
+}
+
+// standInRing returns a 16-byte ring in plain memory that holds one record
+// with payload, at most 8 bytes, and the producer position after it.
+func standInRing(sampleFn RingBufferSampleFunc, payload []byte) *ringBufferRing {
+	const size = 16
+	r := &ringBufferRing{
+		mask:     size - 1,
+		consumer: make([]byte, 8),
+		producer: make([]byte, 8),
+		data:     make([]byte, 2*size),
+		sampleFn: sampleFn,
+	}
+	binary.NativeEndian.PutUint32(r.data, uint32(len(payload)))
+	copy(r.data[ringbufHeaderSize:], payload)
+	binary.NativeEndian.PutUint64(r.producer, uint64(ringRecordLen(len(payload))))
+	return r
+}
+
+// TestRingBufferOverwriteMap creates a BPF_F_RB_OVERWRITE ring buffer map,
+// which RingBufferNew accepts as libbpf's ring_buffer__new does, and checks
+// that consuming it through callbacks is EOPNOTSUPP. It needs root and a
+// kernel with overwrite ring buffers, and skips on a kernel that refuses the
+// flag.
+func TestRingBufferOverwriteMap(t *testing.T) {
+	attr := &sys.MapCreateAttr{
+		MapType:    uint32(BPF_MAP_TYPE_RINGBUF),
+		MaxEntries: uint32(os.Getpagesize()),
+		MapFlags:   sys.BPF_F_RB_OVERWRITE,
+	}
+	fd, err := sys.MapCreate(attr, nil)
+	skipIfNotPermitted(t, err)
+	if errors.Is(err, unix.EINVAL) {
+		t.Skipf("the kernel has no overwrite ring buffers: %v", err)
+	}
+	if err != nil {
+		t.Fatalf("create the overwrite ring buffer: %v", err)
+	}
+	defer unix.Close(fd)
+
+	rb, err := RingBufferNew(fd, func(any, []byte) int { return 0 }, nil, nil)
+	if err != nil {
+		t.Fatalf("RingBufferNew: %v", err)
+	}
+	defer RingBufferFree(rb)
+	_, err = RingBufferConsume(rb)
+	checkUserRingError(t, "consume", err, "ring_buffer__consume", unix.EOPNOTSUPP)
+	_, err = RingBufferPoll(rb, 0)
+	checkUserRingError(t, "poll", err, "ring_buffer__poll", unix.EOPNOTSUPP)
 }

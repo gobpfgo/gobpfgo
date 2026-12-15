@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: include/uapi/linux/bpf.h
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: enum bpf_cmd, enum bpf_map_type, enum bpf_prog_type, enum bpf_func_id, enum bpf_attach_type, BPF_OBJ_NAME_LEN, BPF_F_ID, BPF_F_TOKEN_FD
+// libbpf-symbols: enum bpf_cmd, enum bpf_map_type, enum bpf_prog_type, enum bpf_func_id, enum bpf_attach_type, BPF_OBJ_NAME_LEN, BPF_F_ID, BPF_F_TOKEN_FD, BPF_F_RB_OVERWRITE
 
 //go:build linux && (amd64 || arm64)
 
@@ -54,6 +54,11 @@ const BPF_F_ID = 1 << 5
 // BPF_PROG_LOAD, btf_flags of BPF_BTF_LOAD and open_flags of
 // BPF_BTF_GET_FD_BY_ID.
 const BPF_F_TOKEN_FD = 1 << 16
+
+// BPF_F_RB_OVERWRITE, in a ring buffer's map_flags, lets the producer
+// overwrite the oldest records when the ring is full, so a reader can no
+// longer trust the record headers behind its consumer position.
+const BPF_F_RB_OVERWRITE = 1 << 19
 
 // Attach types from enum bpf_attach_type that select a member of the
 // BPF_LINK_CREATE union in LinkCreateAttr.Marshal.
