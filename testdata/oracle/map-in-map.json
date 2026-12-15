@@ -1,6 +1,6 @@
 {
   "case": "map-in-map",
-  "libbpf_commit": "4f05fb027a08a8a66d03916cf6a68a91e2c720ea",
+  "libbpf_commit": "cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5",
   "libbpf_version": "1.9.0",
   "arch": "x86_64",
   "kernel": "6.18.63-3-lts",
