@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.c
+// libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
 // libbpf-symbols: relocate_arena_ptrs, bpf_object__collect_arena_relos, bpf_object__collect_relos, bpf_object__populate_internal_map
 
 //go:build linux && (amd64 || arm64)
@@ -8,9 +9,9 @@ package libbpf
 
 import (
 	"encoding/binary"
-	"unsafe"
 
 	objelf "github.com/gobpfgo/gobpfgo/internal/elf"
+	"github.com/gobpfgo/gobpfgo/internal/sys"
 )
 
 // arenaPtr is one pointer stored in a global __arena variable, which the
@@ -56,14 +57,10 @@ func collectArenaRelos(e *objelf.Object, sec *objelf.Section) ([]arenaPtr, error
 // pointer is the value the image holds, the offset of a variable from the
 // section's start, or a non-zero value BpfMapSetInitialValue set, plus the
 // address of the mapping's first byte and where that variable is in the
-// arena. The one unsafe use of the address exists because a byte slice
-// cannot name its own address otherwise; no value is read through the
-// pointer. A pointer whose 8 bytes are not in the image is left alone.
+// arena. The mapping's address comes from sys.AddrOf; nothing is read
+// through it. A pointer whose 8 bytes are not in the image is left alone.
 func patchArenaPtrs(ptrs []arenaPtr, image, mem []byte, off int) {
-	start := uint64(0)
-	if len(mem) > 0 {
-		start = uint64(uintptr(unsafe.Pointer(&mem[0])))
-	}
+	start := sys.AddrOf(mem)
 	for _, p := range ptrs {
 		if p.at < 0 || p.at+8 > len(image) {
 			continue

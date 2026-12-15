@@ -9,8 +9,8 @@ import (
 	"encoding/binary"
 	"os"
 	"testing"
-	"unsafe"
 
+	"github.com/gobpfgo/gobpfgo/internal/sys"
 	"golang.org/x/sys/unix"
 )
 
@@ -66,7 +66,7 @@ func TestPatchArenaPtrs(t *testing.T) {
 		mem := make([]byte, off+len(image))
 		copy(mem[off:], image)
 		patchArenaPtrs(ptrs, image, mem, off)
-		base := uint64(uintptr(unsafe.Pointer(&mem[0])) + uintptr(off))
+		base := sys.AddrOf(mem[off:])
 		if got := binary.NativeEndian.Uint64(mem[off+8:]); got != base {
 			t.Errorf("offset %d: arena_ptr = %#x, want %#x", off, got, base)
 		}
@@ -93,7 +93,7 @@ func TestArenaPtrLoad(t *testing.T) {
 
 	at := obj.arenaDataOff + 8
 	ptr := binary.NativeEndian.Uint64(m.mmaped[at:])
-	if want := uintptr(unsafe.Pointer(&m.mmaped[0])) + uintptr(obj.arenaDataOff); uintptr(ptr) != want {
+	if want := sys.AddrOf(m.mmaped[obj.arenaDataOff:]); ptr != want {
 		t.Errorf("arena pointer = %#x, want the address of arena_counter %#x", ptr, want)
 	}
 	if got := m.mmaped[obj.arenaDataOff : obj.arenaDataOff+len(image)]; binary.NativeEndian.Uint64(got[8:]) != ptr {
