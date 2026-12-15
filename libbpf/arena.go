@@ -23,6 +23,11 @@ import (
 // names arenaBssSec.
 const arenaSec = ".addr_space.1"
 
+// arenaDefaultSize is the size in bytes of an ARENA map that sets no
+// max_entries: the largest arena. max_entries counts pages, whose size
+// depends on the kernel, and an empty arena costs the same at any size.
+const arenaDefaultSize = 1 << 32
+
 // arenaBssSec is the ELF section of zero-initialized global __arena
 // variables a program places there with a section attribute. Its name
 // starts with .bss, so compilers make it SHT_NOBITS and it takes no space
@@ -111,15 +116,16 @@ func hasMapsSection(e *objelf.Object) bool {
 }
 
 // initArena finds the ARENA map among maps, the maps of the .maps section,
-// and gives it the image of the arena sections as its initial value, as
-// arenaSectionsImage builds it; the object keeps the image and the sections'
-// indexes. The map also keeps the pointers its variables store in each
-// other, which collectArenaRelos resolves. The checks run only when e has a
-// .maps section: a second ARENA map fails with EINVAL, global __arena
-// variables in either section without an ARENA map with ENOENT, and a
-// pointer the arena cannot hold with the errno collectArenaRelos gives. An
-// object without a .maps section keeps the indexes, so the open refuses
-// each reference to the variables as checkArenaRelos describes.
+// makes it arenaDefaultSize when it sets no max_entries, and gives it the
+// image of the arena sections as its initial value, as arenaSectionsImage
+// builds it; the object keeps the image and the sections' indexes. The map
+// also keeps the pointers its variables store in each other, which
+// collectArenaRelos resolves. The checks run only when e has a .maps
+// section: a second ARENA map fails with EINVAL, global __arena variables in
+// either section without an ARENA map with ENOENT, and a pointer the arena
+// cannot hold with the errno collectArenaRelos gives. An object without a
+// .maps section keeps the indexes, so the open refuses each reference to the
+// variables as checkArenaRelos describes.
 func initArena(e *objelf.Object, maps []*BpfMap) (*BpfMap, arenaLayout, error) {
 	var layout arenaLayout
 	var sec, bss *objelf.Section
@@ -139,6 +145,9 @@ func initArena(e *objelf.Object, maps []*BpfMap) (*BpfMap, arenaLayout, error) {
 				"map '%s': only single ARENA map is supported (map '%s' is also ARENA)", m.name, arena.name)}
 		}
 		arena = m
+		if m.maxEntries == 0 {
+			m.maxEntries = uint32(arenaDefaultSize / os.Getpagesize())
+		}
 		if sec != nil || bss != nil {
 			layout.image, layout.bssOff = arenaSectionsImage(sec, bss)
 			m.initialValue = layout.image

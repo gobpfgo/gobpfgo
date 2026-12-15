@@ -81,6 +81,7 @@ fixtures: $(ORACLE)
 	$(ORACLE) open ../testdata/progs/ringbuf_size.bpf.o > ../testdata/oracle/open-ringbuf-size.json
 	$(ORACLE) open ../testdata/progs/map_pin.bpf.o > ../testdata/oracle/open-map-pin.json
 	$(ORACLE) open ../testdata/progs/map_attrs.bpf.o > ../testdata/oracle/open-map-attrs.json
+	$(ORACLE) open ../testdata/progs/arena_default.bpf.o > ../testdata/oracle/open-arena-default.json
 	$(ORACLE) kconfig ../testdata/progs/kconfig_types.bpf.o > ../testdata/oracle/kconfig.json
 	$(ORACLE) dump ../testdata/progs/dump.bpf.o > ../testdata/oracle/dump.txt
 	$(ORACLE) dump-decl ../testdata/progs/dump.bpf.o > ../testdata/oracle/dump-decl.txt
