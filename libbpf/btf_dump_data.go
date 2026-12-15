@@ -376,6 +376,9 @@ func (d *BtfDump) checkZero(id uint32, off int, bitsOffset, bitSz uint8) int {
 		}
 		return errNoData
 	case btf.KindEnum, btf.KindEnum64:
+		if bitSz != 0 {
+			return d.bitfieldCheckZero(t, off, bitsOffset, bitSz)
+		}
 		value, err := d.getEnumValue(t, off)
 		if err != 0 {
 			return err
