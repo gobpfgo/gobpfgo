@@ -20,3 +20,11 @@ func addr(b []byte) uintptr {
 	}
 	return reflect.ValueOf(&b[0]).Pointer()
 }
+
+// AddrOf returns the address of the first byte of b, or 0 for an empty b,
+// for a value a BPF program uses as a user address, such as a pointer the
+// load writes into a mapped arena. It is the one exported use of addr; the
+// caller must keep b mapped while the address is in use.
+func AddrOf(b []byte) uint64 {
+	return uint64(addr(b))
+}

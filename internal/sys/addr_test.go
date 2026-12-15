@@ -29,3 +29,15 @@ func TestAddr(t *testing.T) {
 		t.Errorf("addr allocates %v times per call, want 0", allocs)
 	}
 }
+
+// TestAddrOf checks that the exported address is addr's: 0 for an empty
+// slice and the address of the first byte otherwise.
+func TestAddrOf(t *testing.T) {
+	b := make([]byte, 8)
+	if got := AddrOf(nil); got != 0 {
+		t.Errorf("AddrOf(nil) = %#x, want 0", got)
+	}
+	if got, want := AddrOf(b[3:]), uint64(addr(b))+3; got != want {
+		t.Errorf("AddrOf(b[3:]) = %#x, want %#x", got, want)
+	}
+}
