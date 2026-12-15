@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/ringbuf.c
 // libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
-// libbpf-symbols: ring_buffer__new, ring_buffer__free, ring_buffer__add, ring_buffer__poll, ring_buffer__consume, ring_buffer__consume_n, ring_buffer__epoll_fd
+// libbpf-symbols: ring_buffer__new, ring_buffer__free, ring_buffer__add, ring_buffer__poll, ring_buffer__consume, ring_buffer__consume_n, ring_buffer__epoll_fd, ringbuf_validate, ringbuf_validate_callbacks, ringbuf_process_ring
 
 //go:build linux && (amd64 || arm64)
 
@@ -26,7 +26,8 @@ const (
 // RingBufferSampleFunc is called for each record. Returning a negative value
 // stops the consumption and becomes the returned error's errno; the record is
 // consumed either way. The data slice aliases the ring and must be copied to
-// be retained.
+// be retained. A ring of a BPF_F_RB_OVERWRITE map cannot be consumed through
+// callbacks.
 type RingBufferSampleFunc func(ctx any, data []byte) int
 
 // RingBufferOpts are the options of RingBufferNew. The C library has only a
@@ -46,17 +47,20 @@ type RingBuffer struct {
 }
 
 type ringBufferRing struct {
-	mapFD    int
-	mask     uint32
-	consumer []byte
-	producer []byte
-	data     []byte
-	sampleFn RingBufferSampleFunc
-	ctx      any
+	mapFD     int
+	mask      uint32
+	consumer  []byte
+	producer  []byte
+	data      []byte
+	sampleFn  RingBufferSampleFunc
+	ctx       any
+	overwrite bool // the map has BPF_F_RB_OVERWRITE
 }
 
 // RingBufferNew creates a reader for mapFD, which must be a
-// BPF_MAP_TYPE_RINGBUF map. The map descriptor stays owned by the caller.
+// BPF_MAP_TYPE_RINGBUF map. The map descriptor stays owned by the caller. A
+// BPF_F_RB_OVERWRITE map is accepted, but every poll and consume of the
+// reader then returns EOPNOTSUPP.
 func RingBufferNew(mapFD int, sampleFn RingBufferSampleFunc, ctx any, opts *RingBufferOpts) (*RingBuffer, error) {
 	const op = "ring_buffer__new"
 	if mapFD < 0 || sampleFn == nil {
@@ -102,7 +106,8 @@ func RingBufferFree(rb *RingBuffer) {
 }
 
 // RingBufferAdd adds another ring buffer map to the reader. A nil, freed
-// or zero-value reader returns EINVAL.
+// or zero-value reader returns EINVAL. A BPF_F_RB_OVERWRITE map is added,
+// but every poll and consume of the reader then returns EOPNOTSUPP.
 func RingBufferAdd(rb *RingBuffer, mapFD int, sampleFn RingBufferSampleFunc, ctx any) error {
 	const op = "ring_buffer__add"
 	if rb == nil || !rb.live || mapFD < 0 || sampleFn == nil {
@@ -149,13 +154,14 @@ func (rb *RingBuffer) add(mapFD int, sampleFn RingBufferSampleFunc, ctx any) err
 	}
 
 	rb.rings = append(rb.rings, &ringBufferRing{
-		mapFD:    mapFD,
-		mask:     info.MaxEntries - 1,
-		consumer: consumer,
-		producer: producer,
-		data:     producer[pageSize:],
-		sampleFn: sampleFn,
-		ctx:      ctx,
+		mapFD:     mapFD,
+		mask:      info.MaxEntries - 1,
+		consumer:  consumer,
+		producer:  producer,
+		data:      producer[pageSize:],
+		sampleFn:  sampleFn,
+		ctx:       ctx,
+		overwrite: info.MapFlags&sys.BPF_F_RB_OVERWRITE != 0,
 	})
 	rb.events = append(rb.events, unix.EpollEvent{})
 	return nil
@@ -166,11 +172,15 @@ func (rb *RingBuffer) add(mapFD int, sampleFn RingBufferSampleFunc, ctx any) err
 // the C library's is, so a timeout past 32 bits keeps only its low 32 bits:
 // 1<<32 does not wait and 1<<32 - 1 is -1, which blocks. It returns the
 // number of records consumed; a nil, freed or zero-value reader returns
-// EINVAL.
+// EINVAL, and a reader with a BPF_F_RB_OVERWRITE ring returns EOPNOTSUPP
+// before it waits.
 func RingBufferPoll(rb *RingBuffer, timeoutMS int) (int, error) {
 	const op = "ring_buffer__poll"
 	if rb == nil || !rb.live {
 		return 0, &Error{Op: op, Errno: unix.EINVAL}
+	}
+	if err := rb.validateCallbacks(); err != nil {
+		return 0, &Error{Op: op, Errno: errnoFromError(err)}
 	}
 
 	ready, err := unix.EpollWait(rb.epollFD, rb.events, epollTimeout(timeoutMS))
@@ -197,11 +207,15 @@ func RingBufferPoll(rb *RingBuffer, timeoutMS int) (int, error) {
 }
 
 // RingBufferConsume consumes every available record without waiting. A
-// nil, freed or zero-value reader returns EINVAL.
+// nil, freed or zero-value reader returns EINVAL, and a reader with a
+// BPF_F_RB_OVERWRITE ring returns EOPNOTSUPP before it consumes any ring.
 func RingBufferConsume(rb *RingBuffer) (int, error) {
 	const op = "ring_buffer__consume"
 	if rb == nil || !rb.live {
 		return 0, &Error{Op: op, Errno: unix.EINVAL}
+	}
+	if err := rb.validateCallbacks(); err != nil {
+		return 0, &Error{Op: op, Errno: errnoFromError(err)}
 	}
 
 	total := 0
@@ -218,12 +232,17 @@ func RingBufferConsume(rb *RingBuffer) (int, error) {
 	return total, nil
 }
 
-// RingBufferConsumeN consumes at most n records across the registered rings.
-// A negative n and a nil, freed or zero-value reader return EINVAL.
+// RingBufferConsumeN consumes at most n records across the registered rings;
+// an n of 0 consumes none and leaves every record queued. A negative n and a
+// nil, freed or zero-value reader return EINVAL, and a reader with a
+// BPF_F_RB_OVERWRITE ring returns EOPNOTSUPP, even for an n of 0.
 func RingBufferConsumeN(rb *RingBuffer, n int) (int, error) {
 	const op = "ring_buffer__consume_n"
 	if rb == nil || !rb.live || n < 0 {
 		return 0, &Error{Op: op, Errno: unix.EINVAL}
+	}
+	if err := rb.validateCallbacks(); err != nil {
+		return 0, &Error{Op: op, Errno: errnoFromError(err)}
 	}
 	if n == 0 {
 		return 0, nil
@@ -257,6 +276,30 @@ func RingBufferEpollFD(rb *RingBuffer) int {
 // caller's value does when it becomes libbpf's int timeout_ms.
 func epollTimeout(timeoutMS int) int {
 	return int(int32(timeoutMS))
+}
+
+// validate returns EOPNOTSUPP for a BPF_F_RB_OVERWRITE ring, whose producer
+// can lap the consumer and overwrite the record headers a callback reader
+// walks, and EINVAL for a ring without a callback, which RingBufferNew and
+// RingBufferAdd already refuse.
+func (r *ringBufferRing) validate() error {
+	if r.overwrite {
+		return unix.EOPNOTSUPP
+	}
+	if r.sampleFn == nil {
+		return unix.EINVAL
+	}
+	return nil
+}
+
+// validateCallbacks checks every ring before any is waited on or consumed.
+func (rb *RingBuffer) validateCallbacks() error {
+	for _, ring := range rb.rings {
+		if err := ring.validate(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // process consumes records from one ring up to limit.
