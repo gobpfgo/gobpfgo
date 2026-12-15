@@ -19,8 +19,8 @@ struct {
 	__uint(max_entries, 2);
 } arena SEC(".maps");
 
-__u64 __arena arena_counter = 40;
-__u64 __arena * __arena arena_ptr = &arena_counter;
+__u64 __arena arena_counter      = 40;
+__u64 __arena *__arena arena_ptr = &arena_counter;
 
 /* target_tgid limits the program to the test's process. */
 const volatile __u32 target_tgid;
