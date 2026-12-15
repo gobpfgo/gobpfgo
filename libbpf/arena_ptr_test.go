@@ -10,6 +10,7 @@ import (
 	"os"
 	"testing"
 
+	objelf "github.com/gobpfgo/gobpfgo/internal/elf"
 	"github.com/gobpfgo/gobpfgo/internal/sys"
 	"golang.org/x/sys/unix"
 )
@@ -30,6 +31,38 @@ func TestArenaPtrOpenBadRelocOpensWithARelocError(t *testing.T) {
 	}
 	if got := errnoOf(err); got != libbpfErrnoReloc {
 		t.Errorf("open errno = %d, want LIBBPF_ERRNO__RELOC (%d): %v", got, libbpfErrnoReloc, err)
+	}
+}
+
+// TestCollectArenaRelosMessages checks libbpf's warnings for the two
+// refusals of a relocation in the arena section: a symbol index past the
+// symbol table is LIBBPF_ERRNO__FORMAT, and a pointer to a symbol outside
+// both arena sections is LIBBPF_ERRNO__RELOC.
+func TestCollectArenaRelosMessages(t *testing.T) {
+	e := &objelf.Object{Symbols: []objelf.Symbol{{}, {Name: "outside", SectionIndex: 3}}}
+	tests := []struct {
+		name  string
+		rel   objelf.Reloc
+		errno unix.Errno
+		warn  string
+	}{
+		{"missing symbol", objelf.Reloc{SymbolIndex: 2, Type: rBPF64Abs64}, libbpfErrnoFormat,
+			"libbpf: sec '.rel.addr_space.1': symbol #2 not found for relo #0\n"},
+		{"symbol outside the arena", objelf.Reloc{Offset: 8, SymbolIndex: 1, Type: rBPF64Abs64}, libbpfErrnoReloc,
+			"libbpf: sec '.addr_space.1': pointer to 'outside' at offset 8: it's not in arena\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sec := &objelf.Section{Index: 1, Relocs: []objelf.Reloc{tt.rel}}
+			var err error
+			msgs := capturePrints(t, func() { _, err = collectArenaRelos(e, sec, arenaLayout{shndx: 1}) })
+			if got := errnoOf(err); got != tt.errno {
+				t.Errorf("errno %d, want %d: %v", got, tt.errno, err)
+			}
+			if len(msgs) != 1 || msgs[0].Level != LIBBPF_WARN || msgs[0].Msg != tt.warn {
+				t.Errorf("warnings %+v, want %q", msgs, tt.warn)
+			}
+		})
 	}
 }
 
