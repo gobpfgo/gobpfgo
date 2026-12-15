@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/linker.c
-// libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
+// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
 // libbpf-symbols: get_sym_by_idx, find_glob_sym, add_glob_sym, glob_sym_btf_matches, map_defs_match, glob_map_defs_match, glob_syms_match, sym_update_bind, sym_update_type, sym_update_visibility, linker_append_elf_syms, linker_append_elf_sym
 
 package libbpf

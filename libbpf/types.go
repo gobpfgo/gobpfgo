@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: include/uapi/linux/bpf.h
-// libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
+// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
 // libbpf-symbols: enum bpf_map_type, enum bpf_prog_type, enum bpf_attach_type, BPF_F_SLEEPABLE, BPF_F_XDP_HAS_FRAGS, BPF_F_CPU, BPF_F_ALL_CPUS, BPF_F_BEFORE, BPF_F_AFTER, BPF_F_ID, BPF_F_PREORDER, BPF_F_LINK, BPF_F_VTYPE_BTF_OBJ_FD, BPF_F_TOKEN_FD
 
 package libbpf

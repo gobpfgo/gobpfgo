@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/usdt.c
 // libbpf-source: src/libbpf.c
-// libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
+// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
 // libbpf-symbols: bpf_program__attach_usdt, attach_usdt, usdt_manager_new, usdt_manager_attach_usdt, collect_usdt_targets, allocate_spec_id, bpf_link_usdt_detach
 
 //go:build linux && (amd64 || arm64)

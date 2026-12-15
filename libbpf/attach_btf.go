@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.c
-// libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
+// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
 // libbpf-symbols: find_attach_btf_id, find_btf_by_prefix_kind, btf_get_kernel_prefix_kind, find_kernel_btf_id, libbpf_find_prog_btf_id, btf_load_from_kernel, libbpf_find_attach_btf_id, bpf_program__set_attach_target, tracing_multi_mod_fd, find_attach_module, is_tracing_multi, btf_get_from_fd
 
 //go:build linux && (amd64 || arm64)

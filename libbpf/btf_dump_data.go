@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/btf_dump.c
 // libbpf-source: src/btf.c
-// libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
+// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
 // libbpf-symbols: btf_dump__dump_type_data, btf_dump_type_data_opts, btf_dump_data, btf_dump_emit_type_cast, btf_dump_data_newline, btf_dump_data_delim, btf_dump_data_pfx, btf_dump_unsupported_data, btf_dump_var_data, btf_dump_string_data, btf_dump_array_data, btf_dump_struct_data, btf_dump_datasec_data, btf_dump_type_data_check_overflow, btf_dump_type_data_check_zero, btf_dump_dump_type_data, btf__resolve_size
 
 //go:build linux && (amd64 || arm64)

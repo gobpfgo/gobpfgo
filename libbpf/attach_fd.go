@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.c
-// libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
+// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
 // libbpf-symbols: bpf_program_attach_fd, bpf_program__attach_cgroup, bpf_program__attach_cgroup_opts, bpf_program__attach_netns, bpf_program__attach_sockmap, bpf_program__attach_xdp, bpf_program__attach_tcx, bpf_program__attach_netkit, bpf_program__attach_netfilter, bpf_program__attach_freplace, struct bpf_tcx_opts, struct bpf_netkit_opts, struct bpf_netfilter_opts, BPF_F_NETFILTER_IP_DEFRAG
 
 //go:build linux && (amd64 || arm64)

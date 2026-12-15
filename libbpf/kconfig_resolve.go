@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.c
-// libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
+// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
 // libbpf-symbols: bpf_object__resolve_externs, bpf_object__read_kconfig_file, bpf_object__read_kconfig_mem, bpf_object__process_kconfig_line, set_kcfg_value_tri, set_kcfg_value_str, set_kcfg_value_num, is_kcfg_value_in_range, parse_u64
 
 //go:build linux && (amd64 || arm64)

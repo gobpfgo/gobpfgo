@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/linker.c
 // libbpf-source: src/btf.c
-// libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
+// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
 // libbpf-symbols: linker_append_btf, add_btf_ext_rec, linker_append_btf_ext, complete_extern_btf_info, finalize_btf, emit_elf_data_sec, emit_btf_ext_data, finalize_btf_ext, btf__new_empty, btf__add_str, btf__add_type, btf__add_datasec, btf__add_datasec_var_info
 
 package libbpf

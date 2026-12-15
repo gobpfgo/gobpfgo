@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/btf.c
-// libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
+// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
 // libbpf-symbols: hash_combine, btf_hash_typedef, btf_hash_common, btf_equal_common, btf_equal_typedef, btf_hash_int_decl_tag, btf_equal_int_tag, btf_hash_enum, btf_equal_enum_members, btf_equal_enum64_members, btf_equal_enum, btf_is_enum_fwd, btf_compat_enum, btf_hash_struct, btf_shallow_equal_struct, btf_hash_array, btf_equal_array, btf_compat_array, btf_hash_fnproto, btf_equal_fnproto, btf_compat_fnproto, btf_hash_by_kind, btf_equal_by_kind, btf_fwd_kind, btf_hash_loc_param, btf_equal_loc_param, btf_hash_loc_proto
 
 package btf

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.c
 // libbpf-source: src/libbpf.h
-// libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
+// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
 // libbpf-symbols: bpf_program__name, bpf_program__type, bpf_program__expected_attach_type, bpf_program__section_name, bpf_program__insn_cnt, bpf_program__insns, bpf_program__fd, enum bpf_prog_load_strategy, bpf_program__autoload, bpf_program__set_autoload, bpf_program__load_strategy, bpf_program__set_load_strategy, bpf_program__set_type, bpf_program__set_expected_attach_type, bpf_program__flags, bpf_program__set_flags, bpf_program__add_flags, bpf_program__clear_flags, bpf_program__set_insns, bpf_program__log_level, bpf_program__set_log_level, bpf_program__log_buf, bpf_program__set_log_buf, bpf_program__autoattach, bpf_program__set_autoattach
 
 package libbpf

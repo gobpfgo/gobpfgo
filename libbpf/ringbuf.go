@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/ringbuf.c
-// libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
+// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
 // libbpf-symbols: ring_buffer__new, ring_buffer__free, ring_buffer__add, ring_buffer__poll, ring_buffer__consume, ring_buffer__consume_n, ring_buffer__epoll_fd, ringbuf_validate, ringbuf_validate_callbacks, ringbuf_process_ring
 
 //go:build linux && (amd64 || arm64)

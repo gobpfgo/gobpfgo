@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.c
 // libbpf-source: src/features.c
-// libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
+// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
 // libbpf-symbols: probe_perf_link, perf_event_open_tracepoint, perf_event_kprobe_open_legacy, perf_event_uprobe_open_legacy, determine_tracepoint_id, gen_probe_legacy_event_name, remove_kprobe_event_legacy, remove_uprobe_event_legacy, append_to_file, use_debugfs, tracefs_path, perf_event_open_probe, determine_kprobe_perf_type, determine_uprobe_perf_type, determine_kprobe_retprobe_bit, determine_uprobe_retprobe_bit, parse_uint_from_file
 
 //go:build linux && (amd64 || arm64)

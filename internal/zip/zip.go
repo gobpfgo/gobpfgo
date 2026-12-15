@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/zip.c
-// libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
+// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
 // libbpf-symbols: zip_archive_open, zip_archive_close, zip_archive_find_entry, check_access, try_parse_end_of_cd, find_cd, local_file_header_at_offset, get_entry_at_offset
 
 //go:build linux && (amd64 || arm64)

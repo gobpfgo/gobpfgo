@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/relo_core.c
 // libbpf-source: src/libbpf.c
-// libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
+// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
 // libbpf-symbols: __bpf_core_types_match, bpf_core_types_match, bpf_core_names_match, bpf_core_enums_match, bpf_core_composites_match, bpf_core_essential_name_len, bpf_core_is_flavor_sep, bpf_core_add_cands
 
 package btf

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.c
-// libbpf-commit: 4f05fb027a08a8a66d03916cf6a68a91e2c720ea
+// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
 // libbpf-symbols: bpf_object__relocate, bpf_object__relocate_calls, bpf_object__reloc_code, bpf_object__append_subprog_code, append_subprog_relos, find_prog_insn_relo, cmp_relocs, bpf_object__sort_relos, reloc_prog_func_and_line_info, insn_is_subprog_call, is_call_insn, insn_is_pseudo_func
 
 //go:build linux && (amd64 || arm64)
