@@ -387,11 +387,12 @@ static void error_case_json(struct json *j, const char *dir, const char *name) {
  * relocations and a run of arena.bpf.o, the initial value after a load of
  * it that fails once the arena is mapped, the ARENA map without globals of
  * arena_named.bpf.o, and the refusals of the objects without an ARENA map,
- * with two of them, with no .maps section and with too small an arena. It
+ * with two of them, with no .maps section and with too small an arena, the
+ * first and the third also for a variable only in .bss.addr_space.1. It
  * needs root: it loads and attaches.
  */
 int oracle_arena(const char *dir) {
-	static const char *const errors[] = {"arena_no_map.bpf.o", "arena_two_maps.bpf.o", "arena_bad_reloc.bpf.o", "arena_small.bpf.o"};
+	static const char *const errors[] = {"arena_no_map.bpf.o", "arena_two_maps.bpf.o", "arena_bad_reloc.bpf.o", "arena_small.bpf.o", "arena_bss_no_map.bpf.o", "arena_bss_bad_reloc.bpf.o"};
 	struct oracle_meta meta           = {.case_name = "arena", .commit = true, .version = true};
 	libbpf_print_fn_t old_print;
 	struct json j;

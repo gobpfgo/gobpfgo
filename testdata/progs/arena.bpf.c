@@ -11,6 +11,12 @@
  * full-range ld_imm64 offset, at its start otherwise. arena_rw reads and
  * writes the variables, arena_static through the section symbol, and
  * count_runs references no arena variable at all.
+ *
+ * arena_big is in .bss.addr_space.1, a SHT_NOBITS section with no bytes in
+ * the file, which the open appends to the image as zeros after
+ * .addr_space.1, at the section's alignment. arena_big_ptr, in
+ * .addr_space.1, points into it, so arena_rw writes arena_big[1] through
+ * the variable's own relocation and reads it back through the pointer.
  */
 #define __arena __attribute__((address_space(1)))
 
@@ -24,12 +30,15 @@ __u64 __arena arena_counter   = 40;
 __u32 __arena arena_values[4] = {1, 2, 3, 4};
 __u64 __arena arena_zero;
 static __u64 __arena arena_static = 7;
+__u64 __arena arena_big[3] SEC(".bss.addr_space.1");
+__u64 __arena *__arena arena_big_ptr = &arena_big[1];
 
 /* target_tgid limits both programs to the test's process. */
 const volatile __u32 target_tgid;
 
 __u64 seen_counter;
 __u64 seen_sum;
+__u64 seen_big;
 __u64 runs;
 
 static int is_target(void) {
@@ -47,6 +56,8 @@ int arena_rw(void *ctx) {
 	arena_values[3] = 0x55;
 	arena_zero      = 0xabcd;
 	arena_static++;
+	arena_big[1] = 0x99;
+	seen_big     = *arena_big_ptr;
 	return 0;
 }
 

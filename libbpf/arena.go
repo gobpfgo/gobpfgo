@@ -19,8 +19,15 @@ import (
 )
 
 // arenaSec is the ELF section of the global __arena variables: clang puts
-// every global variable of address space 1 there.
+// every global variable of address space 1 there unless a section attribute
+// names arenaBssSec.
 const arenaSec = ".addr_space.1"
+
+// arenaBssSec is the ELF section of zero-initialized global __arena
+// variables a program places there with a section attribute. Its name
+// starts with .bss, so compilers make it SHT_NOBITS and it takes no space
+// in the file; the open places it after arenaSec in the arena.
+const arenaBssSec = ".bss.addr_space.1"
 
 // arenaSection returns the index and the section of e's global __arena
 // variables: the last non-empty, non-executable PROGBITS section named
@@ -38,6 +45,63 @@ func arenaSection(e *objelf.Object) (int, *objelf.Section) {
 	return idx, sec
 }
 
+// arenaBssSection returns the index and the section of e's
+// zero-initialized global __arena variables: the last SHT_NOBITS section
+// named .bss.addr_space.1, even an empty one. It returns 0 and nil when e
+// has none.
+func arenaBssSection(e *objelf.Object) (int, *objelf.Section) {
+	idx := 0
+	var sec *objelf.Section
+	for i := 1; i < len(e.Sections); i++ {
+		s := &e.Sections[i]
+		if s.Name == arenaBssSec && s.Type == elf.SHT_NOBITS {
+			idx, sec = i, s
+		}
+	}
+	return idx, sec
+}
+
+// arenaLayout is where an object's global __arena variables are: the
+// section indexes of .addr_space.1 and .bss.addr_space.1, 0 for a missing
+// one, and the arena map's initial image, the bytes of .addr_space.1 then
+// the zeros of .bss.addr_space.1 from bssOff on.
+type arenaLayout struct {
+	shndx    int
+	bssShndx int
+	bssOff   int
+	image    []byte
+}
+
+// isArenaSection reports whether shndx is one of the two arena sections.
+func (l arenaLayout) isArenaSection(shndx int) bool {
+	return shndx != 0 && (shndx == l.shndx || shndx == l.bssShndx)
+}
+
+// arenaSectionsImage returns the initial image of the global __arena
+// variables: the bytes of the data section, then, with a bss section, zeros
+// up to the data's size rounded up to the bss section's alignment, 1 when
+// it has none, and the bss section's size in zeros. bssOff is where the bss
+// section starts, 0 without one.
+func arenaSectionsImage(data, bss *objelf.Section) (image []byte, bssOff int) {
+	size := 0
+	if data != nil {
+		size = len(data.Data)
+	}
+	if bss != nil {
+		align := int(bss.Addralign)
+		if align == 0 {
+			align = 1
+		}
+		bssOff = roundup(size, align)
+		size = bssOff + int(bss.Size)
+	}
+	image = make([]byte, size)
+	if data != nil {
+		copy(image, data.Data)
+	}
+	return image, bssOff
+}
+
 // hasMapsSection reports whether e has a .maps section, the only place an
 // ARENA map can be declared.
 func hasMapsSection(e *objelf.Object) bool {
@@ -47,47 +111,51 @@ func hasMapsSection(e *objelf.Object) bool {
 }
 
 // initArena finds the ARENA map among maps, the maps of the .maps section,
-// and gives it a copy of the arena section's bytes as its initial value,
-// which it also returns, along with the section's index; the object keeps
-// both. The map also keeps the pointers its variables store in each other,
-// which collectArenaRelos resolves. The checks run only when e has a .maps
-// section: a second ARENA map fails with EINVAL, global __arena variables
-// without an ARENA map with ENOENT, and a pointer the arena cannot hold
-// with the errno collectArenaRelos gives. An object without a .maps section
-// keeps the index, so the open refuses each reference to the variables as
-// checkArenaRelos describes.
-func initArena(e *objelf.Object, maps []*BpfMap) (arena *BpfMap, shndx int, data []byte, err error) {
-	shndx, sec := arenaSection(e)
+// and gives it the image of the arena sections as its initial value, as
+// arenaSectionsImage builds it; the object keeps the image and the sections'
+// indexes. The map also keeps the pointers its variables store in each
+// other, which collectArenaRelos resolves. The checks run only when e has a
+// .maps section: a second ARENA map fails with EINVAL, global __arena
+// variables in either section without an ARENA map with ENOENT, and a
+// pointer the arena cannot hold with the errno collectArenaRelos gives. An
+// object without a .maps section keeps the indexes, so the open refuses
+// each reference to the variables as checkArenaRelos describes.
+func initArena(e *objelf.Object, maps []*BpfMap) (*BpfMap, arenaLayout, error) {
+	var layout arenaLayout
+	var sec, bss *objelf.Section
+	layout.shndx, sec = arenaSection(e)
+	layout.bssShndx, bss = arenaBssSection(e)
 	if !hasMapsSection(e) {
-		return nil, shndx, nil, nil
+		return nil, layout, nil
 	}
 
+	var arena *BpfMap
 	for _, m := range maps {
 		if m.mapType != BPF_MAP_TYPE_ARENA {
 			continue
 		}
 		if arena != nil {
-			return nil, 0, nil, &Error{Op: "bpf_object__open", Errno: unix.EINVAL, Log: fmt.Sprintf(
+			return nil, arenaLayout{}, &Error{Op: "bpf_object__open", Errno: unix.EINVAL, Log: fmt.Sprintf(
 				"map '%s': only single ARENA map is supported (map '%s' is also ARENA)", m.name, arena.name)}
 		}
 		arena = m
-		if sec != nil {
-			data = slices.Clone(sec.Data)
-			m.initialValue = data
+		if sec != nil || bss != nil {
+			layout.image, layout.bssOff = arenaSectionsImage(sec, bss)
+			m.initialValue = layout.image
 		}
 	}
-	if sec != nil && arena == nil {
-		return nil, 0, nil, &Error{Op: "bpf_object__open", Errno: unix.ENOENT, Log: fmt.Sprintf(
+	if (sec != nil || bss != nil) && arena == nil {
+		return nil, arenaLayout{}, &Error{Op: "bpf_object__open", Errno: unix.ENOENT, Log: fmt.Sprintf(
 			"elf: sec '%s': to use global __arena variables the ARENA map should be explicitly declared in SEC(\".maps\")", arenaSec)}
 	}
 	if sec != nil && arena != nil {
-		ptrs, err := collectArenaRelos(e, sec)
+		ptrs, err := collectArenaRelos(e, sec, layout)
 		if err != nil {
-			return nil, 0, nil, err
+			return nil, arenaLayout{}, err
 		}
 		arena.arenaPtrs = ptrs
 	}
-	return arena, shndx, data, nil
+	return arena, layout, nil
 }
 
 // arenaRelocMessage is libbpf's reason for refusing the reference to a
@@ -98,15 +166,16 @@ func arenaRelocMessage(p *BpfProgram, insnIdx int) string {
 }
 
 // checkArenaRelos refuses the first ld_imm64 of programs that refers to a
-// variable in arenaShndx, the arena section of e, with LIBBPF_ERRNO__RELOC,
-// because the object has no ARENA map to resolve it to. The open runs it
-// only for an object with __arena variables and no .maps section, the one
-// case initArena lets through. A relocation of another instruction against
-// the section is the load's to refuse, as for every other section.
-func checkArenaRelos(e *objelf.Object, programs []*BpfProgram, arenaShndx int) error {
+// variable in either arena section of e that layout names with
+// LIBBPF_ERRNO__RELOC, because the object has no ARENA map to resolve it
+// to. The open runs it only for an object with __arena variables and no
+// .maps section, the one case initArena lets through. A relocation of
+// another instruction against the sections is the load's to refuse, as for
+// every other section.
+func checkArenaRelos(e *objelf.Object, programs []*BpfProgram, layout arenaLayout) error {
 	for _, p := range programs {
 		for _, rel := range p.relocs {
-			if int(rel.SymbolIndex) >= len(e.Symbols) || int(e.Symbols[rel.SymbolIndex].SectionIndex) != arenaShndx {
+			if int(rel.SymbolIndex) >= len(e.Symbols) || !layout.isArenaSection(int(e.Symbols[rel.SymbolIndex].SectionIndex)) {
 				continue
 			}
 			off := int(rel.Offset)
