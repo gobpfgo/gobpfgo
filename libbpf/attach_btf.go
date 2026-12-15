@@ -77,9 +77,11 @@ func resolveAttachBTFID(p *BpfProgram) error {
 // matching functions are chosen at attach. A section without a '/' uses
 // vmlinux too. A module that is not loaded, or a registry that cannot be
 // read, is EINVAL and leaves the program unchanged; a missing vmlinux BTF
-// is forceVmlinuxBTF's ESRCH. Other programs pass unchanged.
+// is forceVmlinuxBTF's ESRCH. Other programs pass unchanged, a struct_ops
+// program among them: its expected attach type is the index of its member,
+// which equals a tracing multi attach type for members 59 to 61.
 func tracingMultiModFD(p *BpfProgram) error {
-	if !isTracingMulti(p.expectedAttachType) {
+	if p.progType != BPF_PROG_TYPE_TRACING || !isTracingMulti(p.expectedAttachType) {
 		return nil
 	}
 	_, target, ok := strings.Cut(p.sectionName, "/")

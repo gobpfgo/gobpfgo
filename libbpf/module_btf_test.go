@@ -222,10 +222,19 @@ func TestBpfProgramSetAttachTargetModule(t *testing.T) {
 // without a module, and the registry descriptor of the module a
 // "module:pattern" target names exactly. A module that is not loaded is
 // EINVAL and leaves the descriptor as it was; other programs pass
-// unchanged.
+// unchanged, among them a struct_ops program for member 59, 60 or 61,
+// whose expected attach type, the member's index, equals a tracing multi
+// attach type.
 func TestTracingMultiModFD(t *testing.T) {
 	obj := &BpfObject{}
 	fakeRegistry(t, obj, nil, testModA, testModAB)
+
+	for _, member := range []BpfAttachType{BPF_TRACE_FENTRY_MULTI, BPF_TRACE_FEXIT_MULTI, BPF_TRACE_FSESSION_MULTI} {
+		prog := &BpfProgram{name: "p", sectionName: "struct_ops/member", progType: BPF_PROG_TYPE_STRUCT_OPS, expectedAttachType: member, attachBTFObjFD: 9, obj: obj}
+		if err := tracingMultiModFD(prog); err != nil || prog.attachBTFObjFD != 9 {
+			t.Errorf("struct_ops member %d: error %v, attach BTF object fd %d, want nil and 9", member, err, prog.attachBTFObjFD)
+		}
+	}
 
 	tests := []struct {
 		section string
@@ -246,7 +255,7 @@ func TestTracingMultiModFD(t *testing.T) {
 	}
 	for _, tt := range tests {
 		def, _ := findSecDef(tt.section)
-		prog := &BpfProgram{name: "p", sectionName: tt.section, expectedAttachType: def.attachType, attachBTFObjFD: 9, obj: obj}
+		prog := &BpfProgram{name: "p", sectionName: tt.section, progType: def.progType, expectedAttachType: def.attachType, attachBTFObjFD: 9, obj: obj}
 		err := tracingMultiModFD(prog)
 		if tt.err == nil && err != nil || tt.err != nil && !errors.Is(err, tt.err) {
 			t.Errorf("%q: error %v, want %v", tt.section, err, tt.err)

@@ -103,9 +103,8 @@ func initStructOpsMaps(e *objelf.Object, spec *btf.Spec) ([]*BpfMap, error) {
 // 4-byte key, one entry, the variable's struct as the BTF value type and a
 // value of the struct's size, holding a copy of the variable's bytes. A map
 // of the link section gets BPF_F_LINK. When the section name starts with
-// '?', the first variable's map is not created by default; libbpf drops the
-// '?' from the name it checks once that map is made, so the section's other
-// maps are created and the link check sees the name without it.
+// '?', no map of the section is created by default, and the messages and
+// the link check see the name without it.
 //
 // The section needs its DATASEC, and every variable a named struct that
 // fits in the section; otherwise the open fails with EINVAL, or ENOTSUP for
@@ -117,6 +116,8 @@ func initStructOpsSectionMaps(spec *btf.Spec, s *objelf.Section) ([]*BpfMap, err
 		return nil, structOpsError(unix.EINVAL, "struct_ops init: DATASEC %s not found", secName)
 	}
 
+	optional := strings.HasPrefix(secName, "?")
+	secName = strings.TrimPrefix(secName, "?")
 	var maps []*BpfMap
 	for _, vsi := range ds.DataSec {
 		v, err := spec.TypeByID(vsi.Type)
@@ -136,9 +137,8 @@ func initStructOpsSectionMaps(spec *btf.Spec, s *objelf.Section) ([]*BpfMap, err
 		}
 
 		m := newStructOpsMap(v.Name, s.Index, vsi.Offset, typeID, t)
-		if rest, ok := strings.CutPrefix(secName, "?"); ok {
+		if optional {
 			m.autocreate = false
-			secName = rest
 		}
 		if secName == structOpsLinkSec {
 			m.mapFlags = BPF_F_LINK

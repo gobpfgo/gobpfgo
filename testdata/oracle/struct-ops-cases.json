@@ -1,6 +1,6 @@
 {
   "case": "struct-ops",
-  "libbpf_commit": "4f05fb027a08a8a66d03916cf6a68a91e2c720ea",
+  "libbpf_commit": "92fe017108d85afec4efbe16d0d94f1e06fd9de9",
   "arch": "x86_64",
   "kernel": "6.18.63-3-lts",
   "object": "struct_ops_cases.bpf.o",
@@ -249,7 +249,7 @@
       "map_flags": 8192,
       "btf_key_type_id": 0,
       "btf_value_type_id": 9,
-      "autocreate": true,
+      "autocreate": false,
       "internal": false,
       "value_type": "gobpfgo_ops___ok",
       "funcs": [
