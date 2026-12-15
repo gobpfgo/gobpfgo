@@ -250,8 +250,9 @@ func TestProgramSettersClosedObject(t *testing.T) {
 	}
 }
 
-// TestSetLoadStrategySubprog checks that a subprogram cannot be MANUAL but
-// can be turned off and on, as in libbpf.
+// TestSetLoadStrategySubprog checks that a subprogram takes no load
+// strategy, as in libbpf: every strategy and both autoload values fail with
+// EINVAL and leave it as it was.
 func TestSetLoadStrategySubprog(t *testing.T) {
 	obj := openSubprogObject(t, "subprog.bpf.o")
 	i := slices.IndexFunc(obj.programs, func(p *BpfProgram) bool { return progIsSubprog(obj, p) })
@@ -260,9 +261,16 @@ func TestSetLoadStrategySubprog(t *testing.T) {
 	}
 	sub := obj.programs[i]
 
-	checkProgramError(t, BpfProgramSetLoadStrategy(sub, BPF_PROG_LOAD_STRATEGY_MANUAL), "bpf_program__set_load_strategy", unix.EINVAL)
-	mustSucceed(t, "SetAutoload(false)", BpfProgramSetAutoload(sub, false))
-	mustSucceed(t, "SetAutoload(true)", BpfProgramSetAutoload(sub, true))
+	before := BpfProgramLoadStrategy(sub)
+	for _, s := range []BpfProgLoadStrategy{BPF_PROG_LOAD_STRATEGY_DISABLED, BPF_PROG_LOAD_STRATEGY_AUTO, BPF_PROG_LOAD_STRATEGY_MANUAL} {
+		checkProgramError(t, BpfProgramSetLoadStrategy(sub, s), "bpf_program__set_load_strategy", unix.EINVAL)
+	}
+	for _, autoload := range []bool{false, true} {
+		checkProgramError(t, BpfProgramSetAutoload(sub, autoload), "bpf_program__set_autoload", unix.EINVAL)
+	}
+	if got := BpfProgramLoadStrategy(sub); got != before {
+		t.Errorf("load strategy after the refusals = %d, want %d", got, before)
+	}
 }
 
 // TestRelocateObjectSkipsDisabled relocates load_strategy.bpf.o and checks

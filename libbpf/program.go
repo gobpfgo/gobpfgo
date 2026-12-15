@@ -188,8 +188,8 @@ func BpfProgramLoadStrategy(p *BpfProgram) BpfProgLoadStrategy {
 //
 // It returns EINVAL for a nil program, for a program whose object is closed
 // or had BpfObjectPrepare or BpfObjectLoad called on it, whether that call
-// succeeded or not, for a strategy that is none of the three, and for
-// MANUAL on a subprogram.
+// succeeded or not, for a subprogram, whatever the strategy, and for a
+// strategy that is none of the three.
 func BpfProgramSetLoadStrategy(p *BpfProgram, strategy BpfProgLoadStrategy) error {
 	return setLoadStrategy(p, strategy, "bpf_program__set_load_strategy")
 }
@@ -200,12 +200,11 @@ func setLoadStrategy(p *BpfProgram, strategy BpfProgLoadStrategy, op string) err
 	if err := checkProgramSetter(p, op, unix.EINVAL, objPrepared); err != nil {
 		return err
 	}
+	if p.obj != nil && progIsSubprog(p.obj, p) {
+		return &Error{Op: op, Errno: unix.EINVAL, Log: fmt.Sprintf("prog '%s': a subprogram has no load strategy of its own", p.name)}
+	}
 	switch strategy {
-	case BPF_PROG_LOAD_STRATEGY_DISABLED, BPF_PROG_LOAD_STRATEGY_AUTO:
-	case BPF_PROG_LOAD_STRATEGY_MANUAL:
-		if p.obj != nil && progIsSubprog(p.obj, p) {
-			return &Error{Op: op, Errno: unix.EINVAL, Log: fmt.Sprintf("prog '%s': a subprogram cannot be loaded manually", p.name)}
-		}
+	case BPF_PROG_LOAD_STRATEGY_DISABLED, BPF_PROG_LOAD_STRATEGY_AUTO, BPF_PROG_LOAD_STRATEGY_MANUAL:
 	default:
 		return &Error{Op: op, Errno: unix.EINVAL, Log: fmt.Sprintf("prog '%s': unknown load strategy %d", p.name, strategy)}
 	}
