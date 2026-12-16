@@ -456,7 +456,6 @@ func isMod(t *btf.Type) bool {
 }
 
 func isArray(t *btf.Type) bool { return t.Kind == btf.KindArray }
-func isEnum(t *btf.Type) bool  { return t.Kind == btf.KindEnum }
 
 // missingBaseTypes aliases GCC internal vector types to standard C types.
 var missingBaseTypes = [][2]string{

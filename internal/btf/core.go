@@ -760,11 +760,11 @@ func boolUint64(v bool) uint64 {
 // coreFieldsCompatible mirrors libbpf's field compatibility rules closely
 // enough for the field accessor match.
 func coreFieldsCompatible(local *Spec, localID uint32, target *Spec, targetID uint32) bool {
-	localType, localID, err := local.skipModsTypedefs(localID)
+	localType, _, err := local.skipModsTypedefs(localID)
 	if err != nil {
 		return false
 	}
-	targetType, targetID, err := target.skipModsTypedefs(targetID)
+	targetType, _, err := target.skipModsTypedefs(targetID)
 	if err != nil {
 		return false
 	}

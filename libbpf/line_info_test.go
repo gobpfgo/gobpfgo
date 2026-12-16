@@ -375,7 +375,7 @@ func loadLinfoFixture(t *testing.T) linfoFixture {
 func (c *linfoFixtureCase) records() []BpfLineInfo {
 	recs := make([]BpfLineInfo, len(c.LineInfo))
 	for i, r := range c.LineInfo {
-		recs[i] = BpfLineInfo{InsnOff: r.InsnOff, FileNameOff: r.FileNameOff, LineOff: r.LineOff, LineCol: r.LineCol}
+		recs[i] = BpfLineInfo(r)
 	}
 	return recs
 }

@@ -805,6 +805,7 @@ func recordReloc(obj *BpfObject, p *BpfProgram, rel elf.Reloc, insns []byte) (pr
 	}
 	shndx := int(sym.SectionIndex)
 	if shndx == 0 || sym.SectionIndex >= elf.SHN_LORESERVE || shndx >= len(obj.elf.Sections) {
+		//lint:ignore ST1005 the message mirrors libbpf's, which ends in "?.."
 		return progReloc{}, fmt.Errorf("prog '%s': invalid relo against '%s' in special section 0x%x; forgot to initialize global var?..",
 			p.name, symName, shndx)
 	}

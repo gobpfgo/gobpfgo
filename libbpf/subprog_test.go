@@ -165,11 +165,11 @@ func argCtxTagMissing() bool   { return false }
 func declTagSupported() bool { return true }
 func declTagMissing() bool   { return false }
 
-// arenaFullRangeSupported and arenaFullRangeMissing stand in for the
-// kernel's full-range ld_imm64 offset probe. The first places the global
-// __arena variables at the end of the arena, the second at its start.
-func arenaFullRangeSupported() bool { return true }
-func arenaFullRangeMissing() bool   { return false }
+// arenaFullRangeMissing stands in for the kernel's full-range ld_imm64
+// offset probe: it places the global __arena variables at the start of the
+// arena. The tests that want them at the end pass a probe that reports the
+// feature as present.
+func arenaFullRangeMissing() bool { return false }
 
 // relocateWithoutKernel relocates obj with each map's index standing in for
 // its descriptor, as libbpf's generated loader does, no CO-RE target and no

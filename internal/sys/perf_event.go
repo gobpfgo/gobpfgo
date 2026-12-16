@@ -23,6 +23,7 @@ const perfEventAttrGoSize = 128
 // 0, so its address is the address of all PerfEventAttrSize bytes.
 type perfEventAttrPadded struct {
 	unix.PerfEventAttr
+	//lint:ignore U1000 the field pads the struct to the kernel's attribute size; the test reads it and the call passes its bytes.
 	pad [PerfEventAttrSize - perfEventAttrGoSize]byte
 }
 
