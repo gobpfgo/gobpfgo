@@ -1,6 +1,6 @@
 {
   "case": "struct-ops-attach",
-  "libbpf_commit": "4f05fb027a08a8a66d03916cf6a68a91e2c720ea",
+  "libbpf_commit": "cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5",
   "libbpf_version": "1.9.0",
   "arch": "x86_64",
   "kernel": "7.4.0-0.rc4.261125g4dce97c6c265.35.fc46.x86_64",
