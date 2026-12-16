@@ -20,11 +20,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// customTargetObj is the custom BTF of the BtfCustomPath tests: a pt_regs
-// whose sp is at offset 8.
-const customTargetObj = "core_custom_target.bpf.o"
-
-// customTargetSPOff is the byte offset of sp in customTargetObj's pt_regs.
+// customTargetSPOff is the byte offset of sp in the custom BTF of the
+// BtfCustomPath tests, a pt_regs built from core_custom_target.bpf.o.
 const customTargetSPOff = 8
 
 // btfCustomFixture is the btf-custom oracle's output.

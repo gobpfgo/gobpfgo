@@ -110,14 +110,7 @@ func errnoOf(err error) int32 {
 }
 
 func toOracleNote(n Note) oracleNote {
-	return oracleNote{
-		Provider:  n.Provider,
-		Name:      n.Name,
-		Args:      n.Args,
-		Location:  n.Location,
-		Base:      n.Base,
-		Semaphore: n.Semaphore,
-	}
+	return oracleNote(n)
 }
 
 func toOracleNotes(notes []Note) []oracleNote {

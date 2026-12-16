@@ -33,6 +33,8 @@ func capturePrints(t *testing.T, fn func()) []printedMsg {
 		defer mu.Unlock()
 		msgs = append(msgs, printedMsg{level, msg})
 	})
+	//lint:ignore SA9010 the restore is the point of the call; its return
+	// is the handler it replaced, which the caller does not want.
 	defer LibbpfSetPrint(prev)
 	fn()
 
@@ -50,6 +52,8 @@ func TestLibbpfSetPrint(t *testing.T) {
 	secondFn := func(_ LibbpfPrintLevel, msg string) { second = append(second, msg) }
 
 	orig := LibbpfSetPrint(firstFn)
+	//lint:ignore SA9010 the restore is the point of the call; its return is
+	// the handler it replaced, which the caller does not want.
 	defer LibbpfSetPrint(orig)
 	if orig == nil {
 		t.Fatal("the default print function is nil")

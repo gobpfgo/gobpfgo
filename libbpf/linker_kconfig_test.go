@@ -42,9 +42,8 @@ const (
 
 // The externs of the fixtures, by name.
 var (
-	kconfigProgExterns   = []string{"CONFIG_TEST", "LINUX_KERNEL_VERSION", "LINUX_GOBPFGO_UNKNOWN", "LINUX_GOBPFGO_FLAG"}
-	kconfigLinkedExterns = []string{"CONFIG_TEST", "LINUX_KERNEL_VERSION", "CONFIG_GOBPFGO_LINKED"}
-	ksymsExterns         = []string{"bpf_prog_active", "bpf_rcu_read_lock", "bpf_rcu_read_unlock"}
+	kconfigProgExterns = []string{"CONFIG_TEST", "LINUX_KERNEL_VERSION", "LINUX_GOBPFGO_UNKNOWN", "LINUX_GOBPFGO_FLAG"}
+	ksymsExterns       = []string{"bpf_prog_active", "bpf_rcu_read_lock", "bpf_rcu_read_unlock"}
 )
 
 // TestBpfLinkerKconfigOracle links the .kconfig, .ksyms and extern map

@@ -173,11 +173,7 @@ func TestCalcCoreRelo(t *testing.T) {
 func coreFixtureAccessors(accessors []CoreAccessor) []coreFixtureAccessor {
 	out := make([]coreFixtureAccessor, 0, len(accessors))
 	for _, acc := range accessors {
-		out = append(out, coreFixtureAccessor{
-			TypeID: acc.TypeID,
-			Index:  acc.Index,
-			Name:   acc.Name,
-		})
+		out = append(out, coreFixtureAccessor(acc))
 	}
 	return out
 }
