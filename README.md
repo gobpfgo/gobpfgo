@@ -15,30 +15,25 @@
   <a href="go.mod"><img src="https://img.shields.io/badge/go-1.27-00ADD8?logo=go&logoColor=white" alt="Go 1.27"></a>
 </p>
 
-<!-- anchors-ok: BSD-2 LGPL-2.1-only LGPL-2 | SPDX and license identifiers, not citations -->
+<!-- anchors-ok: BSD-2 LGPL-2.1-only LGPL-2 bpf/cache bpf/stream bpf/typed | SPDX and license identifiers and package paths, not citations -->
 
-gobpfgo is a port of libbpf to pure Go, close to 1:1 in API and behavior. Your BPF programs stay in C and compile with clang as they do today; the loader that opens them, relocates them, creates their maps and attaches them is Go, so `CGO_ENABLED=0 GOARCH=arm64 go build` gives you a static binary that runs them. It follows libbpf 1.9 development at the pinned [`cd87fc1`](https://github.com/libbpf/libbpf/commit/cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5) commit and is tested against the real library through a C oracle, with root and unprivileged suites on six kernels from 5.10 to 7.4-rc4, on amd64 and arm64.
+Your BPF programs stay in C and compile with clang, exactly as they do today. gobpfgo opens them, relocates them, creates their maps and attaches them from Go, so `CGO_ENABLED=0 GOARCH=arm64 go build` gives you one static binary that runs them, on amd64 and arm64, with the Go toolchain as the only build dependency. If you have ever cross-compiled a cgo program that links libbpf, libelf and zlib, that sentence is the whole pitch.
 
-## Why gobpfgo
+gobpfgo is a port of libbpf to pure Go, close to 1:1 in API and behavior. It follows libbpf 1.9 development at the pinned [`cd87fc1`](https://github.com/libbpf/libbpf/commit/cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5) commit, and a C oracle checks the port against the real library on six kernels from 5.10 to 7.4-rc4.
 
-- **No C in your build.** A cgo wrapper around libbpf brings a C toolchain, libbpf and its libelf and zlib dependencies into every build, and a cross toolchain into every cross-compile. With gobpfgo, `go build` is the whole build, for amd64 and arm64 alike.
-- **libbpf's behavior, checked against libbpf.** The same section names, load steps, CO-RE relocations, BTF handling and errnos. A C oracle linked against the pinned libbpf runs the same fixtures, and the Go tests must match its output, from relocated instructions and linked BTF bytes to attach errnos.
-- **libbpf's API, in Go.** If you know libbpf, or are porting a C loader, the calls map nearly one to one: `bpf_object__open_file` is `BpfObjectOpenFile`, `bpf_program__attach_kprobe` is `BpfProgramAttachKprobe`. A thin `bpf` package adds Go methods and explicit lifetimes on top.
-- **A different choice from cilium/ebpf.** [cilium/ebpf](https://github.com/cilium/ebpf) is a mature, independent Go library with its own high-level API. It is not a libbpf port, so its shape and coverage are its own. Choose gobpfgo when you want libbpf's API and libbpf parity without C. The manual compares [cilium/ebpf, libbpfgo and gobpfgo](https://gobpfgo.com/reference/comparison/), including where gobpfgo is behind.
-
-## Quick start
+## Try it
 
 ```
 go get github.com/gobpfgo/gobpfgo@latest
 ```
 
-The latest stable release is `v0.2.0`. `@main` is the development channel:
-it resolves to a pseudo-version of the latest commit and is not covered by
-the stable support statement. gobpfgo is pre-1.0, so a minor release may
-change the API; patch releases are fixes. See [CHANGELOG.md](CHANGELOG.md)
-and [RELEASING.md](RELEASING.md).
+Write the program in C, as usual, and compile it. [`testdata/progs/kprobe.bpf.c`](testdata/progs/kprobe.bpf.c) counts `do_sys_openat2` calls in a map:
 
-Compile the program with clang, for example [`testdata/progs/kprobe.bpf.c`](testdata/progs/kprobe.bpf.c), which counts `do_sys_openat2` calls in a map, then open, load and attach it:
+```
+clang -O2 -g -target bpf -c kprobe.bpf.c -o kprobe.bpf.o
+```
+
+Then load and attach it. The manual's [first program](https://gobpfgo.com/start/first-program/) walks through the same steps:
 
 ```go
 package main
@@ -79,27 +74,43 @@ func main() {
 
 Loading and attaching need root, or `CAP_BPF` and `CAP_PERFMON`. Errors are `*libbpf.Error` values that keep the kernel errno, so `errors.Is(err, unix.EPERM)` works.
 
-## What you get
+From the concepts to hooks, maps, CO-RE, buffers and production, [the manual](https://gobpfgo.com/) is the long-form guide. The stable release is `v0.2.0`; `@main` is the development channel and resolves to a pseudo-version of the latest commit. gobpfgo is pre-1.0, so a minor release may change the API and patch releases are fixes: see [CHANGELOG.md](CHANGELOG.md) and [RELEASING.md](RELEASING.md).
 
-- Object open, load and close; ELF and BTF parsing; CO-RE relocations; BTF-defined maps, global data, `.kconfig`, `.ksyms`, per-CPU and arena data; struct_ops maps.
-- Go packages above the layer: buffer event channels, typed maps, per-CPU maps and buffer records over a packed codec with struct tags, and a read-through state cache for map values.
-- Ring, user ring and perf buffers, USDT, and attaches for kprobe and ksyscall, uprobe, their multi and session forms, tracepoint, raw tracepoint, fentry, fexit, LSM, iter, freplace, tracing multi, cgroup, network namespace, XDP, sockmap, tcx, netkit and netfilter, with link pinning and automatic attach from the section name.
-- The static linker with exact BTF output, BTF dedup, and BTF type and typed-data dumps.
-- Feature probes and BTF sanitization, so one object loads on older kernels as it does with libbpf.
+## Why gobpfgo
+
+- **No C in your build.** A cgo wrapper around libbpf brings a C toolchain, libbpf and its libelf and zlib dependencies into every build, and a cross toolchain into every cross-compile. With gobpfgo, `go build` is the whole build, for amd64 and arm64 alike.
+- **libbpf's behavior, checked against libbpf.** The same section names, load steps, CO-RE relocations, BTF handling and errnos. A C oracle linked against the pinned libbpf runs the same fixtures, and the Go tests must match its output, from relocated instructions and linked BTF bytes to attach errnos.
+- **libbpf's API, in Go.** If you know libbpf, or are porting a C loader, the calls map nearly one to one: `bpf_object__open_file` is `BpfObjectOpenFile`, `bpf_program__attach_kprobe` is `BpfProgramAttachKprobe`. A C loader ports across almost call for call.
+- **A `bpf` package for when you want Go.** A thin layer on top adds object methods with explicit lifetimes, typed maps and buffer records over a packed codec with struct tags, and a read-through cache for map state.
+
+## Not cilium/ebpf
+
+[cilium/ebpf](https://github.com/cilium/ebpf) is a mature, independent Go library with its own high-level API. It is not a libbpf port, so its shape and coverage are its own, and for most new Go eBPF work it is the default choice. Pick gobpfgo when you want libbpf's API and libbpf's behavior without C, or when you are moving a C loader across. The manual compares [cilium/ebpf, libbpfgo and gobpfgo](https://gobpfgo.com/reference/comparison/), including where gobpfgo is behind.
+
+## What it covers
+
+- **Objects:** open, load and close; ELF and BTF parsing; CO-RE relocations; BTF-defined maps, global data, `.kconfig`, `.ksyms`, per-CPU and arena data; struct_ops maps; the static linker with exact BTF output; BTF dedup; type and typed-data dumps.
+- **Attach:** kprobe and ksyscall, uprobe, their multi and session forms, tracepoint, raw tracepoint, fentry, fexit, LSM, iter, freplace, tracing multi, cgroup, network namespace, XDP, sockmap, tcx, netkit and netfilter, with link pinning and automatic attach from the section name.
+- **Buffers:** ring, user ring and perf buffers, and USDT.
+- **Go packages:** `bpf/stream` for buffer events on channels, `bpf/typed` for maps and records as Go types, `bpf/cache` for the LRU and snapshot cell behind the state cache.
+- **Portability:** feature probes and BTF sanitization, so one object loads on older kernels the way it does with libbpf.
 
 ## Supported kernels
 
-Linux 5.10 or newer on amd64 and arm64. Newer features need newer kernels: the running kernel is probed at load, and a missing feature returns its errno. The root and unprivileged suites pass on six tiers:
+Linux 5.10 or newer, on amd64 and arm64. Newer features need newer kernels: the running kernel is probed at load, and a missing feature returns its errno. The root and unprivileged suites pass on six tiers:
 
 | amd64 | arm64 |
 |---|---|
 | 5.10, 6.18, 7.3.6, 7.4-rc4 | 6.17, 5.10 |
 
-The feature-by-feature minimums, the kernel configuration and the tested kernels are in [docs/kernel-support.md](docs/kernel-support.md).
+Feature-by-feature minimums, kernel configuration and the tested kernels are in [docs/kernel-support.md](docs/kernel-support.md).
 
 ## Performance
 
-The benchmark suite is in `bench/` and `libbpf/bench_test.go`; it runs the same fixtures through C libbpf and the Go port on one host, one pinned CPU, `GOMAXPROCS=1` and `GOGC=100`. Medians of five runs on 6.18.63, Ryzen 9 5900XT, on 2026-11-29, and for the BTF dedup and dump rows on 2026-11-30, after [`#131`](https://github.com/gobpfgo/gobpfgo/pull/131) and [`#128`](https://github.com/gobpfgo/gobpfgo/pull/128) cut their allocations:
+The same fixtures run through C libbpf and the Go port on one host, one pinned CPU, `GOMAXPROCS=1` and `GOGC=100`. A ratio is Go time divided by C time, so 1.00 is equal and above 1 is slower.
+
+<details>
+<summary>Benchmark table, medians of five runs on 6.18.63, Ryzen 9 5900XT, on 2026-11-29 (the BTF dedup and dump rows on 2026-11-30)</summary>
 
 | Operation | C | Go | Go/C |
 |---|---:|---:|---:|
@@ -115,24 +126,21 @@ The benchmark suite is in `bench/` and `libbpf/bench_test.go`; it runs the same 
 | kprobe detach (destroy the link) | 184.1 ms | 178.5 ms | 0.97 |
 | BTF dump, `task_struct` | 1.27 ms | 2.52 ms | 1.98 |
 
-A ratio is Go time divided by C time, so 1.00 is equal and above 1 is slower. These are end-to-end ratios, not pure language cost. The parse is lazy, as libbpf's is: the row for parse alone does not decode the types, and the parse-and-access row reads every 16th type with its name and size and looks two names up. Dedup and dump now carry the decoding the parse used to do, so their ratios include it. The map calls pay Go's system call entry and exit, which the port keeps because some map updates can block. The kprobe rows are kernel time on both sides and vary with RCU grace periods. One parsed vmlinux table keeps 8.4 MB of Go heap alive, 13.5 MB after the access, against 7.0 MB for C. Absolute times move between days on the same host, so compare a ratio only with the C run beside it.
+These are end-to-end ratios, not pure language cost. The parse is lazy, as libbpf's is: the parse-alone row does not decode the types, and the parse-and-access row reads every 16th type with its name and size and looks two names up. Dedup and dump now carry the decoding the parse used to do, so their ratios include it. The map calls pay Go's system call entry and exit, which the port keeps because some map updates can block. The kprobe rows are kernel time on both sides and vary with RCU grace periods. One parsed vmlinux table keeps 8.4 MB of Go heap alive, 13.5 MB after the access, against 7.0 MB for C. Absolute times move between days on the same host, so compare a ratio only with the C run beside it. The suite is in `bench/` and `libbpf/bench_test.go`.
+
+</details>
 
 ## Not supported
 
-- Skeleton generation: the light skeleton and a `bpfgen` generator are not provided. Load objects through the `libbpf` and `bpf` packages.
-- Big-endian linker input and split-BTF dedup. Neither has a consumer in this port; both are rejected explicitly.
-- Arena placement at a caller-chosen `map_extra` address and `perf_buffer__new_raw`'s raw record pointer, which need `unsafe`; arena globals use the kernel-chosen mapping, and the perf buffer's sample callback gets the record bytes.
-- Most of libbpf's low-level `bpf.h` calls: gobpfgo exports the object API plus `BpfMapCreate`, `BpfMapInfoByFD`, `BpfProgBindMap`, `BpfIterCreate` and `LibbpfSetMemlockRlim`. Programs and BTF load through an object, and link information, program test runs and device offload have no call.
-- C ABI or C consumers, cgo, the `unsafe` package, BPF program authoring (programs stay in C and are compiled by clang), and Windows or non-Linux kernels.
+Skeleton generation, meaning the light skeleton and a `bpfgen` generator; big-endian linker input and split-BTF dedup, which have no consumer here; arena placement at a caller-chosen `map_extra` address and `perf_buffer__new_raw`'s raw record pointer, which need `unsafe`; most of libbpf's low-level `bpf.h` calls beyond the object API and `BpfMapCreate`, `BpfMapInfoByFD`, `BpfProgBindMap`, `BpfIterCreate` and `LibbpfSetMemlockRlim`; and, by design, cgo, the `unsafe` package, C consumers, BPF program authoring and non-Linux kernels. The reasons and the exact boundaries are in [docs/differences.md](docs/differences.md).
 
 ## Documentation
 
-- [The manual](https://gobpfgo.com/): from the concepts and a first tracepoint program to hooks, maps, CO-RE, buffers and production, with runnable examples and diagrams. The site source is in [`website/`](website/); the example programs are in [`examples/`](examples/).
-- [Kernel, feature and architecture support](docs/kernel-support.md)
-- [Differences from libbpf](docs/differences.md)
-- [Changelog](CHANGELOG.md) and [release policy](RELEASING.md)
-- [Choosing an API](https://gobpfgo.com/guides/choosing-an-api/): the five packages, from the `libbpf` port to typed maps and the state cache, and which one fits a job; then [Typed maps and buffers](https://gobpfgo.com/guides/typed/) and [State cache](https://gobpfgo.com/guides/state-cache/).
-- The package reference is in the godocs: `go doc github.com/gobpfgo/gobpfgo/bpf`, `go doc github.com/gobpfgo/gobpfgo/bpf/stream`, `go doc github.com/gobpfgo/gobpfgo/bpf/typed`, `go doc github.com/gobpfgo/gobpfgo/bpf/cache` and `go doc github.com/gobpfgo/gobpfgo/libbpf`.
+- [The manual](https://gobpfgo.com/): concepts, a first program, hooks, maps, CO-RE, buffers and production, with runnable examples and diagrams. The site source is in [`website/`](website/), the example programs in [`examples/`](examples/).
+- [Choosing an API](https://gobpfgo.com/guides/choosing-an-api/): the five packages, from the `libbpf` port to typed maps and the state cache, and which one fits a job.
+- [Kernel, feature and architecture support](docs/kernel-support.md) and [differences from libbpf](docs/differences.md).
+- [Changelog](CHANGELOG.md) and [release policy](RELEASING.md).
+- The package reference is in the godocs: `go doc github.com/gobpfgo/gobpfgo/libbpf`, and the same for `bpf`, `bpf/stream`, `bpf/typed` and `bpf/cache`.
 
 ## Layout and build
 
@@ -153,4 +161,6 @@ LGPL-2.1-only. Derived from libbpf, dual-licensed BSD-2-Clause OR LGPL-2.1; this
   <a href="https://github.com/gobpfgo"><img src="docs/organization.png" alt="gobpfgo organization" width="72"></a>
   <br>
   <sub><a href="https://github.com/gobpfgo">A gobpfgo organization project</a></sub>
+  <br><br>
+  <sub>If gobpfgo saves you a C toolchain, a star helps others find it.</sub>
 </p>
