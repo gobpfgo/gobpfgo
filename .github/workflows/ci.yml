@@ -30,6 +30,9 @@ jobs:
       - name: Check formatting
         run: test -z "$(gofmt -l .)"
 
+      - name: Check the pin matches the headers and fixtures
+        run: sh scripts/check-pin.sh
+
       - name: Build without cgo
         run: CGO_ENABLED=0 go build ./...
 
@@ -56,3 +59,19 @@ jobs:
             fi
           done < <(git ls-files '*.go' '*.c' '*.h')
           exit "$missing"
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.x'
+          cache: true
+
+      - name: Install staticcheck
+        run: go install honnef.co/go/tools/cmd/staticcheck@2026.2.2
+
+      - name: Staticcheck
+        run: $(go env GOPATH)/bin/staticcheck ./...
