@@ -10,6 +10,29 @@ are fixes only.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-18
+
+### Changed
+
+- The README is a landing page now: it leads with the payoff and a
+  two-command example, gives the comparison with cilium/ebpf its own
+  section, folds the benchmark table behind a summary, and points at
+  `docs/differences.md` for the unsupported list. No claim or number
+  changed.
+
+### Fixed
+
+- The `struct-ops-attach-cgroup` oracle fixture records the pinned libbpf
+  commit, so every fixture is at the pin again.
+- `staticcheck` is clean: dead assignments, dead code and three struct
+  literals that are conversions, with the two findings that mirror libbpf
+  or a test pattern marked instead of changed.
+
+### Added
+
+- CI checks the pin in every Go header and oracle fixture, and runs
+  `staticcheck`.
+
 ## [0.2.0] - 2026-12-15
 
 ### Added
@@ -130,6 +153,7 @@ with no cgo and no `unsafe`.
 - The oracle, the six-tier test matrix, the benchmarks, `make deps`, and
   CI.
 
-[Unreleased]: https://github.com/gobpfgo/gobpfgo/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/gobpfgo/gobpfgo/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/gobpfgo/gobpfgo/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/gobpfgo/gobpfgo/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/gobpfgo/gobpfgo/releases/tag/v0.1.0
