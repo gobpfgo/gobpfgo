@@ -74,7 +74,7 @@ func main() {
 
 Loading and attaching need root, or `CAP_BPF` and `CAP_PERFMON`. Errors are `*libbpf.Error` values that keep the kernel errno, so `errors.Is(err, unix.EPERM)` works.
 
-From the concepts to hooks, maps, CO-RE, buffers and production, [the manual](https://gobpfgo.com/) is the long-form guide. The stable release is `v0.2.0`; `@main` is the development channel and resolves to a pseudo-version of the latest commit. gobpfgo is pre-1.0, so a minor release may change the API and patch releases are fixes: see [CHANGELOG.md](CHANGELOG.md) and [RELEASING.md](RELEASING.md).
+From the concepts to hooks, maps, CO-RE, buffers and production, [the manual](https://gobpfgo.com/) is the long-form guide. The stable release is `v0.2.1`; `@main` is the development channel and resolves to a pseudo-version of the latest commit. gobpfgo is pre-1.0, so a minor release may change the API and patch releases are fixes: see [CHANGELOG.md](CHANGELOG.md) and [RELEASING.md](RELEASING.md).
 
 ## Why gobpfgo
 
