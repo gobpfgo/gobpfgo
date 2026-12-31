@@ -167,11 +167,12 @@
     ]
   },
   "get_next_id": {
-    "attr_size": 12,
+    "attr_size": 16,
     "fields": [
       {"name": "start_id", "offset": 0, "size": 4},
       {"name": "next_id", "offset": 4, "size": 4},
-      {"name": "open_flags", "offset": 8, "size": 4}
+      {"name": "open_flags", "offset": 8, "size": 4},
+      {"name": "fd_by_id_token_fd", "offset": 12, "size": 4}
     ]
   },
   "btf_get_fd_by_id": {

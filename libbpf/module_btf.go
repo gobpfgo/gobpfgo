@@ -158,6 +158,13 @@ func btfModAllowed(allow []string, name string) bool {
 	return allow == nil || slices.Contains(allow, name)
 }
 
+// btfIDOpts carries the command's open_flags and BPF token for the BTF id
+// iteration and opening, as libbpf's get-next-id and fd-by-id options do.
+type btfIDOpts struct {
+	openFlags uint32
+	tokenFD   int
+}
+
 // loadModuleBTFs fills obj's module BTF registry once: every kernel BTF
 // object, in BTF id order, that is a module's and that the object's module
 // allowlist allows, with its descriptor kept open and its types parsed from
@@ -166,11 +173,14 @@ func btfModAllowed(allow []string, name string) bool {
 // leaves the registry empty without listing a BTF object, and any other
 // skips a module whose name is not in it, before its BTF file is read,
 // and ends the walk once the registry holds as many modules as the list has
-// names, as libbpf's load_module_btfs does. A kernel without module BTF,
+// names, as libbpf's load_module_btfs does. The iteration and the opening of
+// each object send obj's token when it has one, so a user namespace that
+// delegated the BPF filesystem can read them; a kernel without module BTF,
 // or a caller not allowed to list BTF objects, leaves the registry empty,
-// and a BTF object or module that goes away while the registry is read is
-// skipped. Any other failure is returned, and the registry keeps the
-// modules read before it. closeModuleBTFs releases the registry.
+// as does a kernel that refuses the token for these commands. A BTF object
+// or module that goes away while the registry is read is skipped. Any other
+// failure is returned, and the registry keeps the modules read before it.
+// closeModuleBTFs releases the registry.
 func loadModuleBTFs(obj *BpfObject) error {
 	if obj.btfModulesLoaded {
 		return nil
@@ -184,10 +194,19 @@ func loadModuleBTFs(obj *BpfObject) error {
 		return nil
 	}
 
+	tokenFD := obj.token()
+	opts := btfIDOpts{tokenFD: tokenFD}
+	if tokenFD != 0 {
+		opts.openFlags = sys.BPF_F_TOKEN_FD
+	}
+
 	var id uint32
 	for {
-		next, err := sys.BtfGetNextID(id)
+		next, err := sys.BtfGetNextIDOpts(id, opts.openFlags, opts.tokenFD)
 		if errors.Is(err, unix.ENOENT) || errors.Is(err, unix.EPERM) {
+			return nil
+		}
+		if errors.Is(err, unix.EINVAL) && opts.tokenFD != 0 {
 			return nil
 		}
 		if err != nil {
@@ -195,8 +214,11 @@ func loadModuleBTFs(obj *BpfObject) error {
 		}
 		id = next
 
-		mod, skip, err := openModuleBTF(id, obj.btfVmlinux, allow)
+		mod, skip, err := openModuleBTF(id, obj.btfVmlinux, allow, opts)
 		if err != nil {
+			if errors.Is(err, unix.EPERM) {
+				return nil
+			}
 			return err
 		}
 		if skip {
@@ -209,13 +231,13 @@ func loadModuleBTFs(obj *BpfObject) error {
 	}
 }
 
-// openModuleBTF opens the BTF object id and returns it when it is a module
-// BTF that allow allows, as btfModAllowed describes. skip is set for a BTF
-// that is gone, user space BTF and vmlinux, for a module allow leaves out,
-// which is skipped after its BTF info is read and before its file is, and
-// for a module whose /sys/kernel/btf file is gone.
-func openModuleBTF(id uint32, vmlinux *btf.Spec, allow []string) (mod moduleBTF, skip bool, err error) {
-	fd, err := sys.BtfGetFDByID(id)
+// openModuleBTF opens the BTF object id with opts and returns it when it is
+// a module BTF that allow allows, as btfModAllowed describes. skip is set for
+// a BTF that is gone, user space BTF and vmlinux, for a module allow leaves
+// out, which is skipped after its BTF info is read and before its file is,
+// and for a module whose /sys/kernel/btf file is gone.
+func openModuleBTF(id uint32, vmlinux *btf.Spec, allow []string, opts btfIDOpts) (moduleBTF, bool, error) {
+	fd, err := sys.BtfGetFDByIDOpts(id, opts.openFlags, opts.tokenFD)
 	if errors.Is(err, unix.ENOENT) {
 		return moduleBTF{}, true, nil
 	}
