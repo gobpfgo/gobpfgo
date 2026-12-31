@@ -18,6 +18,8 @@ import (
 
 const (
 	bpfClassMask  = 0x07
+	bpfADD        = 0x00
+	bpfMOV        = 0xb0
 	bpfALU        = 0x04
 	bpfALU64      = 0x07
 	bpfLD         = 0x00
@@ -74,8 +76,8 @@ func encodeBpfInsn(b []byte, insn bpfInsn) {
 // at b. It mirrors the ALU, LDX, ST, STX and LDIMM64 cases of libbpf's
 // bpf_core_patch_insn. progName, reloIdx and insnIdx name the program, the
 // relocation's index in its .BTF.ext section and the instruction's index in
-// the program for the warning printed when a memory access of the wrong size
-// is poisoned.
+// the program for the warnings printed when a memory access of the wrong size
+// or an out-of-range immediate is poisoned.
 func patchCoreInsn(progName string, b []byte, insnIdx, reloIdx int, res *btf.CoreReloResult) error {
 	if len(b) < bpfInsnLength {
 		return fmt.Errorf("core patch: truncated instruction")
@@ -94,6 +96,12 @@ func patchCoreInsn(progName string, b []byte, insnIdx, reloIdx int, res *btf.Cor
 		}
 		if res.Validate && insn.Imm != int32(res.OrigVal) {
 			return fmt.Errorf("core patch: ALU value %d, want %d", insn.Imm, res.OrigVal)
+		}
+		if !insnImmFits(insn.Code, res.NewVal) {
+			prWarn("prog '%s': relo #%d: insn #%d (ALU/ALU64) value out of range: 0x%x\n",
+				progName, reloIdx, insnIdx, uint64(res.NewVal))
+			poisonCoreInsn(b, insn.Code)
+			return nil
 		}
 		insn.Imm = int32(res.NewVal)
 		encodeBpfInsn(b, insn)
@@ -151,6 +159,18 @@ func patchCoreInsn(progName string, b []byte, insnIdx, reloIdx int, res *btf.Cor
 	}
 
 	return nil
+}
+
+// insnImmFits reports whether val can be stored in the imm field of an ALU or
+// ALU64 instruction, like libbpf's insn_imm_fits: ALU zero-extends the imm, so
+// only its low 32 bits survive; ALU64 sign-extends it, so a value must fit in
+// int32. The class comes from the instruction code.
+func insnImmFits(code uint8, val uint64) bool {
+	if code&bpfClassMask == bpfALU {
+		return val == uint64(uint32(val))
+	}
+
+	return int64(int32(val)) == int64(val)
 }
 
 func poisonCoreInsn(b []byte, code uint8) {

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -240,6 +241,24 @@ func TestPrintCorePoisonedAccess(t *testing.T) {
 	checkPrints(t, msgs, []printedMsg{warnMsg("prog 'handle_ldx': relo #2: insn #3 (LDX/ST/STX) accesses field incorrectly. " +
 		"Make sure you are accessing pointers, unsigned integers, or fields of matching type and size.\n")})
 	if got, want := decodeBpfInsn(insn), (bpfInsn{Code: bpfJMP | bpfCall, Imm: bpfPoisonImm}); got != want {
+		t.Errorf("patched instruction %+v, want the poison call %+v", got, want)
+	}
+}
+
+// TestPrintCoreALUOutOfRange checks that a 64-bit add whose new value is
+// outside int32 warns with the value and poisons the instruction, like libbpf.
+func TestPrintCoreALUOutOfRange(t *testing.T) {
+	b := make([]byte, bpfInsnLength)
+	encodeBpfInsn(b, bpfInsn{Code: bpfALU64 | bpfADD | bpfSourceK})
+
+	msgs := capturePrints(t, func() {
+		res := &btf.CoreReloResult{NewVal: uint64(math.MaxUint32) + 1}
+		if err := patchCoreInsn("handle_alu", b, 0, 1, res); err != nil {
+			t.Fatalf("patchCoreInsn: %v", err)
+		}
+	})
+	checkPrints(t, msgs, []printedMsg{warnMsg("prog 'handle_alu': relo #1: insn #0 (ALU/ALU64) value out of range: 0x100000000\n")})
+	if got, want := decodeBpfInsn(b), (bpfInsn{Code: bpfJMP | bpfCall, Imm: bpfPoisonImm}); got != want {
 		t.Errorf("patched instruction %+v, want the poison call %+v", got, want)
 	}
 }

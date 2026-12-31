@@ -206,7 +206,7 @@ func TestPatchCoreInsnALUBit31(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			b := make([]byte, bpfInsnLength)
-			encodeBpfInsn(b, bpfInsn{Code: bpfALU | 0xb0 | bpfSourceK, Imm: math.MinInt32})
+			encodeBpfInsn(b, bpfInsn{Code: bpfALU | bpfMOV | bpfSourceK, Imm: math.MinInt32})
 			res := &btf.CoreReloResult{Validate: true, OrigVal: tt.orig, NewVal: newVal}
 			err := patchCoreInsn("handle_enumval", b, 0, 0, res)
 			if (err == nil) != tt.ok {
@@ -214,6 +214,51 @@ func TestPatchCoreInsnALUBit31(t *testing.T) {
 			}
 			if got := uint32(decodeBpfInsn(b).Imm); tt.ok && got != newVal {
 				t.Errorf("patched imm %#x, want %#x", got, uint32(newVal))
+			}
+		})
+	}
+}
+
+// TestPatchCoreInsnALUOutOfRange patches an ALU or ALU64 instruction whose new
+// value does not fit in the imm field: a 32-bit mov zero-extends it, so any bit
+// above the low 32 is out of range; a 64-bit add sign-extends it, so a value
+// outside int32 is. As in libbpf, such a relocation warns with the value and
+// poisons the instruction instead of patching it. The fits cases show that an
+// ALU imm keeps its full 32 bits when written back: 0xffffffff survives as -1.
+func TestPatchCoreInsnALUOutOfRange(t *testing.T) {
+	tests := []struct {
+		name   string
+		code   uint8
+		newVal int64
+		poison bool
+	}{
+		{"32-bit mov, value over 32 bits", bpfALU | bpfMOV | bpfSourceK, int64(0x100000005), true},
+		{"32-bit add, low half fits", bpfALU | bpfADD | bpfSourceK, math.MaxUint32, false},
+		{"64-bit add, value over int32", bpfALU64 | bpfADD | bpfSourceK, -1<<31 - 1, true},
+		{"64-bit mov, negative fits", bpfMovImm, math.MinInt32, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			b := make([]byte, bpfInsnLength)
+			encodeBpfInsn(b, bpfInsn{Code: tt.code})
+			res := &btf.CoreReloResult{NewVal: uint64(tt.newVal)}
+			if err := patchCoreInsn("handle_range", b, 0, 1, res); err != nil {
+				t.Fatalf("patchCoreInsn: %v", err)
+			}
+
+			got := decodeBpfInsn(b)
+			if tt.poison {
+				want := bpfInsn{Code: bpfJMP | bpfCall, Imm: bpfPoisonImm}
+				if got != want {
+					t.Errorf("patched instruction %+v, want the poison call %+v", got, want)
+				}
+
+				return
+			}
+
+			want := tt.code
+			if got.Code != want || uint32(got.Imm) != uint32(tt.newVal) {
+				t.Errorf("patched insn code %#x imm %d, want code %#x imm %d", got.Code, got.Imm, want, tt.newVal)
 			}
 		})
 	}
