@@ -36,13 +36,18 @@ func openTokenPath(opts *BpfObjectOpenOpts) *string {
 
 // prepareToken derives obj's BPF token from its token path, as
 // BpfObjectOpenOpts.BpfTokenPath describes, and gives obj a feature cache
-// whose probes send it. An empty path asks for no token. A path the caller
-// set is mandatory: a failed open or BPF_TOKEN_CREATE fails the prepare
-// with its errno and libbpf's message. The default attempt at /sys/fs/bpf
-// is not: its failures leave obj without a token and the prepare goes on,
-// printing nothing, since libbpf reports them at debug level. The
-// directory descriptor is closed on every path.
+// whose probes send it. An object that already holds a token keeps it: the
+// derive runs once, so a caller such as BpfProgramSetAttachTarget can ask
+// for one before the prepare without a second token. An empty path asks for
+// no token. A path the caller set is mandatory: a failed open or
+// BPF_TOKEN_CREATE fails the prepare with its errno and libbpf's message.
+// The default attempt at /sys/fs/bpf is not: its failures leave obj without
+// a token and the prepare goes on, printing nothing, since libbpf reports
+// them at debug level. The directory descriptor is closed on every path.
 func prepareToken(obj *BpfObject) error {
+	if obj.tokenFD != 0 {
+		return nil
+	}
 	if obj.tokenPath != nil && *obj.tokenPath == "" {
 		return nil
 	}

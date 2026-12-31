@@ -312,9 +312,12 @@ func btfRawFromFD(fd int) ([]byte, error) {
 // argument, a program whose object is closed, had BpfObjectLoad called on
 // it, successfully or not, or failed its BpfObjectPrepare, and a kernel
 // function on a program without an object; a BpfObjectPrepare that
-// succeeded does not stop it. A failed lookup returns the error
-// findProgBTFID or findKernelBTFID reports, such as ESRCH for a function no
-// kernel BTF has, and leaves the program unchanged.
+// succeeded does not stop it. It derives the object's token first when the
+// object has one to derive, so the lookups below can send it in a user
+// namespace, as bpf_program__set_attach_target does; a failed derivation
+// returns its error. A failed lookup returns the error findProgBTFID or
+// findKernelBTFID reports, such as ESRCH for a function no kernel BTF has,
+// and leaves the program unchanged.
 func BpfProgramSetAttachTarget(prog *BpfProgram, attachProgFD int, attachFuncName string) error {
 	const op = "bpf_program__set_attach_target"
 
@@ -330,6 +333,12 @@ func BpfProgramSetAttachTarget(prog *BpfProgram, attachProgFD int, attachFuncNam
 		prog.attachBTFID = 0
 		prog.attachBTFObjFD = 0
 		return nil
+	}
+
+	if prog.obj != nil {
+		if err := prepareToken(prog.obj); err != nil {
+			return &Error{Op: op, Errno: errnoFromError(err), Log: err.Error()}
+		}
 	}
 
 	var fd int
