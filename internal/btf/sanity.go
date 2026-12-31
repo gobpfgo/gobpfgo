@@ -135,10 +135,10 @@ func sizeUnknown(kind Kind, vlen uint32, layout []layoutEntry) (uint64, error) {
 // sanityCheck validates the types the spec owns in ID order, as libbpf does
 // when it creates a BTF, so no consumer follows a reference out of the
 // table. Each type's names must be strings of the table and the types it
-// refers to must be in the table; a FUNC must refer to a FUNC_PROTO. A
-// FUNC_PROTO's return type is not checked, as libbpf does not check it, nor
-// is a LOC_PARAM's size. A type of a kind past KindMax, which the parse
-// sized from the kind layout section, has only its name checked.
+// refers to must be in the table; a FUNC must refer to a FUNC_PROTO, and a
+// FUNC_PROTO's return type must be in the table like its parameters'. A
+// LOC_PARAM's size is not checked. A type of a kind past KindMax, which the
+// parse sized from the kind layout section, has only its name checked.
 // The first failure is returned with libbpf's message, wrapping EINVAL. The
 // checks read the records; they decode no type.
 func (s *Spec) sanityCheck() error {
@@ -229,6 +229,9 @@ func (c *checker) validateRecord(r record, id uint32) error {
 	case KindFunc:
 		return c.s.validateFunc(id, r.sizeOrType())
 	case KindFuncProto:
+		if err := c.id(r.sizeOrType(), id); err != nil {
+			return err
+		}
 		for j := range r.vlen() {
 			off := p + 8*j
 			if err := c.str(r.word(off), "param name", id); err != nil {

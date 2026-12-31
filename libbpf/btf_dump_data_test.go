@@ -175,11 +175,11 @@ func TestBtfDumpDumpTypeDataRefused(t *testing.T) {
 }
 
 // TestBtfDumpBadReference dumps BTFs whose types refer past the table. A
-// pointer to type 99, or a member whose pointer does, makes BtfNew fail with
-// EINVAL, as the C library's btf__new does, so the dumper only meets one in
-// a table built without parsing. A prototype whose return type is past the
-// table parses, because libbpf does not check that reference. Every dumper
-// call refuses each with EINVAL instead of following the reference.
+// pointer to type 99, a member whose pointer does, or a prototype whose
+// return type does makes BtfNew fail with EINVAL, as the C library's
+// btf__new does, so the dumper only meets one in a table built without
+// parsing. Every dumper call refuses each with EINVAL instead of following
+// the reference.
 func TestBtfDumpBadReference(t *testing.T) {
 	strs, off := btfStrTab("s", "p")
 	for _, tt := range []struct {
@@ -193,7 +193,7 @@ func TestBtfDumpBadReference(t *testing.T) {
 			{ID: 1, NameOff: off["s"], Kind: btf.KindStruct, SizeOrType: 8, Members: []btf.Member{{NameOff: off["p"], Type: 2}}},
 			{ID: 2, Kind: btf.KindPtr, SizeOrType: 77},
 		}, false},
-		{"return", []btf.Type{{Kind: btf.KindVoid}, {ID: 1, Kind: btf.KindFuncProto, SizeOrType: 55}}, true},
+		{"return", []btf.Type{{Kind: btf.KindVoid}, {ID: 1, Kind: btf.KindFuncProto, SizeOrType: 55}}, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			spec := newTestSpec(t, tt.types, strs)
