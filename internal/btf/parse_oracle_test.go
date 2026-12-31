@@ -54,8 +54,8 @@ func loadBtfParseFixture(t *testing.T) btfParseFixture {
 // TestParseOracle parses every blob libbpf's btf__new took or refused, in
 // the byte order of its magic: the port refuses the same ones with
 // libbpf's errno, and with libbpf's warning as its message where libbpf
-// warns. A prototype's return type past the table is accepted, as libbpf
-// does not check it.
+// warns. A prototype's return type past the table is refused too, as
+// upstream libbpf now checks it like its parameters'.
 func TestParseOracle(t *testing.T) {
 	for _, want := range loadBtfParseFixture(t).Parse {
 		t.Run(want.Name, func(t *testing.T) {
