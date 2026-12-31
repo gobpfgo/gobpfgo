@@ -11,6 +11,7 @@ import (
 	"errors"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/gobpfgo/gobpfgo/internal/btf"
@@ -248,6 +249,12 @@ func TestMapSlotsRelocRefused(t *testing.T) {
 	}
 }
 
+// progArray returns a program array map with the given map slots, for the
+// tests that check which maps land in which creation round.
+func progArray(slots []*BpfMap) *BpfMap {
+	return &BpfMap{name: "progs", mapType: BPF_MAP_TYPE_PROG_ARRAY, initMapSlots: slots}
+}
+
 // TestMapHasStaticSlots checks which maps write their slots with maps as soon
 // as they are created: one that names slot targets and is not a program array.
 func TestMapHasStaticSlots(t *testing.T) {
@@ -258,10 +265,10 @@ func TestMapHasStaticSlots(t *testing.T) {
 	}{
 		{"no slots", &BpfMap{name: "plain"}, false},
 		{"map slots", &BpfMap{name: "outer", initMapSlots: []*BpfMap{nil}}, true},
-		{"program array without map slots", &BpfMap{name: "progs", mapType: BPF_MAP_TYPE_PROG_ARRAY}, false},
+		{"program array without map slots", progArray(nil), false},
 		// The type check keeps a program array out of the second round even
 		// if it named map slots, which no object does.
-		{"program array with map slots", &BpfMap{name: "progs2", mapType: BPF_MAP_TYPE_PROG_ARRAY, initMapSlots: []*BpfMap{nil}}, false},
+		{"program array with map slots", progArray([]*BpfMap{nil}), false},
 	}
 	for _, tt := range tests {
 		if got := mapHasStaticSlots(tt.m); got != tt.want {
@@ -299,6 +306,42 @@ func TestMapCreationRounds(t *testing.T) {
 		if !slices.Equal(got[r], want[r]) {
 			t.Errorf("round %d = %v, want %v", r, got[r], want[r])
 		}
+	}
+}
+
+// TestInitMapInMapSlotsNotCreated checks that a slot whose target is not
+// created fails before the kernel sees it: such a target keeps the placeholder
+// descriptor from open time, which the kernel would refuse with a less clear
+// error. A reused target has a real descriptor and stays allowed even with its
+// autocreate flag clear; its update then runs and fails on the placeholder
+// this test hands it, for a reason other than the slot check.
+func TestInitMapInMapSlotsNotCreated(t *testing.T) {
+	off := &BpfMap{name: "outer", initMapSlots: []*BpfMap{{name: "inner_off"}}}
+
+	err := initMapInMapSlots(off)
+	var lerr *Error
+	if !errors.As(err, &lerr) || lerr.Errno != unix.EINVAL {
+		t.Fatalf("initMapInMapSlots = %v, want EINVAL", err)
+	}
+
+	wantLog := "map 'outer': slot [0] map 'inner_off' is not created"
+	if lerr.Log != wantLog {
+		t.Errorf("log = %q, want %q", lerr.Log, wantLog)
+	}
+
+	fd, err := createPlaceholderFD()
+	mustSucceed(t, "placeholder descriptor", err)
+	t.Cleanup(func() { unix.Close(fd) })
+
+	reused := &BpfMap{name: "inner_reused", reused: true, fd: fd}
+	reusedOuter := &BpfMap{name: "outer2", fd: fd, initMapSlots: []*BpfMap{reused}}
+	err = initMapInMapSlots(reusedOuter)
+	if err == nil {
+		t.Fatal("the update of a reused target's slot succeeded on a placeholder descriptor")
+	}
+
+	if strings.Contains(err.Error(), "is not created") {
+		t.Errorf("a reused target failed the not-created check: %v", err)
 	}
 }
 
