@@ -99,8 +99,6 @@ func typesMatch(local *Spec, localID uint32, target *Spec, targetID uint32, behi
 				return false, nil
 			}
 			return compositesMatch(local, localType, target, targetType, behindPtr, level)
-		case KindInt:
-			return intsMatch(localType, targetType), nil
 		case KindPtr:
 			if targetType.Kind != KindPtr {
 				return false, nil
