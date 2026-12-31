@@ -172,14 +172,27 @@ func mapRelSlot(spec *btf.Spec, vi btf.VarSecInfo, off uint64) (int, bool) {
 
 // initMapInMapSlots writes the slots the open read for the map-in-map m,
 // which the load just created: each slot that names a map gets the map's
-// descriptor, with a 4-byte index as the key. The first update the kernel
-// refuses fails with its errno and libbpf's message, and the slots are
+// descriptor, with a 4-byte index as the key. A target that is not created
+// keeps the placeholder descriptor from open time, which the kernel would
+// refuse with a less clear error, so such a slot fails with EINVAL and
+// libbpf's message before any update. A reused target has a real descriptor
+// and stays allowed even with its autocreate flag clear. The first update the
+// kernel refuses fails with its errno and libbpf's message, and the slots are
 // dropped once all are written.
 func initMapInMapSlots(m *BpfMap) error {
 	for i, targ := range m.initMapSlots {
 		if targ == nil {
 			continue
 		}
+
+		if !targ.autocreate && !targ.reused {
+			return &Error{
+				Op:    "bpf_object__load",
+				Errno: unix.EINVAL,
+				Log:   fmt.Sprintf("map '%s': slot [%d] map '%s' is not created", m.name, i, targ.name),
+			}
+		}
+
 		fd := targ.fd
 		if err := updateSlot(m, i, fd); err != nil {
 			errno := errnoFromError(err)
