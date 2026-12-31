@@ -307,6 +307,34 @@ func TestCloseToken(t *testing.T) {
 	BpfObjectClose(obj)
 }
 
+// TestPrepareTokenIdempotent checks that an object that already holds a
+// token keeps it: prepareToken returns without deriving another, so a
+// caller such as BpfProgramSetAttachTarget can ask for one before the
+// prepare and the prepare later does not replace it. An empty path with no
+// token derives nothing either, on every call.
+func TestPrepareTokenIdempotent(t *testing.T) {
+	unsetTokenEnv(t)
+
+	obj := &BpfObject{name: "kprobe", btfFD: -1}
+	obj.tokenFD = 42
+	if err := prepareToken(obj); err != nil {
+		t.Fatalf("prepareToken with a token: %v", err)
+	}
+	if obj.tokenFD != 42 || obj.featCache != nil {
+		t.Errorf("token fd = %d cache %v, want 42 and no new cache", obj.tokenFD, obj.featCache)
+	}
+
+	prevented := &BpfObject{name: "kprobe", btfFD: -1, tokenPath: strPtr("")}
+	for i := range 2 {
+		if err := prepareToken(prevented); err != nil {
+			t.Fatalf("prepare %d with an empty path: %v", i, err)
+		}
+	}
+	if prevented.tokenFD != 0 {
+		t.Errorf("token fd = %d, want 0", prevented.tokenFD)
+	}
+}
+
 // countingFeature returns a feature whose probe records the token of each
 // call in calls and reports supported when the token is not 0.
 func countingFeature(calls *[]int) *kernelFeature {
