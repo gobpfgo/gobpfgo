@@ -57,8 +57,9 @@ func TestCoreNamesMatch(t *testing.T) {
 
 // typeMatchSpec builds the synthetic types of TestTypesMatch, which C
 // cannot express in core_match.bpf.c: integers of one name in another size
-// or signedness, floats, enums and enum64s of the same size, forward
-// declarations outside a pointer, and modifier and type tag chains.
+// or signedness, plain chars against each other and against signed char,
+// floats, enums and enum64s of the same size, forward declarations outside a
+// pointer, and modifier and type tag chains.
 func typeMatchSpec(t *testing.T) (*Spec, map[string]uint32) {
 	t.Helper()
 
@@ -67,6 +68,11 @@ func typeMatchSpec(t *testing.T) (*Spec, map[string]uint32) {
 	ids["int"] = b.add(intType("int", 4, 1))
 	ids["int8"] = b.add(intType("int", 8, 1))
 	ids["uint"] = b.add(intType("int", 4, 0))
+	// The same integer under the two names clang and gcc give it.
+	ids["short_unsigned_int"] = b.add(intType("unsigned short", 2, 0))
+	ids["unsigned_short"] = b.add(intType("short unsigned int", 2, 0))
+	ids["char"] = b.add(intType("char", 1, 0))
+	ids["signed_char"] = b.add(intType("signed char", 1, 1))
 	ids["float"] = b.add(Type{Kind: KindFloat, Name: "float", SizeOrType: 4})
 	ids["enum"] = b.add(enumType("e", Enum{Name: "A", Value: 1}))
 	ids["enum64"] = b.add(Type{Kind: KindEnum64, Name: "e", SizeOrType: 4, Enum64s: []Enum64{{Name: "A", Value: 1}, {Name: "B", Value: 2}}})
@@ -101,6 +107,8 @@ func TestTypesMatch(t *testing.T) {
 		{"int", "int", true},
 		{"int", "int8", false},
 		{"int", "uint", false},
+		{"short_unsigned_int", "unsigned_short", true},
+		{"char", "signed_char", false},
 		{"float", "float", false},
 		{"enum", "enum64", true},
 		{"enum64", "enum", false},

@@ -29,11 +29,14 @@ var errMatchDepth = errors.New("btf: type match check exceeded its depth")
 //
 // Modifiers and typedefs are skipped, and at every step the two names must
 // match, again ignoring flavors; anonymous types and members only match
-// anonymous ones. The kinds must then be equal, except that an enum matches
-// an enum64, and a struct or union behind a pointer also matches a forward
-// declaration of the same kind. Integers match when their sizes and
-// signedness do, pointers when their targets do, and arrays when their
-// lengths and element types do. Each local enumerator name must exist in
+// anonymous ones. Integers are the exception: they match on size and
+// signedness before any name check, because clang and gcc can give the same
+// integer type different names, so a plain char matches only another plain
+// char whatever its encoding says. The kinds must then be equal, except that
+// an enum matches an enum64, and a struct or union behind a pointer also
+// matches a forward declaration of the same kind. Integers match when their
+// sizes and signedness do, pointers when their targets do, and arrays when
+// their lengths and element types do. Each local enumerator name must exist in
 // the target, and the sizes must be equal. Each local struct or union member
 // must have a target member of the same name whose type matches, unless the
 // struct is already behind a pointer, where the names are enough. Function
@@ -66,6 +69,16 @@ func typesMatch(local *Spec, localID uint32, target *Spec, targetID uint32, behi
 			return false, errMatchDepth
 		}
 
+		// Integers match on size and signedness before the name check:
+		// clang and gcc can give the same integer type different names,
+		// like "unsigned short" against "short unsigned int". A plain char
+		// matches only another plain char, because its signedness depends
+		// on compiler flags. Every other kind still needs matching names.
+
+		if localType.Kind == KindInt {
+			return intsMatch(localType, targetType), nil
+		}
+
 		// The root names are matched again here, past their typedefs.
 		if !coreNamesMatch(localType.Name, targetType.Name) {
 			return false, nil
@@ -87,8 +100,7 @@ func typesMatch(local *Spec, localID uint32, target *Spec, targetID uint32, behi
 			}
 			return compositesMatch(local, localType, target, targetType, behindPtr, level)
 		case KindInt:
-			return targetType.Kind == KindInt && localType.SizeOrType == targetType.SizeOrType &&
-				intSigned(localType) == intSigned(targetType), nil
+			return intsMatch(localType, targetType), nil
 		case KindPtr:
 			if targetType.Kind != KindPtr {
 				return false, nil
@@ -214,6 +226,26 @@ func enumNames(t *Type) []string {
 		names = append(names, e.Name)
 	}
 	return names
+}
+
+// intsMatch reports whether two integer types match: their sizes must be
+// equal, and so must their signedness unless either is a plain char. The
+// kernel builds with -funsigned-char while BPF programs can encode plain
+// char as signed, so two plain chars match whatever their encoding says;
+// signed char and unsigned char stay distinct from plain char. Names are not
+// compared here: clang and gcc give the same integer type different names.
+func intsMatch(localType, targetType *Type) bool {
+	if targetType.Kind != KindInt || localType.SizeOrType != targetType.SizeOrType {
+		return false
+	}
+
+	localChar := localType.Name == "char"
+	targetChar := targetType.Name == "char"
+	if localChar || targetChar {
+		return localChar && targetChar
+	}
+
+	return intSigned(localType) == intSigned(targetType)
 }
 
 // intSigned reports whether an integer type has the signed encoding.
