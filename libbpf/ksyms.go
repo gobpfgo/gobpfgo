@@ -71,15 +71,6 @@ func bpfCoreIsFlavorSep(s string) bool {
 	return s[0] != '_' && s[1] == '_' && s[2] == '_' && s[3] == '_' && s[4] != '_'
 }
 
-// essentialName returns name without its flavor suffix, or "" when name has
-// none.
-func essentialName(name string) string {
-	if n := bpfCoreEssentialNameLen(name); n != len(name) {
-		return name[:n]
-	}
-	return ""
-}
-
 // addDummyKsymVar adds the dummy_ksym VAR when the .ksyms DATASEC lists a
 // function and returns its ID, or 0 when there is no BTF, no .ksyms DATASEC
 // or one with only variables. The VAR is allocated and has the first 32-bit

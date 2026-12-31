@@ -63,19 +63,17 @@ type kcfgExtern struct {
 // externDesc is one extern of the object: an undefined global or weak ELF
 // symbol whose BTF VAR or FUNC sits in an extern DATASEC. symIdx is the ELF
 // symbol index the relocations use; isSet records that the loader gave it a
-// value. essentName is the name without a ___flavor suffix, or "" when the
-// name has none; a kernel function is looked up by it.
+// value.
 type externDesc struct {
-	typ        externType
-	symIdx     int
-	btfID      uint32
-	secBtfID   uint32
-	name       string
-	essentName string
-	isSet      bool
-	isWeak     bool
-	kcfg       kcfgExtern
-	ksym       ksymExtern
+	typ      externType
+	symIdx   int
+	btfID    uint32
+	secBtfID uint32
+	name     string
+	isSet    bool
+	isWeak   bool
+	kcfg     kcfgExtern
+	ksym     ksymExtern
 }
 
 // externError reports an extern that cannot be collected at open time.
@@ -164,11 +162,10 @@ func newExtern(spec *btf.Spec, sym objelf.Symbol, symIdx int) (externDesc, error
 	}
 	t := spec.Type(btfID)
 	ext := externDesc{
-		symIdx:     symIdx,
-		btfID:      btfID,
-		name:       t.Name,
-		essentName: essentialName(t.Name),
-		isWeak:     sym.Bind == elf.STB_WEAK,
+		symIdx: symIdx,
+		btfID:  btfID,
+		name:   t.Name,
+		isWeak: sym.Bind == elf.STB_WEAK,
 	}
 
 	ext.secBtfID, errno = findExternSecBtfID(spec, btfID)
