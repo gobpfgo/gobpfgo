@@ -178,6 +178,7 @@ int oracle_layout(void) {
 		F(start_id),
 		F(next_id),
 		F(open_flags),
+		F(fd_by_id_token_fd),
 	};
 	static const struct oracle_field btf_get_fd_by_id_fields[] = {
 		F(btf_id),
@@ -272,7 +273,7 @@ int oracle_layout(void) {
 	oracle_field_block(&j, "map_elem", map_elem_fields, ORACLE_ARRAY_SIZE(map_elem_fields), ORACLE_OFFSETOFEND(union bpf_attr, flags));
 	oracle_field_block(&j, "map_next_key", map_next_key_fields, ORACLE_ARRAY_SIZE(map_next_key_fields), ORACLE_OFFSETOFEND(union bpf_attr, next_key));
 	oracle_field_block(&j, "obj_pin", obj_pin_fields, ORACLE_ARRAY_SIZE(obj_pin_fields), ORACLE_OFFSETOFEND(union bpf_attr, path_fd));
-	oracle_field_block(&j, "get_next_id", get_next_id_fields, ORACLE_ARRAY_SIZE(get_next_id_fields), ORACLE_OFFSETOFEND(union bpf_attr, open_flags));
+	oracle_field_block(&j, "get_next_id", get_next_id_fields, ORACLE_ARRAY_SIZE(get_next_id_fields), ORACLE_OFFSETOFEND(union bpf_attr, fd_by_id_token_fd));
 	oracle_field_block(&j, "btf_get_fd_by_id", btf_get_fd_by_id_fields, ORACLE_ARRAY_SIZE(btf_get_fd_by_id_fields), ORACLE_OFFSETOFEND(union bpf_attr, fd_by_id_token_fd));
 	oracle_field_block(&j, "token_create", token_create_fields, ORACLE_ARRAY_SIZE(token_create_fields), ORACLE_OFFSETOFEND(union bpf_attr, token_create));
 	oracle_field_block(&j, "obj_info", obj_info_fields, ORACLE_ARRAY_SIZE(obj_info_fields), ORACLE_OFFSETOFEND(union bpf_attr, info));

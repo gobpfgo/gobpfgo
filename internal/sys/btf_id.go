@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/bpf.c
 // libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
-// libbpf-symbols: bpf_obj_get_next_id, bpf_btf_get_next_id, bpf_btf_get_fd_by_id, bpf_btf_get_fd_by_id_opts, bpf_btf_get_info_by_fd
+// libbpf-symbols: bpf_obj_get_next_id, bpf_get_next_id_opts, bpf_btf_get_next_id, bpf_btf_get_fd_by_id, bpf_btf_get_fd_by_id_opts, bpf_btf_get_info_by_fd
 
 //go:build linux && (amd64 || arm64)
 
@@ -12,23 +12,27 @@ import (
 	"runtime"
 )
 
-// GetNextIDAttrSize is offsetofend(union bpf_attr, open_flags) on 64-bit
-// Linux. It is the size libbpf passes to the *_GET_NEXT_ID commands.
-const GetNextIDAttrSize = 12
+// GetNextIDAttrSize is offsetofend(union bpf_attr, fd_by_id_token_fd) on
+// 64-bit Linux. It is the size libbpf passes to the *_GET_NEXT_ID commands.
+const GetNextIDAttrSize = 16
 
 // Offsets inside union bpf_attr for the *_GET_NEXT_ID commands.
 const (
-	getNextIDOffStartID   = 0
-	getNextIDOffNextID    = 4
-	getNextIDOffOpenFlags = 8
+	getNextIDOffStartID       = 0
+	getNextIDOffNextID        = 4
+	getNextIDOffOpenFlags     = 8
+	getNextIDOffFdByIDTokenFD = 12
 )
 
 // GetNextIDAttr is the *_GET_NEXT_ID view of union bpf_attr. The kernel
-// writes the ID after StartID into NextID.
+// writes the ID after StartID into NextID. FdByIDTokenFD holds a BPF token
+// when OpenFlags carries BPF_F_TOKEN_FD, as upstream libbpf's get-next-id
+// options do since 49a0937; the field is zero for every call without one.
 type GetNextIDAttr struct {
-	StartID   uint32
-	NextID    uint32
-	OpenFlags uint32
+	StartID       uint32
+	NextID        uint32
+	OpenFlags     uint32
+	FdByIDTokenFD int32
 }
 
 // Marshal returns the bytes for bpf(BPF_BTF_GET_NEXT_ID, ...).
@@ -38,6 +42,7 @@ func (a *GetNextIDAttr) Marshal() []byte {
 	binary.NativeEndian.PutUint32(buf[getNextIDOffStartID:], a.StartID)
 	binary.NativeEndian.PutUint32(buf[getNextIDOffNextID:], a.NextID)
 	binary.NativeEndian.PutUint32(buf[getNextIDOffOpenFlags:], a.OpenFlags)
+	binary.NativeEndian.PutUint32(buf[getNextIDOffFdByIDTokenFD:], uint32(a.FdByIDTokenFD))
 
 	return buf
 }
@@ -47,6 +52,7 @@ func getNextIDFieldLayout() []fieldLayout {
 		{"start_id", getNextIDOffStartID, 4},
 		{"next_id", getNextIDOffNextID, 4},
 		{"open_flags", getNextIDOffOpenFlags, 4},
+		{"fd_by_id_token_fd", getNextIDOffFdByIDTokenFD, 4},
 	}
 }
 
@@ -125,7 +131,16 @@ type BtfInfo struct {
 // The kernel returns ENOENT after the last one and EPERM to a caller without
 // CAP_SYS_ADMIN.
 func BtfGetNextID(startID uint32) (uint32, error) {
-	attr := &GetNextIDAttr{StartID: startID}
+	return BtfGetNextIDOpts(startID, 0, 0)
+}
+
+// BtfGetNextIDOpts is BtfGetNextID with the command's open_flags and token:
+// with BPF_F_TOKEN_FD in openFlags the kernel checks the call against the
+// BPF token tokenFD instead of the caller's CAP_SYS_ADMIN. A kernel that
+// does not take a token for the command refuses the flag with EINVAL, which
+// the caller holding a token treats as no module BTF to read.
+func BtfGetNextIDOpts(startID, openFlags uint32, tokenFD int) (uint32, error) {
+	attr := &GetNextIDAttr{StartID: startID, OpenFlags: openFlags, FdByIDTokenFD: int32(tokenFD)}
 	buf := attr.Marshal()
 	if _, err := bpf(BPF_BTF_GET_NEXT_ID, buf); err != nil {
 		return 0, err
