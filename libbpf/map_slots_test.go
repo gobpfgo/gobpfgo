@@ -248,6 +248,60 @@ func TestMapSlotsRelocRefused(t *testing.T) {
 	}
 }
 
+// TestMapHasStaticSlots checks which maps write their slots with maps as soon
+// as they are created: one that names slot targets and is not a program array.
+func TestMapHasStaticSlots(t *testing.T) {
+	tests := []struct {
+		name string
+		m    *BpfMap
+		want bool
+	}{
+		{"no slots", &BpfMap{name: "plain"}, false},
+		{"map slots", &BpfMap{name: "outer", initMapSlots: []*BpfMap{nil}}, true},
+		{"program array without map slots", &BpfMap{name: "progs", mapType: BPF_MAP_TYPE_PROG_ARRAY}, false},
+		// The type check keeps a program array out of the second round even
+		// if it named map slots, which no object does.
+		{"program array with map slots", &BpfMap{name: "progs2", mapType: BPF_MAP_TYPE_PROG_ARRAY, initMapSlots: []*BpfMap{nil}}, false},
+	}
+	for _, tt := range tests {
+		if got := mapHasStaticSlots(tt.m); got != tt.want {
+			t.Errorf("%s: mapHasStaticSlots = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
+// TestMapCreationRounds checks the two rounds createMaps creates the maps in:
+// a map whose slots name other maps lands in the second round even when it
+// comes first in .maps, so every slot target is created before any slot is
+// written. The other maps, program arrays and map-in-maps without slot targets
+// among them, land in the first. Each map appears once, and the maps keep
+// their .maps order inside their round.
+func TestMapCreationRounds(t *testing.T) {
+	maps := []*BpfMap{
+		{name: "outer", initMapSlots: []*BpfMap{nil}},
+		{name: "plain"},
+		{name: "progs", mapType: BPF_MAP_TYPE_PROG_ARRAY},
+		{name: "idle_mim", mapType: BPF_MAP_TYPE_ARRAY_OF_MAPS},
+		{name: "outer2", initMapSlots: []*BpfMap{nil, nil}},
+	}
+
+	rounds := mapCreationRounds(maps)
+
+	got := [2][]string{}
+	for r, round := range rounds {
+		for _, m := range round {
+			got[r] = append(got[r], m.name)
+		}
+	}
+
+	want := [2][]string{{"plain", "progs", "idle_mim"}, {"outer", "outer2"}}
+	for r := range rounds {
+		if !slices.Equal(got[r], want[r]) {
+			t.Errorf("round %d = %v, want %v", r, got[r], want[r])
+		}
+	}
+}
+
 // mapDefBTF builds BTF map definitions by hand, with members a C struct
 // cannot have, such as two of the same name. btf.NewSpec keeps the types as
 // given, so each member carries its name as well as its name offset.

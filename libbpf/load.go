@@ -243,26 +243,58 @@ func progLoadAttr(obj *BpfObject, code *progCode, logLevel uint32) *sys.ProgLoad
 	return attr
 }
 
-// createMaps creates the maps of obj in order with the object BTF btfFD.
-// A map whose autocreate flag is clear is skipped and keeps its placeholder
-// descriptor. A per-CPU data map gets the flag cleared first when
-// percpuData reports that the kernel has no global per-CPU data;
-// percpuData is called only for such a map. A map with a pin path takes
-// the map pinned there or is pinned there, as createPinnedMap describes.
+// createMaps creates the maps of obj with the object BTF btfFD, in two
+// rounds: first the maps without static slots of their own, then the outer
+// maps whose slots name other maps, so that every map a slot names is created
+// before its slot is written. Two rounds suffice because the kernel allows
+// only one level of map-in-map. A map whose autocreate flag is clear is
+// skipped and keeps its placeholder descriptor. A per-CPU data map gets the
+// flag cleared first when percpuData reports that the kernel has no global
+// per-CPU data; percpuData is called only for such a map. A map with a pin
+// path takes the map pinned there or is pinned there, as createPinnedMap
+// describes.
 func createMaps(obj *BpfObject, btfFD int, percpuData func() bool) error {
-	for _, m := range obj.maps {
-		gateMapAutocreate(m, percpuData)
-		if !m.autocreate {
-			continue
-		}
-		if err := mapSetDefMaxEntries(m); err != nil {
-			return err
-		}
-		if err := createPinnedMap(m, btfFD); err != nil {
-			return err
+	rounds := mapCreationRounds(obj.maps)
+	for _, round := range rounds {
+		for _, m := range round {
+			gateMapAutocreate(m, percpuData)
+			if !m.autocreate {
+				continue
+			}
+			if err := mapSetDefMaxEntries(m); err != nil {
+				return err
+			}
+			if err := createPinnedMap(m, btfFD); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
+}
+
+// mapCreationRounds splits maps into the two rounds createMaps creates them
+// in: the first holds the maps without static slots of their own, program
+// arrays among them, and the second the ones with. Each map appears once, in
+// its order within maps inside its round.
+func mapCreationRounds(maps []*BpfMap) [2][]*BpfMap {
+	var rounds [2][]*BpfMap
+	for _, m := range maps {
+		round := 0
+		if mapHasStaticSlots(m) {
+			round = 1
+		}
+
+		rounds[round] = append(rounds[round], m)
+	}
+
+	return rounds
+}
+
+// mapHasStaticSlots reports whether a created map writes its slots with maps
+// right away: one that names slot targets and is not a program array, whose
+// slots wait for the programs to load instead.
+func mapHasStaticSlots(m *BpfMap) bool {
+	return len(m.initMapSlots) != 0 && m.mapType != BPF_MAP_TYPE_PROG_ARRAY
 }
 
 // mapSetDefMaxEntries gives a perf event array whose definition left
@@ -297,9 +329,9 @@ func gateMapAutocreate(m *BpfMap, percpuData func() bool) {
 // reused map keeps its descriptor and is left as it is. A global data map
 // gets its initial contents after creation, and an ARENA map is mapped and
 // gets the global __arena variables, as mmapArena describes. A created map
-// whose definition initializes slots with maps, and that is not a program
-// array, then gets them, as initMapInMapSlots describes. It reads nothing
-// back from the kernel about the map.
+// that writes its slots with maps right away, as mapHasStaticSlots describes,
+// then gets them, as initMapInMapSlots describes. It reads nothing back from
+// the kernel about the map.
 func createMap(m *BpfMap, btfFD int) error {
 	if m.reused {
 		return nil
@@ -316,7 +348,7 @@ func createMap(m *BpfMap, btfFD int) error {
 			return err
 		}
 	}
-	if len(m.initMapSlots) != 0 && m.mapType != BPF_MAP_TYPE_PROG_ARRAY {
+	if mapHasStaticSlots(m) {
 		return initMapInMapSlots(m)
 	}
 	return nil
