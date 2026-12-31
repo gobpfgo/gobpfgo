@@ -66,7 +66,6 @@ func openProgOpts(t *testing.T, name string, opts *BpfObjectOpenOpts) *BpfObject
 type ksymWant struct {
 	weak     bool
 	typeKind btf.Kind
-	essent   string
 }
 
 // TestKsymsCollect checks the .ksyms extern descriptors after open: the
@@ -109,7 +108,7 @@ func TestKsymsCollect(t *testing.T) {
 				if err != nil {
 					t.Fatalf("%s type: %v", ext.name, err)
 				}
-				got[ext.name] = ksymWant{weak: ext.isWeak, typeKind: typ.Kind, essent: ext.essentName}
+				got[ext.name] = ksymWant{weak: ext.isWeak, typeKind: typ.Kind}
 			}
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Fatalf("externs = %+v, want %+v", got, tt.want)
@@ -343,23 +342,24 @@ func TestKallsymsResolve(t *testing.T) {
 }
 
 // TestBpfCoreEssentialNameLen checks the flavor suffix rule kernel function
-// names follow: the name ends before the last triple underscore that has a
-// non-underscore on both sides.
+// names follow as a length: the essential part ends before the last triple
+// underscore that has a non-underscore on both sides, and a name without one
+// is its own essential.
 func TestBpfCoreEssentialNameLen(t *testing.T) {
-	tests := map[string]string{
-		"bpf_rcu_read_lock":     "",
-		"bpf_kfunc___v2":        "bpf_kfunc",
-		"a___b___c":             "a___b",
-		"a____b":                "",
-		"___a":                  "",
-		"a___":                  "",
-		"a___b":                 "a",
-		"ab":                    "",
-		"struct___flavor_one__": "struct",
+	tests := map[string]int{
+		"bpf_rcu_read_lock":     17,
+		"bpf_kfunc___v2":        9,
+		"a___b___c":             5,
+		"a____b":                6,
+		"___a":                  4,
+		"a___":                  4,
+		"a___b":                 1,
+		"ab":                    2,
+		"struct___flavor_one__": 6,
 	}
 	for name, want := range tests {
-		if got := essentialName(name); got != want {
-			t.Errorf("essentialName(%q) = %q, want %q", name, got, want)
+		if got := bpfCoreEssentialNameLen(name); got != want {
+			t.Errorf("bpfCoreEssentialNameLen(%q) = %d, want %d", name, got, want)
 		}
 	}
 }

@@ -7,7 +7,9 @@ package libbpf
 
 import (
 	"encoding/binary"
+	"errors"
 	"reflect"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -247,6 +249,80 @@ func TestResolveKsymsWeak(t *testing.T) {
 				t.Errorf("gobpfgo_missing_sym resolved to %#x", ext.ksym.addr)
 			}
 		})
+	}
+}
+
+// TestResolveKsymsFuncFamily resolves a flavored kfunc declaration against a
+// kernel holding the whole family of its name. The weak gobpfgo_missing_kfunc
+// of link_ksyms_weak.bpf.o, declared void(void), is renamed to
+// gobpfgo_missing_kfunc___v2; vmlinux holds gobpfgo_missing_kfunc with a
+// prototype the declaration does not match and gobpfgo_missing_kfunc___v2
+// with one it matches. The lookup this replaced took the essential name and
+// found only the first, leaving the extern unset; the family scan picks the
+// variant whose prototype matches.
+func TestResolveKsymsFuncFamily(t *testing.T) {
+	obj := openProg(t, ksymsWeakProg)
+	ext := findExternByName(obj.externs, "gobpfgo_missing_kfunc")
+	ext.name = "gobpfgo_missing_kfunc___v2"
+
+	withKernel(t, obj, []kernelDecl{badFnDecl("gobpfgo_missing_kfunc"), funcDecl("gobpfgo_missing_kfunc___v2")}, nil)
+
+	if err := resolveExterns(obj); err != nil {
+		t.Fatalf("resolveExterns = %v", err)
+	}
+
+	got := findExternByName(obj.externs, ext.name)
+	if !got.isSet || got.ksym.kernelBtfID != kernBaseTypes+1 {
+		t.Errorf("%s resolved to set=%v id=%d, want the ___v2 candidate at %d",
+			ext.name, got.isSet, got.ksym.kernelBtfID, kernBaseTypes+1)
+	}
+}
+
+// TestResolveKsymsFuncAmbiguous fails a weak kfunc extern with ENOTUNIQ when
+// two kernel candidates of its name have prototypes it matches: ambiguity is
+// not absence, so the weak exemption does not cover it. resolveExterns maps
+// every resolution error to EINVAL, so this calls resolveKsymsBtfID directly
+// for the errno underneath.
+func TestResolveKsymsFuncAmbiguous(t *testing.T) {
+	obj := openProg(t, ksymsWeakProg)
+
+	withKernel(t, obj, []kernelDecl{funcDecl("gobpfgo_missing_kfunc"), funcDecl("gobpfgo_missing_kfunc___v1")}, nil)
+
+	err := resolveKsymsBtfID(obj)
+	if !errors.Is(err, enotuniq) {
+		t.Fatalf("resolveKsymsBtfID = %v, want ENOTUNIQ", err)
+	}
+
+	if !strings.Contains(err.Error(), "more than one compatible prototype") {
+		t.Errorf("error %q does not carry the upstream message", err)
+	}
+
+	if got := findExternByName(obj.externs, "gobpfgo_missing_kfunc"); got.isSet {
+		t.Errorf("the ambiguous extern was set to id %#x anyway", got.ksym.kernelBtfID)
+	}
+}
+
+// TestResolveKsymsFuncFamilyStaysInVmlinux keeps a flavored declaration from
+// falling through to the modules when vmlinux already holds a candidate of
+// its name whose prototype does not match. The weak extern stays unset even
+// though the module has one that matches: as CO-RE relocations do, the
+// loader searches the modules only when vmlinux has no candidate at all.
+func TestResolveKsymsFuncFamilyStaysInVmlinux(t *testing.T) {
+	obj := openProg(t, ksymsWeakProg)
+	ext := findExternByName(obj.externs, "gobpfgo_missing_kfunc")
+	ext.name = "gobpfgo_missing_kfunc___v2"
+
+	withKernel(t, obj,
+		[]kernelDecl{badFnDecl("gobpfgo_missing_kfunc___v9")},
+		[]kernelDecl{funcDecl("gobpfgo_missing_kfunc")})
+
+	if err := resolveExterns(obj); err != nil {
+		t.Fatalf("resolveExterns = %v", err)
+	}
+
+	if got := findExternByName(obj.externs, ext.name); got.isSet {
+		t.Errorf("%s resolved to the module's candidate id %#x; vmlinux's family should have stopped the search",
+			ext.name, got.ksym.kernelBtfID)
 	}
 }
 

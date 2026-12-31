@@ -2,7 +2,7 @@
 // libbpf-source: src/libbpf.c
 // libbpf-source: src/btf.c
 // libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
-// libbpf-symbols: find_ksym_btf_id, bpf_object__resolve_ksym_var_btf_id, bpf_object__resolve_ksym_func_btf_id, bpf_object__resolve_ksyms_btf_id, btf_find_by_name_kind
+// libbpf-symbols: find_ksym_btf_id, btf_is_kfunc_candidate, find_kfunc_btf_id, bpf_object__resolve_ksym_var_btf_id, bpf_object__resolve_ksym_func_btf_id, bpf_object__resolve_ksyms_btf_id, btf_find_by_name_kind
 
 //go:build linux && (amd64 || arm64)
 
@@ -13,10 +13,17 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
+	"syscall"
 
 	"github.com/gobpfgo/gobpfgo/internal/btf"
 	"golang.org/x/sys/unix"
 )
+
+// enotuniq is the kernel's ENOTUNIQ, defined in asm-generic/errno.h; its
+// value is 76 on every Linux architecture. A kfunc extern with more than one
+// compatible prototype in the kernel fails with it, weak or not.
+const enotuniq = syscall.Errno(76)
 
 // ksymsNeedVmlinuxBTF reports whether a typed .ksyms extern needs the kernel
 // BTF to resolve.
@@ -126,38 +133,117 @@ func resolveKsymVarBtfID(obj *BpfObject, ext *externDesc) error {
 	return nil
 }
 
-// resolveKsymFuncBtfID finds the kernel FUNC of the kfunc ext, by its name
-// without a flavor suffix, and checks that its prototype is compatible with
-// the local one. A weak kfunc the kernel does not have, or has with another
-// prototype, stays unset. A kfunc in a module takes the next slot of the fd
-// array for the module's descriptor, slot 0 standing for vmlinux.
-func resolveKsymFuncBtfID(obj *BpfObject, ext *externDesc) error {
-	name := ext.name
-	if ext.essentName != "" {
-		name = ext.essentName
-	}
-	id, kernel, mod, err := findKsymBtfID(obj, name, btf.KindFunc)
-	if err != nil {
-		if errors.Is(err, unix.ESRCH) && ext.isWeak {
-			return nil
-		}
-		return fmt.Errorf("extern (func ksym) '%s': not found in kernel or module BTFs: %w", ext.name, err)
+// kfuncCandidate reports whether t is a FUNC of the family ext.name declares:
+// its name starts with the essential prefix of that name and has the same
+// essential length, so foo___v1 and foo are candidates of the declaration
+// foo___v2 while foobar is not. nameLen is bpfCoreEssentialNameLen(ext.name)
+// and prefix its first nameLen bytes.
+func kfuncCandidate(t *btf.Type, prefix string, nameLen int) bool {
+	if t.Kind != btf.KindFunc || !strings.HasPrefix(t.Name, prefix) {
+		return false
 	}
 
-	kernFunc, err := kernel.TypeByID(id)
-	if err != nil {
-		return err
+	return bpfCoreEssentialNameLen(t.Name) == nameLen
+}
+
+// findKfuncBtfID searches vmlinux BTF, or the module BTFs when modules is
+// set, for a kfunc whose prototype matches ext's local one. The first
+// candidate that matches wins and its ID and module come back; a second
+// compatible candidate is enotuniq, because ambiguity is not absence. When no
+// scanned BTF holds a candidate of the name at all the result is ESRCH, and
+// when candidates exist but none of their prototypes matches it is EINVAL.
+func findKfuncBtfID(obj *BpfObject, ext *externDesc, modules bool) (uint32, *moduleBTF, error) {
+	nameLen := bpfCoreEssentialNameLen(ext.name)
+	prefix := ext.name[:nameLen]
+
+	nrSpecs := 1
+	if modules {
+		nrSpecs = len(obj.btfModules)
 	}
-	if ok, _ := btf.TypesAreCompat(obj.btf, ext.ksym.typeID, kernel, kernFunc.SizeOrType); !ok {
+
+	// The first compatible candidate wins; nrCands tells an absent family
+	// from one whose prototypes all miss.
+	var (
+		kfuncID uint32
+		resMod  *moduleBTF
+		nrCands int
+	)
+	for i := 0; i < nrSpecs; i++ {
+		spec, start := obj.btfVmlinux, uint32(1)
+		mod := (*moduleBTF)(nil)
+		if modules {
+			mod = &obj.btfModules[i]
+			spec, start = mod.spec, mod.spec.StartID()
+		}
+
+		for id, n := start, spec.TypeCnt(); id < n; id++ {
+			t := spec.Type(id)
+			if t == nil || !kfuncCandidate(t, prefix, nameLen) {
+				continue
+			}
+
+			nrCands++
+			if !btf.KfuncProtoMatch(obj.btf, ext.ksym.typeID, spec, t.SizeOrType) {
+				continue
+			}
+
+			if kfuncID != 0 {
+				return 0, nil, enotuniq
+			}
+
+			kfuncID = id
+			resMod = mod
+		}
+	}
+
+	if nrCands == 0 {
+		return 0, nil, unix.ESRCH
+	}
+
+	if kfuncID == 0 {
+		return 0, nil, unix.EINVAL
+	}
+
+	return kfuncID, resMod, nil
+}
+
+// resolveKsymFuncBtfID finds the kernel FUNC of the kfunc ext and checks that
+// its prototype matches the local one, over every candidate of the name's
+// family in vmlinux and then in the modules. As CO-RE relocations do, it
+// searches the modules only when vmlinux holds no candidate at all: a family
+// in vmlinux whose prototypes none matches fails the extern instead of
+// looking elsewhere. A weak kfunc stays unset when the kernel lacks its name
+// or none of the candidates matches; more than one compatible prototype is an
+// error even for a weak kfunc, because ambiguity is not absence. A kfunc in a
+// module takes the next slot of the fd array for the module's descriptor,
+// slot 0 standing for vmlinux.
+func resolveKsymFuncBtfID(obj *BpfObject, ext *externDesc) error {
+	id, mod, err := findKfuncBtfID(obj, ext, false)
+	if errors.Is(err, unix.ESRCH) {
+		if loadErr := loadModuleBTFs(obj); loadErr != nil {
+			return loadErr
+		}
+
+		id, mod, err = findKfuncBtfID(obj, ext, true)
+	}
+
+	switch {
+	case errors.Is(err, unix.ESRCH):
 		if ext.isWeak {
 			return nil
 		}
-		modName := "vmlinux"
-		if mod != nil {
-			modName = mod.name
+
+		return fmt.Errorf("extern (func ksym) '%s': not found in kernel or module BTFs: %w", ext.name, err)
+	case errors.Is(err, unix.EINVAL):
+		if ext.isWeak {
+			return nil
 		}
-		return fmt.Errorf("extern (func ksym) '%s': func_proto [%d] incompatible with %s [%d]: %w",
-			ext.name, ext.ksym.typeID, modName, kernFunc.SizeOrType, unix.EINVAL)
+
+		return fmt.Errorf("extern (func ksym) '%s': no compatible prototype in kernel or module BTFs: %w", ext.name, err)
+	case errors.Is(err, enotuniq):
+		return fmt.Errorf("extern (func ksym) '%s': more than one compatible prototype in kernel or module BTFs: %w", ext.name, err)
+	case err != nil:
+		return err
 	}
 
 	if mod != nil && mod.fdArrayIdx == 0 {
@@ -174,6 +260,7 @@ func resolveKsymFuncBtfID(obj *BpfObject, ext *externDesc) error {
 		ext.ksym.btfFdIdx = int16(mod.fdArrayIdx)
 		ext.ksym.kernelBtfObjFD = mod.fd
 	}
+
 	return nil
 }
 
