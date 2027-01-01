@@ -19,7 +19,7 @@
 
 Your BPF programs stay in C and compile with clang, exactly as they do today. gobpfgo opens them, relocates them, creates their maps and attaches them from Go, so `CGO_ENABLED=0 GOARCH=arm64 go build` gives you one static binary that runs them, on amd64 and arm64, with the Go toolchain as the only build dependency. If you have ever cross-compiled a cgo program that links libbpf, libelf and zlib, that sentence is the whole pitch.
 
-gobpfgo is a port of libbpf to pure Go, close to 1:1 in API and behavior. It follows libbpf 1.9 development at the pinned [`cd87fc1`](https://github.com/libbpf/libbpf/commit/cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5) commit, and a C oracle checks the port against the real library on six kernels from 5.10 to 7.4-rc4.
+gobpfgo is a port of libbpf to pure Go, close to 1:1 in API and behavior. It follows libbpf 1.9 development at the pinned [`1b5fe83`](https://github.com/libbpf/libbpf/commit/1b5fe836003adb2e5dc649ba600f70523c551d42) commit, and a C oracle checks the port against the real library on six kernels from 5.10 to 7.4-rc4.
 
 ## Try it
 

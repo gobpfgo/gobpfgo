@@ -3,6 +3,6 @@ gobpfgo is a Go port of libbpf.
 libbpf is dual-licensed under BSD-2-Clause and LGPL-2.1-only. This project elects LGPL-2.1-only.
 
 Upstream: https://github.com/libbpf/libbpf
-Ported from: https://github.com/libbpf/libbpf/commit/cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
+Ported from: https://github.com/libbpf/libbpf/commit/1b5fe836003adb2e5dc649ba600f70523c551d42
 
 The libbpf documentation is published at https://libbpf.readthedocs.io/.
