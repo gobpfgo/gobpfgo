@@ -39,7 +39,7 @@
     ]
   },
   "prog_load": {
-    "attr_size": 168,
+    "attr_size": 184,
     "fields": [
       {"name": "prog_type", "offset": 0, "size": 4},
       {"name": "insn_cnt", "offset": 4, "size": 4},
@@ -65,7 +65,10 @@
       {"name": "attach_btf_obj_fd", "offset": 112, "size": 4},
       {"name": "fd_array", "offset": 120, "size": 8},
       {"name": "prog_token_fd", "offset": 144, "size": 4},
-      {"name": "fd_array_cnt", "offset": 148, "size": 4}
+      {"name": "fd_array_cnt", "offset": 148, "size": 4},
+      {"name": "entries", "offset": 168, "size": 8},
+      {"name": "entry_cnt", "offset": 176, "size": 4},
+      {"name": "entry_rec_size", "offset": 180, "size": 4}
     ]
   },
   "link_create": {

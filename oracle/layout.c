@@ -92,6 +92,9 @@ int oracle_layout(void) {
 		F(fd_array),
 		F(prog_token_fd),
 		F(fd_array_cnt),
+		F(entries),
+		F(entry_cnt),
+		F(entry_rec_size),
 	};
 	static const struct oracle_field link_create_fields[] = {
 		FC(prog_fd),
@@ -265,7 +268,7 @@ int oracle_layout(void) {
 
 	oracle_field_block(&j, "map_create", map_create_fields, ORACLE_ARRAY_SIZE(map_create_fields), ORACLE_OFFSETOFEND(union bpf_attr, excl_prog_hash_size));
 	oracle_field_block(&j, "btf_load", btf_load_fields, ORACLE_ARRAY_SIZE(btf_load_fields), ORACLE_OFFSETOFEND(union bpf_attr, btf_token_fd));
-	oracle_field_block(&j, "prog_load", prog_load_fields, ORACLE_ARRAY_SIZE(prog_load_fields), ORACLE_OFFSETOFEND(union bpf_attr, keyring_id));
+	oracle_field_block(&j, "prog_load", prog_load_fields, ORACLE_ARRAY_SIZE(prog_load_fields), ORACLE_OFFSETOFEND(union bpf_attr, entry_rec_size));
 	oracle_field_block(&j, "link_create", link_create_fields, ORACLE_ARRAY_SIZE(link_create_fields), ORACLE_OFFSETOFEND(union bpf_attr, link_create));
 	oracle_field_block(&j, "link_update", link_update_fields, ORACLE_ARRAY_SIZE(link_update_fields), ORACLE_OFFSETOFEND(union bpf_attr, link_update));
 	oracle_field_block(&j, "prog_bind_map", prog_bind_map_fields, ORACLE_ARRAY_SIZE(prog_bind_map_fields), ORACLE_OFFSETOFEND(union bpf_attr, prog_bind_map));
