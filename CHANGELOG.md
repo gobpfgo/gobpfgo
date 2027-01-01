@@ -8,7 +8,7 @@ are fixes only.
 
 <!-- anchors-ok: bpf/stream bpf/typed bpf/cache | package paths, not citations -->
 
-## [Unreleased]
+## [0.3.0] - 2027-01-01
 
 ### Changed
 
@@ -213,7 +213,8 @@ with no cgo and no `unsafe`.
 - The oracle, the six-tier test matrix, the benchmarks, `make deps`, and
   CI.
 
-[Unreleased]: https://github.com/gobpfgo/gobpfgo/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/gobpfgo/gobpfgo/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/gobpfgo/gobpfgo/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/gobpfgo/gobpfgo/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/gobpfgo/gobpfgo/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/gobpfgo/gobpfgo/releases/tag/v0.1.0
