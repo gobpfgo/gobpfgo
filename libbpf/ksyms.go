@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.c
-// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
+// libbpf-commit: 1b5fe836003adb2e5dc649ba600f70523c551d42
 // libbpf-symbols: add_dummy_ksym_var, find_int_btf_id, bpf_object__collect_externs, libbpf_kallsyms_parse, kallsyms_cb, bpf_object__read_kallsyms_file, find_extern_by_name_with_len, bpf_core_essential_name_len, bpf_core_is_flavor_sep
 
 //go:build linux && (amd64 || arm64)

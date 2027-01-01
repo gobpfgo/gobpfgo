@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.c
-// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
+// libbpf-commit: 1b5fe836003adb2e5dc649ba600f70523c551d42
 // libbpf-symbols: bpf_map__set_pin_path, bpf_map__pin, bpf_map__unpin, bpf_map__is_pinned, bpf_program__pin, bpf_program__unpin, bpf_object__pin_maps, bpf_object__unpin_maps, bpf_object__pin_programs, bpf_object__unpin_programs, bpf_object__pin, bpf_object__unpin
 
 //go:build linux && (amd64 || arm64)

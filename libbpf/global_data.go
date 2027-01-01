@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.c
-// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
+// libbpf-commit: 1b5fe836003adb2e5dc649ba600f70523c551d42
 // libbpf-symbols: bpf_object__init_global_data_maps, bpf_object__init_internal_map, internal_map_name, map_fill_btf_type_info, map_is_mmapable, map_uses_real_name, bpf_object__section_to_libbpf_map_type, bpf_object__shndx_is_data, btf_fixup_datasec, find_elf_var_sym
 
 package libbpf

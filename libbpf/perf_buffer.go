@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.c
-// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
+// libbpf-commit: 1b5fe836003adb2e5dc649ba600f70523c551d42
 // libbpf-symbols: perf_buffer__new, perf_buffer__free, perf_buffer__free_cpu_buf, perf_buffer__poll, perf_buffer__consume, perf_buffer__consume_buffer, perf_buffer__buffer_cnt, perf_buffer__buffer_fd, perf_buffer__buffer, perf_buffer__epoll_fd, libbpf_num_possible_cpus, parse_cpu_mask_file, parse_cpu_mask_str
 
 //go:build linux && (amd64 || arm64)

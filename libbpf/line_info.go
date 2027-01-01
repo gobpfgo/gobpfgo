@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/bpf_prog_linfo.c
 // libbpf-source: src/bpf.c
-// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
+// libbpf-commit: 1b5fe836003adb2e5dc649ba600f70523c551d42
 // libbpf-symbols: bpf_prog_linfo__new, bpf_prog_linfo__free, bpf_prog_linfo__lfind, bpf_prog_linfo__lfind_addr_func, dissect_jited_func, bpf_prog_get_info_by_fd
 
 //go:build linux && (amd64 || arm64)

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.c
-// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
+// libbpf-commit: 1b5fe836003adb2e5dc649ba600f70523c551d42
 // libbpf-symbols: get_map_field_int, get_map_field_long, pathname_concat, build_map_pin_path, enum libbpf_pin_type, bpf_map__map_extra, bpf_map__set_map_extra, bpf_map__numa_node, bpf_map__set_numa_node, bpf_map__set_max_entries
 
 //go:build linux && (amd64 || arm64)

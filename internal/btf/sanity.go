@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/btf.c
-// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
+// libbpf-commit: 1b5fe836003adb2e5dc649ba600f70523c551d42
 // libbpf-symbols: btf_parse_hdr, btf_parse_str_sec, btf_parse_layout_sec, btf_type_size_unknown, btf_sanity_check, btf_validate_type, btf_validate_id, btf_validate_str, struct btf_layout
 
 package btf

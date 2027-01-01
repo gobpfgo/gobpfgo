@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/btf.c
-// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
+// libbpf-commit: 1b5fe836003adb2e5dc649ba600f70523c551d42
 // libbpf-symbols: btf_dedup_prim_type, btf_dedup_prim_types, is_type_mapped, resolve_type_id, resolve_fwd_id, btf_dedup_identical_types, btf_dedup_is_equiv, btf_dedup_merge_hypot_map, btf_dedup_struct_type, btf_dedup_struct_types, btf_dedup_ref_type, btf_dedup_ref_types, btf_dedup_fill_unique_names_map, btf_dedup_resolve_fwd, btf_dedup_resolve_fwds
 
 package btf

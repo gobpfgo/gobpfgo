@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // gobpfgo-origin: original BTF type table
 // libbpf-source: src/btf.c
-// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
+// libbpf-commit: 1b5fe836003adb2e5dc649ba600f70523c551d42
 // libbpf-symbols: btf_parse_type_sec, btf_add_type_idx_entry, btf__type_by_id, btf__type_cnt, btf__name_by_offset, btf__str_by_offset, btf__new_empty, btf__add_type
 
 package btf
