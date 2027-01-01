@@ -13,7 +13,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define ORACLE_LIBBPF_COMMIT "cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5"
+#define ORACLE_LIBBPF_COMMIT "1b5fe836003adb2e5dc649ba600f70523c551d42"
 #define ORACLE_ARRAY_SIZE(x) (sizeof(x) / sizeof((x)[0]))
 #define ORACLE_OFFSETOFEND(type, field) (offsetof(type, field) + sizeof(((type *)0)->field))
 
