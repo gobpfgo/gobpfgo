@@ -11,7 +11,7 @@
 set -eu
 
 dir=${1:-third_party/libbpf}
-commit=${2:-cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5}
+commit=${2:-1b5fe836003adb2e5dc649ba600f70523c551d42}
 
 if [ -f "$dir/src/libbpf.c" ]; then
 	if [ -d "$dir/.git" ]; then

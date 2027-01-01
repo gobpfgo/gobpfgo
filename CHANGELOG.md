@@ -10,6 +10,66 @@ are fixes only.
 
 ## [Unreleased]
 
+### Changed
+
+- The port follows libbpf
+  [`1b5fe83`](https://github.com/libbpf/libbpf/commit/1b5fe836003adb2e5dc649ba600f70523c551d42),
+  36 upstream commits after the `cd87fc1` pin that 0.2.1 carried.
+  `make deps` fetches that commit, so an existing `third_party/libbpf`
+  has to be removed or checked out again first. The other upstream
+  commits add builder API the port does not carry
+  (`btf__add_loc_param_opts`), kernel-side uapi documentation, light
+  skeleton and gen_loader work outside its scope, and CI changes; none
+  alters behavior the port has.
+- The oracle fixtures record the new pin. Every fixture this box can
+  produce was regenerated against a libbpf built at it and came out
+  unchanged apart from the values that differ from one run to the next:
+  the arena pointer addresses, the kernel ids in `load.json`, the cookie
+  counts in `attach.json` and the sample count in `perfbuf.json`.
+  `layout-arm64.json` needs an arm64 host and
+  `struct-ops-attach-cgroup.json` a kernel whose BTF has `bpf_tcp_ops`;
+  neither can be produced here, so only their commit field moved.
+  section_defs is the same at `1b5fe83`, so the section table test names
+  that commit too.
+- `libbpf`: a `.ksyms` function extern resolves through a family scan of
+  every FUNC sharing its essential name prefix, and the candidate whose
+  prototype matches wins; a second compatible candidate is ENOTUNIQ even
+  for a weak extern, because ambiguity is not absence, and modules are
+  searched only when vmlinux holds no candidate at all.
+- `libbpf`: BPF_PROG_LOAD sends the attribute's grown tail: upstream added
+  entries, entry_cnt and entry_rec_size past keyring_id so user space can
+  load several main programs over one copy of their functions, and libbpf
+  passes offsetofend(entry_rec_size), 184 bytes, whether it fills them or
+  not. The port mirrors the size and the layout; it never sets the fields,
+  so they travel as zero.
+
+### Fixed
+
+- `btf`: the BTF parser refuses a blob whose FUNC_PROTO returns a type
+  past the table with EINVAL and libbpf's message, checking the return
+  type before its parameters like upstream does.
+- `libbpf`: an ALU or ALU64 CO-RE relocation patch whose value does not
+  fit the instruction's imm is poisoned with a warning naming the value
+  instead of being written: a 32-bit ALU zero-extends its imm and a
+  64-bit ALU64 sign-extends it, so a value outside that range cannot be
+  patched in.
+- `btf`: CO-RE relocation matching compares integer types before names,
+  requiring equal sizes and then signedness unless either type is plain
+  char, so one integer under two BTF names matches; clang and gcc can
+  name the same type "unsigned short" against "short unsigned int".
+- `libbpf`: map-in-map slots are written in a second round after every
+  slot target exists, because GCC and the static linker emit an outer
+  map before its inner ones; and a slot whose target was not created
+  fails with EINVAL and libbpf's message instead of the kernel refusing
+  the placeholder descriptor.
+
+### Added
+
+- `libbpf`: the object's token goes with the iteration and the opening
+  of each module when it reads module BTFs, so a user namespace can read
+  them through a delegated token, and the token is prepared before an
+  attach target's BTF lookup runs.
+
 ## [0.2.1] - 2026-12-18
 
 ### Changed
