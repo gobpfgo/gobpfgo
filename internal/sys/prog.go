@@ -15,9 +15,12 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// ProgLoadAttrSize is offsetofend(union bpf_attr, keyring_id) on 64-bit Linux.
-// It is the size libbpf passes to BPF_PROG_LOAD.
-const ProgLoadAttrSize = 168
+// ProgLoadAttrSize is offsetofend(union bpf_attr, entry_rec_size) on 64-bit
+// Linux. It is the size libbpf passes to BPF_PROG_LOAD: the attribute grew
+// past keyring_id with the entries fields, which name more main programs
+// sharing the insns, and libbpf sends the whole attribute either way. The
+// port never sets them, so they travel as zero.
+const ProgLoadAttrSize = 184
 
 // Offsets inside union bpf_attr for the BPF_PROG_LOAD command.
 const (
@@ -46,6 +49,9 @@ const (
 	progLoadOffFdArray            = 120
 	progLoadOffProgTokenFD        = 144
 	progLoadOffFdArrayCnt         = 148
+	progLoadOffEntries            = 168
+	progLoadOffEntryCnt           = 176
+	progLoadOffEntryRecSize       = 180
 )
 
 // ProgLoadAttr is the BPF_PROG_LOAD view of union bpf_attr. Insns, License,
@@ -168,6 +174,9 @@ func progLoadFieldLayout() []fieldLayout {
 		{"fd_array", progLoadOffFdArray, 8},
 		{"prog_token_fd", progLoadOffProgTokenFD, 4},
 		{"fd_array_cnt", progLoadOffFdArrayCnt, 4},
+		{"entries", progLoadOffEntries, 8},
+		{"entry_cnt", progLoadOffEntryCnt, 4},
+		{"entry_rec_size", progLoadOffEntryRecSize, 4},
 	}
 }
 
