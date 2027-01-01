@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/relo_core.c
-// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
+// libbpf-commit: 1b5fe836003adb2e5dc649ba600f70523c551d42
 // libbpf-symbols: bpf_core_parse_spec, bpf_core_spec, bpf_core_accessor, core_relo_is_type_based, bpf_core_calc_type_relo, bpf_core_calc_field_relo, bpf_core_calc_enumval_relo, bpf_core_calc_relo
 
 package btf

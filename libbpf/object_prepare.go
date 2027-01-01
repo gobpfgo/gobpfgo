@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.c
 // libbpf-source: src/btf.c
-// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
+// libbpf-commit: 1b5fe836003adb2e5dc649ba600f70523c551d42
 // libbpf-symbols: bpf_object__prepare, bpf_object_prepare, bpf_object__probe_loading, bpf_object__load, bpf_object_load, bpf_object_prepare_progs, bpf_object__load_progs, bpf_object_post_load_cleanup, bpf_object_cleanup_btf, btf_load_into_kernel
 
 //go:build linux && (amd64 || arm64)

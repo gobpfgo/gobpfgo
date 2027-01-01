@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/linker.c
-// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
+// libbpf-commit: 1b5fe836003adb2e5dc649ba600f70523c551d42
 // libbpf-symbols: linker_load_obj_file, add_src_sec, is_dwarf_sec_name, is_ignored_sec, linker_sanity_check_elf, linker_sanity_check_elf_symtab, linker_sanity_check_elf_relos, linker_sanity_check_btf, linker_sanity_check_btf_ext, check_btf_type_id, check_btf_str_off, find_src_sec_by_name, find_sym_by_name, linker_fixup_btf, btf_is_non_static, find_glob_sym_btf
 
 package libbpf

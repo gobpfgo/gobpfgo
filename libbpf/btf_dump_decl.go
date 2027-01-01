@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/btf_dump.c
-// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
+// libbpf-commit: 1b5fe836003adb2e5dc649ba600f70523c551d42
 // libbpf-symbols: btf_dump__emit_type_decl, btf_dump_emit_type_decl, btf_dump_emit_type_chain, btf_dump_emit_mods, btf_dump_drop_mods, btf_dump_emit_name, btf_dump_name_dups, btf_dump_resolve_name, btf_dump_type_name, btf_dump_ident_name
 
 //go:build linux && (amd64 || arm64)

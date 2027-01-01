@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.c
-// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
+// libbpf-commit: 1b5fe836003adb2e5dc649ba600f70523c551d42
 // libbpf-symbols: bpf_map_type__is_map_in_map, parse_btf_map_def, bpf_object__init_user_btf_map, bpf_map__inner_map, bpf_map__set_inner_map_fd, bpf_map__destroy
 
 //go:build linux && (amd64 || arm64)

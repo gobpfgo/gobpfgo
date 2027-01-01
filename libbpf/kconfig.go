@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.c
-// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
+// libbpf-commit: 1b5fe836003adb2e5dc649ba600f70523c551d42
 // libbpf-symbols: bpf_object__collect_externs, sym_is_extern, find_extern_btf_id, find_extern_sec_btf_id, find_kcfg_type, cmp_externs, find_extern_by_name, bpf_object__init_kconfig_map
 
 package libbpf

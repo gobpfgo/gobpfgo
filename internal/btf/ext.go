@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/btf.c
 // libbpf-source: src/libbpf_internal.h
-// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
+// libbpf-commit: 1b5fe836003adb2e5dc649ba600f70523c551d42
 // libbpf-symbols: btf_ext_header, btf_ext_info_sec, bpf_func_info, bpf_line_info, bpf_core_relo, btf_ext_visit_type_ids, btf_ext_visit_str_offs, btf_ext_parse, btf_ext_parse_info, btf_ext_parse_sec_info
 
 package btf

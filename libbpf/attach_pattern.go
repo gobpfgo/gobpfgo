@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.c
-// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
+// libbpf-commit: 1b5fe836003adb2e5dc649ba600f70523c551d42
 // libbpf-symbols: glob_match, tracefs_available_filter_functions, tracefs_available_filter_functions_addrs, has_available_filter_functions_addrs, libbpf_available_kprobes_parse, libbpf_available_kallsyms_parse, avail_kallsyms_cb, avail_func_cmp
 
 //go:build linux && (amd64 || arm64)

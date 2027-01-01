@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/linker.c
-// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
+// libbpf-commit: 1b5fe836003adb2e5dc649ba600f70523c551d42
 // libbpf-symbols: bpf_linker__new, bpf_linker__new_fd, bpf_linker__add_file, bpf_linker__add_fd, bpf_linker__add_buf, bpf_linker__finalize, bpf_linker__free, init_output_elf, add_new_sym, bpf_linker_add_file
 
 package libbpf

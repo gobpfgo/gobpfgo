@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // gobpfgo-origin: original Go ELF reader
 // libbpf-source: src/elf.c
-// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
+// libbpf-commit: 1b5fe836003adb2e5dc649ba600f70523c551d42
 // libbpf-source: src/btf.c
 // libbpf-symbols: bpf_object__elf_init, bpf_object__elf_collect, bpf_object__elf_finish, btf_find_elf_sections
 

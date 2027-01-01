@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/btf.c
 // libbpf-source: src/libbpf.c
-// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
+// libbpf-commit: 1b5fe836003adb2e5dc649ba600f70523c551d42
 // libbpf-symbols: btf__new, btf__parse, btf__parse_elf, btf_parse_elf, btf_find_elf_sections, btf__type_cnt, btf__raw_data, btf__free, bpf_object__btf, btf__dedup, struct btf_dedup_opts
 
 //go:build linux && (amd64 || arm64)

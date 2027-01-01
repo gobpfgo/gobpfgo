@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.h
 // libbpf-source: src/libbpf.c
-// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
+// libbpf-commit: 1b5fe836003adb2e5dc649ba600f70523c551d42
 // libbpf-symbols: enum probe_attach_mode, bpf_program__attach_uprobe, bpf_program__attach_uprobe_opts, resolve_full_path, arch_specific_lib_paths
 
 //go:build linux && (amd64 || arm64)

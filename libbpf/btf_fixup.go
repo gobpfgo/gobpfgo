@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/libbpf.c
-// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
+// libbpf-commit: 1b5fe836003adb2e5dc649ba600f70523c551d42
 // libbpf-symbols: bpf_object__sanitize_and_load_btf, btf_needs_sanitization, bpf_object__sanitize_btf, bpf_program_fixup_func_info, need_func_arg_type_fixup, clone_func_btf_info, global_ctx_map
 
 //go:build linux && (amd64 || arm64)

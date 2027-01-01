@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/linker.c
-// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
+// libbpf-commit: 1b5fe836003adb2e5dc649ba600f70523c551d42
 // libbpf-symbols: add_dst_sec, init_sec, find_dst_sec_by_name, secs_match, sec_content_is_same, extend_sec, is_data_sec, is_relo_sec, linker_append_sec_data, linker_append_elf_relos
 
 package libbpf

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // gobpfgo-origin: original bpf() wrapper
 // libbpf-source: src/bpf.c
-// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
+// libbpf-commit: 1b5fe836003adb2e5dc649ba600f70523c551d42
 // libbpf-symbols: sys_bpf, bpf_map_create, bpf_map_freeze, bpf_map_lookup_elem_flags, bpf_map_update_elem, bpf_map_delete_elem_flags, bpf_map_lookup_and_delete_elem_flags, bpf_map_get_next_key
 
 //go:build linux && (amd64 || arm64)

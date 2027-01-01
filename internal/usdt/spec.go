@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // libbpf-source: src/usdt.c
 // libbpf-source: src/usdt.bpf.h
-// libbpf-commit: cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5
+// libbpf-commit: 1b5fe836003adb2e5dc649ba600f70523c551d42
 // libbpf-symbols: struct usdt_arg_spec, struct usdt_spec, parse_usdt_spec
 
 //go:build linux && (amd64 || arm64)
