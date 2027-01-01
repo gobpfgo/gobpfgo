@@ -16,7 +16,7 @@
       "unique_match": false,
       "errno": 0,
       "load_errno": 0,
-      "cookie_value": 1,
+      "cookie_value": 5,
       "supported": true,
       "triggered": true
     },
@@ -32,7 +32,7 @@
       "unique_match": false,
       "errno": 0,
       "load_errno": 0,
-      "cookie_value": 1,
+      "cookie_value": 5,
       "supported": true,
       "triggered": true
     },
@@ -49,7 +49,7 @@
       "unique_match": false,
       "errno": 0,
       "load_errno": 0,
-      "cookie_value": 1,
+      "cookie_value": 4,
       "supported": true,
       "triggered": true
     },
@@ -97,7 +97,7 @@
       "unique_match": false,
       "errno": 0,
       "load_errno": 0,
-      "cookie_value": 1,
+      "cookie_value": 2,
       "supported": true,
       "triggered": true
     },
@@ -129,7 +129,7 @@
       "unique_match": false,
       "errno": 0,
       "load_errno": 0,
-      "cookie_value": 4,
+      "cookie_value": 8,
       "supported": true,
       "triggered": true
     },
@@ -145,7 +145,7 @@
       "unique_match": false,
       "errno": 0,
       "load_errno": 0,
-      "cookie_value": 1,
+      "cookie_value": 3,
       "supported": true,
       "triggered": true
     },
@@ -177,7 +177,7 @@
       "unique_match": false,
       "errno": 0,
       "load_errno": 0,
-      "cookie_value": 1,
+      "cookie_value": 166,
       "supported": true,
       "triggered": true
     },
@@ -434,7 +434,7 @@
       "unique_match": true,
       "errno": 0,
       "load_errno": 0,
-      "cookie_value": 1,
+      "cookie_value": 2,
       "supported": true,
       "triggered": true
     },

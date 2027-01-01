@@ -1,6 +1,6 @@
 {
   "case": "dump-data",
-  "libbpf_commit": "cd87fc1534600d92aaaad4b8bc086d0b3b2da4f5",
+  "libbpf_commit": "1b5fe836003adb2e5dc649ba600f70523c551d42",
   "arch": "x86_64",
   "kernel": "6.18.63-3-lts",
   "opts": [
